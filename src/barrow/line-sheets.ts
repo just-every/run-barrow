@@ -56,7 +56,7 @@ export async function listSheets(env:Bindings,actor:Actor,accountId:string) {
 }
 export async function readSheet(env:Bindings,actor:Actor,id:string) {
  const sheet=await storedSheet(env,actor,id),live=await offered(env,actor,sheet)
- return publicSheet(sheet,live.catalogue.items)
+ return {...publicSheet(sheet,live.catalogue.items),observedAt:live.catalogue.observedAt}
 }
 export async function sheetDownload(env:Bindings,actor:Actor,id:string,format:'pdf'|'csv'|'xlsx') {
  const sheet=await storedSheet(env,actor,id)
