@@ -131,7 +131,7 @@
       "executable": false
     },
     "agent-surface.json": {
-      "sha256": "9a58e070b5aab7cf2195f7d2c272ea7f47bccf276b783cc756d9f5237c79bed7",
+      "sha256": "8644e987fe10fed97215dc3c57dab2fe046efaddf375fd72e31f721d44bbaf8d",
       "executable": false
     },
     "AGENTS.md": {
@@ -5963,11 +5963,11 @@
       "executable": false
     },
     "tests/agent-door/initialize.mjs": {
-      "sha256": "02eab6f2ece5091b8822a6d7577a0dd4fefb7c436c339c07049d0da43f6adbc1",
+      "sha256": "3ee055ed45a796af74fa2b8098b2f66813bf3a1475a6f0962415dd9b5158e5bb",
       "executable": false
     },
     "tests/agent-door/native-journey.mjs": {
-      "sha256": "5348462f81dd9fc289d782d82f420e95fd18fcdcf99df1033ec2d38567d3f4ad",
+      "sha256": "c24fd2bdacfc3b4d962e2d2e1e1a9f9e8299062853dd0934b8b5cca68fd399bb",
       "executable": false
     },
     "tests/agent-door/pier-edge.mjs": {

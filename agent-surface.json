@@ -552,6 +552,39 @@
           "pointer": "/id"
         }
       }
+    },
+    {
+      "id": "credit_review",
+      "tool": "barrow.credit.review",
+      "args": {
+        "accountId": "juniper",
+        "grantId": {
+          "$from": "grants",
+          "pointer": "/grants/0/id"
+        },
+        "orderId": {
+          "$from": "prepare",
+          "pointer": "/id"
+        },
+        "model": "external-agent",
+        "runId": "wholesale-credit-review",
+        "reportedCostCents": 0
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "order",
+        "id": {
+          "$from": "prepare",
+          "pointer": "/id"
+        }
+      }
     }
   ],
   "verification": {
