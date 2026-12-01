@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "fc23ed2a2bbd5bb881349b4d4c69b83f70946ee8c844f87eab32ceee92e56075",
+      "sha256": "5c2042cf12dc75cd8314edd8ce5d505446bc0b7b9f05f8def7a4baaea511799a",
       "executable": false
     },
     "agent-surface.json": {
@@ -139,7 +139,7 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f583633e8e442f9bc7a64e74db3bd30cd018c7e49b0f3765dfc91b656ebfee60",
+      "sha256": "26db94e098372a763a6d076d70c960c3d44cc0b8e7b35ad689eb7945be24dbdb",
       "executable": false
     },
     "CHANGELOG.md": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "55a00471de10b3d30117fe272def7680c38528950e60ba682744b565d9790d45",
+      "sha256": "7bfdfd1234c267825768a24a406075035ece76dc7fb02ed54e67aeafa54aaa2b",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "4e27a37b5757e00326f6d14b56bf3b2cdf1ab6123251dfdbe9b4d1fc73bf934d",
+      "sha256": "486787e74978669b8ffa785424dfd9fe3c40919be98749caf01f1bbcb87dbbb1",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -6007,7 +6007,7 @@
       "executable": false
     },
     "tests/api/card-payments.test.mjs": {
-      "sha256": "583806701c7b30acdbe18f6dfeb3bfa92c2811e12ed044c0ed5b407d72dbacdb",
+      "sha256": "19737f763ada6da4905e6ca25e1f6f051c45cb36f44b6530e8bafd2e5ce6a5b6",
       "executable": false
     },
     "tests/api/cart-import.test.mjs": {
@@ -6575,7 +6575,7 @@
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
-      "sha256": "dc9d4cf979d29c2217d5250edf5fa5d84e89683de5fe0bd11ecdab868c6aa6c8",
+      "sha256": "4210a5157d5da1a7ca71c1208021db4d87475a2a2753d5a645c84884ff83af59",
       "executable": false
     },
     "vite.config.ts": {

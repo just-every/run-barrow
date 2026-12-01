@@ -7,6 +7,13 @@ import {archive,installation,restore} from './harness.mjs';
 
 test('hosted card review preserves the approved order, exact surcharge and authorization; lost capture and signed replay reconcile one receipt in every statement format',async t=>{
  const {h,pier,buyer,other,edge,prepared}=await cardFixture(t);
+ for (const state of ['MA', 'CT', 'ME', 'PR']) {
+  const refused = await h.command('card.connect', {
+   secretKey: 'synthetic-barrow-1', consent: true, mode: 'test',
+   reason: 'Refuse prohibited state surcharge.', surchargeBps: 200, allowedStates: [state],
+  }, { status: 400 });
+  assert.equal(refused.error.code, 'SURCHARGE', state);
+ }
  const unpaid=await h.command('order.prepare',{accountId:'cedar',reference:'Not supplier approved',lines:[{sku:'OAT-1',quantity:2}]},buyer);await h.command('card.prepare',{orderId:unpaid.id},{...buyer,status:409});await h.command('order.submit',{orderId:unpaid.id},buyer);await h.command('card.prepare',{orderId:unpaid.id},{...buyer,status:409});
  const {order,payment}=await prepared();assert.equal(payment.surchargeCents,260);assert.equal(payment.card.funding,'credit');
  const snapshot=await h.api('/api/barrow/orders/'+order.id),inventory=(await pier.api('/api/pier/state')).orders;
@@ -39,13 +46,6 @@ test('hosted card review preserves the approved order, exact surcharge and autho
  assert.equal((await target.api('/api/barrow/card-settings')).configured,false);await target.command('card.refresh',{paymentId:payment.id},{status:409});
  assert.equal((await target.api('/api/barrow/payments/'+payment.id)).state,'captured');
 
- for (const state of ['MA', 'CT', 'ME', 'PR']) {
-  const refused = await h.command('card.connect', {
-   secretKey: 'synthetic-barrow-1', consent: true, mode: 'test',
-   reason: 'Refuse prohibited state surcharge.', surchargeBps: 200, allowedStates: [state],
-  }, { status: 400 });
-  assert.equal(refused.error.code, 'SURCHARGE', state);
- }
  for (const options of [
   { funding: 'debit' }, { funding: 'prepaid' }, { funding: 'unknown' },
   { state: 'MA' }, { state: 'CT' }, { state: 'CA' },
@@ -53,8 +53,6 @@ test('hosted card review preserves the approved order, exact surcharge and autho
   const { payment: exempt } = await prepared(options);
   assert.equal(exempt.surchargeCents, 0, JSON.stringify(options));
  }
- const { payment: eligible } = await prepared();
- assert.equal(eligible.surchargeCents, 260);
 });
 
 
