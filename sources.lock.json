@@ -143,7 +143,7 @@
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "edd67fa4d4fa09aa39778bf46025183e131a68b9f397b175c9f047f2feb37de8",
+      "sha256": "2da4c200ac87a7e9efdc75db27e728dbe8aa2a964b30cd3703fe6f13ac6bc457",
       "executable": false
     },
     "CLAUDE.md": {
@@ -755,7 +755,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "4bd94bfabc4788a3c1e4a641ccd112eb450f96add30cdc68d8c61dd5eae0e762",
+      "sha256": "c1355b4a01a0f2e9bad666321db74843daac8287d2d78a612b450686708fcdbb",
       "executable": false
     },
     "packaging.json": {
@@ -763,7 +763,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "da0f26a02250d33f2537bcecb64c1df386029961814f0304035e9cd417b4efae",
+      "sha256": "9070ae390edf0d1a2f60eeb7a886581d943063eedac4b42e4f88cf46922776b8",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -815,7 +815,7 @@
       "executable": false
     },
     "public/barrow/shell.css": {
-      "sha256": "1308a67fa9d36e7fff7e4d4682ac22e5c616d06cfabe19bd79ac6d3430cdd3da",
+      "sha256": "4ff83b52ab97f92ca96424efbcc62dfeb2ec0db6e00ee5494b4ef4421f0a4e90",
       "executable": false
     },
     "public/barrow/storefront.css": {
@@ -1047,7 +1047,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "4896a6a0eaf6cd10b81ef4847df516018f0457501d5ae49e5f779a406d5648ed",
+      "sha256": "8c5e7e2c8330cc40dcb5618cd79033b788315b6160ca3c013f46414cd4803522",
       "executable": false
     },
     "rer-project.json": {
@@ -1855,7 +1855,7 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "e00983fda9e7f5defe35145446627df9f16d292ca4126a8c16e2feaa0a3a9895",
+      "sha256": "9ec4eae15f0dda65c98e7b0321f3f0c94e15c0510f1b85c0988bc67e661d258f",
       "executable": false
     },
     "src/auth.server.ts": {
@@ -2731,7 +2731,7 @@
       "executable": false
     },
     "src/barrow/quote-mail.ts": {
-      "sha256": "2d39c86a8377ec172ed53b6880f94aeb19848475341de8b1392d3cf81515f8d9",
+      "sha256": "52ebdd543362faa02ab1b4d4464461ea6dc7eee4eb9f8cb8d34cffc0b2176759",
       "executable": false
     },
     "src/barrow/quote-report.ts": {
@@ -2779,7 +2779,7 @@
       "executable": false
     },
     "src/barrow/report-delivery.ts": {
-      "sha256": "15b8f5c22ec1dc1f6225a2c3c733660912f214661c388e542cd054ef495343be",
+      "sha256": "aaebc831d71741e0ea2aff69b5783037c6ce504fd1c1724fdf5159ba06eeff46",
       "executable": false
     },
     "src/barrow/report-mail-events.ts": {
@@ -2883,7 +2883,7 @@
       "executable": false
     },
     "src/barrow/storefront-branding-options.ts": {
-      "sha256": "ee419df50f95947eba2d2de57187fec8600d4bb38474d3f34a4def2a42c9ee69",
+      "sha256": "9c8bbed5c18ede3475d5668d0723243ff197033d1539842270c92454d9db322b",
       "executable": false
     },
     "src/barrow/storefront-branding.ts": {
@@ -2947,7 +2947,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "ac7c108e4843972878374021758589248e4a3e4e5a9c1b2cfe52403963cdd76f",
+      "sha256": "0a3ff2b6c39f10b01565e1fc0d68ed1712139d0ae107649507c37ea44c656992",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -3379,7 +3379,7 @@
       "executable": false
     },
     "src/barrow/ui/storefront-branding.tsx": {
-      "sha256": "e6adc4c97efea571312bb18ca85b13c14dc25fadf495452eccf388450cdb47bc",
+      "sha256": "fd2cf6a8199c3d6ee888cfa73affbbd71fb48533f86722a21bf4ad5dd77abfa4",
       "executable": false
     },
     "src/barrow/ui/storefront-price.tsx": {
@@ -5999,11 +5999,11 @@
       "executable": false
     },
     "src/routes/__root.tsx": {
-      "sha256": "6746912165d249c63b8a93634f0d816d430c8e971d2d23fe526ca1b831b65f07",
+      "sha256": "612b0ecc80dae9e48149f680773db855fc3f216bc28bf43c0259efac65001004",
       "executable": false
     },
     "src/routes/app.tsx": {
-      "sha256": "653e40dccf29f508f0b45c7998e7a739017563736d76a67b9f2753949818b698",
+      "sha256": "7706e57cecab567cae7f907abdf5dfae59cb9b42320cdb406b659fd5bfd6cfaf",
       "executable": false
     },
     "src/routes/apply.tsx": {
@@ -6319,7 +6319,7 @@
       "executable": false
     },
     "tests/api/flows.test.mjs": {
-      "sha256": "39fdddb166ebf2368757e9311b1d7a870c422b3dd36f77652f3109af28412b16",
+      "sha256": "86003d8060bd86c9d95896713aba6d0c4135f1224cdfc264ec2d4ae7e1071694",
       "executable": false
     },
     "tests/api/followups.test.mjs": {
@@ -6443,7 +6443,7 @@
       "executable": false
     },
     "tests/api/order-search.test.mjs": {
-      "sha256": "7a066050c217275abff290fd395319d83c358ebe85276420eb24e59d7ad76628",
+      "sha256": "07146e2732e780f1cee22adeadb66ff37068bb3053cce996b6f6c761c8104e70",
       "executable": false
     },
     "tests/api/payment-promises.test.mjs": {
@@ -6483,7 +6483,7 @@
       "executable": false
     },
     "tests/api/quote-delivery.test.mjs": {
-      "sha256": "58c6f292bafcada20b6667ded842cf25b05d63064c87cdac06a456f97cbf6773",
+      "sha256": "28d8e09038606344a2d6f7110238b573fbd16a7583b285db5c891cbc2ce3faf8",
       "executable": false
     },
     "tests/api/quotes.test.mjs": {
@@ -6507,7 +6507,7 @@
       "executable": false
     },
     "tests/api/rep-territories.test.mjs": {
-      "sha256": "bb810c85694b8d8b1678336a9444f99cf2d2a297e64c2d9dfc2292966bf63397",
+      "sha256": "6fbb8ad8f9f958131c48a6d8fdd3ae6c7922a72fc457cf0494e6509784d0abda",
       "executable": false
     },
     "tests/api/retention-fixture.mjs": {
@@ -6567,7 +6567,7 @@
       "executable": false
     },
     "tests/api/staff.test.mjs": {
-      "sha256": "9754695c4275352ce9e9f8cce654acbed035feac84d0ac9908e6d19501a34c01",
+      "sha256": "3da50e487e3800a0f3c14d6da261a1288e5bcb0aa9ded003fcb43a6142bf4d21",
       "executable": false
     },
     "tests/api/statements.test.mjs": {
@@ -6775,7 +6775,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "b2a6090e4578570547507dfa0397011e4c39f2caa2d53257810b3aa21f086bc2",
+      "sha256": "6e290de11e78b1ceabf1478a71d4b4caed1577ecebda7f5b9f3fdfc38edc4307",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {

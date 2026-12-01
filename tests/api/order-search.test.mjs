@@ -1,3 +1,4 @@
+import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
@@ -188,7 +189,7 @@ test('RPT-006 / ACC-005 / ACC-006 / INT-015 / DATA-002: saved monthly reports fr
  let settings=await h.api('/api/barrow/report-schedules');const saved=settings.schedules.find(s=>s.id===schedule.id);
  assert.deepEqual(saved.filters,{accountId:'cedar',sku:'OAT-1'});assert.deepEqual(saved.recipients.map(r=>r.operator_id).sort(),[owner.id,finance.id].sort());assert.ok(saved.recipients.every(r=>typeof r.operator_version==='number'));
  const run=await h.command('report.run',{scheduleId:schedule.id}),path=`/api/barrow/report-runs/${run.id}.json`;
- const emails=()=>h.mail.deliveries.filter(d=>d.message.subject==='Barrow report: Monthly sales');
+ const emails=()=>h.mail.deliveries.filter(d=>d.message.subject===`${branding.name} report: Monthly sales`);
  assert.equal(emails().length,2);assert.deepEqual(emails().map(d=>d.message.to[0]).sort(),['owner@example.test','finance@example.test'].sort());
  const mail=emails().find(d=>d.message.to[0]==='finance@example.test');
  for(const forbidden of ['PRIVATE-PO-7821','PRIVATE-INVOICE','Cedar Street Pantry','13000','6500','token=','attachments'])assert.ok(!JSON.stringify(mail.message).includes(forbidden),forbidden);
@@ -214,7 +215,7 @@ test('RPT-006 / ACC-005 / ACC-006 / INT-015 / DATA-002: saved monthly reports fr
  assert.equal((await callback()).status,200);assert.equal((await callback()).status,200);
  await h.api(path,undefined,{...admin,status:403});
  const suppressed=await save({name:'Suppressed report',recipientIds:[finance.id,owner.id]});await h.command('report.run',{scheduleId:suppressed.id});
- assert.ok(!(h.mail.deliveries.filter(d=>d.message.subject==='Barrow report: Suppressed report')).some(d=>d.message.to[0]==='finance@example.test'));
+ assert.ok(!(h.mail.deliveries.filter(d=>d.message.subject===`${branding.name} report: Suppressed report`)).some(d=>d.message.to[0]==='finance@example.test'));
  assert.ok((await h.db.prepare('SELECT reason FROM bw_report_deliveries WHERE run_id LIKE ? AND operator_id=?').bind(suppressed.id+'%',finance.id).first()).reason.includes('suppression'));
  // Self-removal revokes accepted downloads as well as queued notifications.
  await h.command('report.remove-recipient',{scheduleId:schedule.id});await h.api(path,undefined,{status:403});
@@ -222,7 +223,7 @@ test('RPT-006 / ACC-005 / ACC-006 / INT-015 / DATA-002: saved monthly reports fr
  const queued=await save({name:'Queued report',recipientIds:[owner.id]});const queuedRun=await h.command('report.run',{scheduleId:queued.id});
  assert.equal((await h.db.prepare('SELECT status FROM bw_report_deliveries WHERE run_id=?').bind(queuedRun.id).first()).status,'not configured');
  await h.command('report.remove-recipient',{scheduleId:queued.id});await h.configure({MAIL_WEBHOOK_SECRET:secret});await h.command('report.dispatch',{});
- assert.equal((await h.db.prepare('SELECT status FROM bw_report_deliveries WHERE run_id=?').bind(queuedRun.id).first()).status,'cancelled');assert.ok(!h.mail.deliveries.some(d=>d.message.subject==='Barrow report: Queued report'));
+ assert.equal((await h.db.prepare('SELECT status FROM bw_report_deliveries WHERE run_id=?').bind(queuedRun.id).first()).status,'cancelled');assert.ok(!h.mail.deliveries.some(d=>d.message.subject===`${branding.name} report: Queued report`));
  // Role change cancels queued delivery at the native identity transaction; no narrowed report is substituted.
  const revokee={as:await h.signIn('revokee@example.test','admin')},revokedPerson=(await h.api('/auth/operators')).find(p=>p.email==='revokee@example.test');
  const roleSchedule=await save({name:'Role revocation',recipientIds:[owner.id,revokedPerson.id]});await h.configure({MAIL_WEBHOOK_SECRET:undefined});const roleRun=await h.command('report.run',{scheduleId:roleSchedule.id});
@@ -243,11 +244,11 @@ test('RPT-006 / ACC-005 / ACC-006 / INT-015 / DATA-002: saved monthly reports fr
  assert.equal((await h.db.prepare('SELECT status FROM bw_report_deliveries WHERE run_id=? AND operator_id=?').bind(inactiveRun.id,inactive.id).first()).status,'cancelled');
  await h.api(`/api/barrow/report-runs/${inactiveRun.id}.json`,undefined,{as:inactiveCookie,status:403});
  await h.api('/auth/operator/status',{operatorId:inactive.id,status:'active'});await h.configure({MAIL_WEBHOOK_SECRET:secret});await h.command('report.dispatch',{});
- assert.ok(!h.mail.deliveries.some(d=>d.message.subject==='Barrow report: Inactive recipient'&&d.message.to[0]==='inactive@example.test'));
+ assert.ok(!h.mail.deliveries.some(d=>d.message.subject===`${branding.name} report: Inactive recipient`&&d.message.to[0]==='inactive@example.test'));
  // A refused/uncertain provider submission keeps one durable attempt across restart; no blind resends.
  h.mail.failStatus=429;const uncertain=await save({name:'Uncertain submission',recipientIds:[owner.id]}),uncertainRun=await h.command('report.run',{scheduleId:uncertain.id});h.mail.failStatus=undefined;
- const attempts=h.mail.requests.filter(r=>r.message.subject==='Barrow report: Uncertain submission').length;assert.equal(attempts,1);
- await h.configure({});await h.command('report.dispatch',{});assert.equal(h.mail.requests.filter(r=>r.message.subject==='Barrow report: Uncertain submission').length,attempts);
+ const attempts=h.mail.requests.filter(r=>r.message.subject===`${branding.name} report: Uncertain submission`).length;assert.equal(attempts,1);
+ await h.configure({});await h.command('report.dispatch',{});assert.equal(h.mail.requests.filter(r=>r.message.subject===`${branding.name} report: Uncertain submission`).length,attempts);
  assert.equal((await h.db.prepare('SELECT status FROM bw_report_deliveries WHERE run_id=?').bind(uncertainRun.id).first()).status,'rate_limited');
  const audit=JSON.stringify(await h.api('/api/barrow/audit?search=report.'));
  for(const action of ['report.saved','report.frozen','report.queued','report.submission','report.submission-result','report.downloaded','report.recipient-removed','report.recipient-revoked','report.delivery-event','report.refused'])assert.ok(audit.includes(action),action);

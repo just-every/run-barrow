@@ -1,4 +1,5 @@
 import { runScenarios } from './scenarios.mjs'
+import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile,writeFile,mkdtemp,rm } from 'node:fs/promises';
@@ -400,8 +401,8 @@ test('company buyers: native invitations, scoped purchasing approval, finance, s
  await h.command('quote.message',{quoteId:quote.id,body:'Buyer-visible revision is ready.'});
  for(const who of [admin,purchaser,approver]){const view=await h.api(`/api/barrow/quotes/${quote.id}`,undefined,who);assert.ok(view.thread.some(v=>v.body==='Buyer-visible revision is ready.'));assert.ok(!JSON.stringify(view).includes('Private margin discussion'))}
  await h.api(`/api/barrow/quotes/${quote.id}`,undefined,{...finance,status:404});
- const mailed=h.mail.requests.filter(v=>v.message.subject===`Barrow quote ${quote.id}`).flatMap(v=>v.message.to);for(const address of ['buyer@example.test','purchaser@example.test','approver@example.test'])assert.ok(mailed.includes(address),`Missing purchasing recipient ${address}`);assert.ok(!mailed.includes('finance@example.test'));
- const expiry=()=>h.mail.requests.filter(v=>v.message.subject===`Barrow quote ${quote.id}`&&v.message.text.includes('expires after today'));assert.deepEqual(expiry().flatMap(v=>v.message.to).sort(),['approver@example.test','buyer@example.test','owner@example.test','purchaser@example.test']);const expiryCount=expiry().length;await h.command('quote-mail.dispatch',{});assert.equal(expiry().length,expiryCount);
+ const mailed=h.mail.requests.filter(v=>v.message.subject===`${branding.name} quote ${quote.id}`).flatMap(v=>v.message.to);for(const address of ['buyer@example.test','purchaser@example.test','approver@example.test'])assert.ok(mailed.includes(address),`Missing purchasing recipient ${address}`);assert.ok(!mailed.includes('finance@example.test'));
+ const expiry=()=>h.mail.requests.filter(v=>v.message.subject===`${branding.name} quote ${quote.id}`&&v.message.text.includes('expires after today'));assert.deepEqual(expiry().flatMap(v=>v.message.to).sort(),['approver@example.test','buyer@example.test','owner@example.test','purchaser@example.test']);const expiryCount=expiry().length;await h.command('quote-mail.dispatch',{});assert.equal(expiry().length,expiryCount);
  const quotedOrder=await h.command('quote.accept',{quoteId:quote.id,number:1},purchaser);assert.equal(quotedOrder.order.status,'awaiting-company-approval');
  await h.configure({MAIL_API_KEY:''});await h.command('quote.message',{quoteId:quote.id,body:'Queued recipient revocation proof.'});
  const queued=(await h.db.prepare("SELECT id,status FROM bw_quote_mail WHERE quote_id=? AND recipient_id=? AND status='not configured'").bind(quote.id,purchaserId).all()).results;assert.ok(queued.length);

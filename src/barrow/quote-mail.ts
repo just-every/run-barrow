@@ -1,3 +1,4 @@
+import branding from '../branding.json'
 import { bootstrapLegacyCompanyMembers, companyPurchasingRecipientSql } from './company-members'
 import { repRecipientSql } from './rep-scope'
 // AUTO-003 delivers only ORD-005's existing audiences, using durable user identities.
@@ -98,7 +99,7 @@ async function submit(env: Bindings, row: QuoteMailRow, origin: string, stamp: s
  }
  const link = `${origin}/app?quote=${encodeURIComponent(row.quote_id)}`
  const message = row.submission_json ? JSON.parse(row.submission_json) : {
-  deliveryId: row.id, from: env.MAIL_FROM ?? '', to: [recipient], subject: `Barrow quote ${row.quote_id}`, headers: {},
+  deliveryId: row.id, from: env.MAIL_FROM ?? '', to: [recipient], subject: `${branding.name} quote ${row.quote_id}`, headers: {},
   html: `<p>${htmlEscape(row.summary)}</p><p>Quote: ${htmlEscape(row.quote_id)}</p><p><a href="${htmlEscape(link)}">Open the quote using your own Barrow sign-in</a></p>`,
   text: `${row.summary}\n\nQuote: ${row.quote_id}\nOpen the quote using your own Barrow sign-in:\n${link}`, 
  }

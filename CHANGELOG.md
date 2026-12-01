@@ -1,5 +1,10 @@
 # Changes
 
+## 0.1.5
+
+- The default signed-in storefront, page titles and staff report and quote email subjects use the setup name. Published storefront identities still apply.
+- Pin rer 0.2.161 (from 0.2.144): `rer setup` then `rer deploy` publishes the setup name with no commit step.
+
 ## 0.1.4
 
 - Deploy without an email provider with `MAIL_PROVIDER=none`. The owner can get a one-use sign-in link with `rer signin`.

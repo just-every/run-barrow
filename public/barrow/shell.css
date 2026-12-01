@@ -2,8 +2,9 @@
 body:has(.barrow){margin:0;padding:0;background:var(--br-canvas)}
 .barrow{min-height:100vh;display:flex;flex-direction:column;background:var(--br-canvas)}
 .br-top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:24px;min-height:72px;padding:12px 24px;background:var(--rer-surface);border-bottom:1px solid var(--br-rule);box-shadow:var(--br-shadow)}
-.br-brand{display:flex;align-items:center;gap:10px;flex:none;padding-right:24px;border-right:1px solid var(--br-rule-strong);color:var(--br-ink)!important;font:700 23px/1 var(--rer-font-body);letter-spacing:-.02em;text-decoration:none}
-.br-mark{display:block;width:26px;height:26px}
+.br-brand{display:flex;align-items:center;gap:10px;flex:0 1 auto;min-width:0;max-width:100%;padding-right:24px;border-right:1px solid var(--br-rule-strong);color:var(--br-ink)!important;font:700 23px/1 var(--rer-font-body);letter-spacing:-.02em;text-decoration:none}
+.br-brand [data-rer-name],.br-footer>span{overflow-wrap:anywhere}
+.br-mark{flex:none;display:block;width:26px;height:26px}
 .br-nav{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
 .br-nav::-webkit-scrollbar{display:none}
 .barrow .br-nav button{min-height:40px;padding:8px 14px;border:0;border-radius:999px;background:transparent;color:var(--br-body);font-weight:500;white-space:nowrap;box-shadow:none}
@@ -23,7 +24,7 @@ body:has(.barrow){margin:0;padding:0;background:var(--br-canvas)}
 .br-footer{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;width:calc(100% - 48px);max-width:1392px;margin:0 auto;padding:16px 0 24px;border-top:1px solid var(--br-rule);font-size:13px;color:var(--br-soft)}
 @media(max-width:720px){
  .br-top{position:static;flex-wrap:wrap;gap:8px 12px;min-height:0;padding:12px 16px 8px}
- .br-brand{font-size:21px;padding-right:0;border-right:0}.br-mark{width:24px;height:24px}
+ .br-brand{max-width:100%;font-size:21px;padding-right:0;border-right:0}.br-mark{width:24px;height:24px}
  .br-session{margin-left:auto;gap:8px}.br-session>.br-email{display:none}
  .br-nav{order:3;flex-basis:calc(100% + 32px);margin:0 -16px;padding:0 10px}
  .br-nav{gap:0}.barrow .br-nav button{min-height:38px;padding:7px 9px;font-size:14px}
