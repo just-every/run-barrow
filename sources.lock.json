@@ -1803,7 +1803,7 @@
       "executable": false
     },
     "src/barrow/account-directory.ts": {
-      "sha256": "4b9bfe25aa5873bb32655d11aeca2be1cd85976c3745b7187c6d6fce0441e010",
+      "sha256": "98fa12a97baf1885f93e5076faf352d415b319d011359b63d24c7febcbcba941",
       "executable": false
     },
     "src/barrow/account-erasure-financial.ts": {
@@ -2779,7 +2779,7 @@
       "executable": false
     },
     "src/barrow/ui/account-pages.tsx": {
-      "sha256": "297aaa470a922c63b359a9690a402e92ffda3f39f6ee9caa05c7b4fbea0054d2",
+      "sha256": "7de90ab7860212c00db7d67b2d3dc2b76f17b8850f408b48f374f58608836c59",
       "executable": false
     },
     "src/barrow/ui/account-profile.ts": {
@@ -2787,7 +2787,7 @@
       "executable": false
     },
     "src/barrow/ui/accounts.tsx": {
-      "sha256": "650b2760816db8f329fb5bb824bdc4d02323052de1f01ee328601a89486528ff",
+      "sha256": "a09975d2961be6f99696e2c030b5143c0eec054504b7bb4ac5a35b2bd874ac2b",
       "executable": false
     },
     "src/barrow/ui/agent-credential.tsx": {
@@ -6055,7 +6055,7 @@
       "executable": false
     },
     "tests/api/data-export.test.mjs": {
-      "sha256": "db80c5ad5cfbc2e230180a1b6e09dbd5639dcd62b620dfb41436b0952439a09c",
+      "sha256": "f2a131416877e435bdf82dd39e5a8ca45a81270e13d1c79daed7176188355a2d",
       "executable": false
     },
     "tests/api/delta-fixture.mjs": {

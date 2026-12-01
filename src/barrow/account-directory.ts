@@ -26,8 +26,8 @@ export async function accountPage(db: D1Database, actor: Actor, query: URLSearch
  if (actor.agent) clauses.push('NOT EXISTS(SELECT 1 FROM bw_agent_erased_accounts WHERE account_id=bw_accounts.id)')
  if (!supplier(actor)) { clauses.push(companyAccountPredicate('id')); values.push(actor.id) }
  if (search) {
-  clauses.push("(instr(lower(id),lower(?))>0 OR instr(lower(json_extract(value_json,'$.name')),lower(?))>0 OR instr(lower(json_extract(value_json,'$.email')),lower(?))>0 OR instr(lower(json_extract(value_json,'$.pierCustomerId')),lower(?))>0)")
-  values.push(search,search,search,search)
+  clauses.push("(instr(lower(id),lower(?))>0 OR instr(lower(json_extract(value_json,'$.name')),lower(?))>0 OR instr(lower(json_extract(value_json,'$.email')),lower(?))>0 OR instr(lower(json_extract(value_json,'$.pierCustomerId')),lower(?))>0 OR instr(lower(json_extract(value_json,'$.channel')),lower(?))>0)")
+  values.push(search,search,search,search,search)
  }
  const rows = await db.prepare(`SELECT * FROM bw_accounts WHERE ${clauses.join(' AND ')} ORDER BY ${sorts[sort]} LIMIT ? OFFSET ?`).bind(...values,pageSize+1,(page-1)*pageSize).all<any>()
  const accounts = rows.results.slice(0,pageSize).map(parse), reps = await currentReps(db, accounts.map(row => row.id), await supplierToday())

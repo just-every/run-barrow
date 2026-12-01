@@ -11,9 +11,12 @@ test('DATA-001: owner and buyer export open JSON/CSV commercial records that rec
  const products = await stock(pier, '200');
  const harborCustomer = await pier.command('party.save', { name: 'Harbor Provisions', kind: 'customer' });
  const h = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie } }); t.after(() => h.close());
- await h.command('account.save', { id: 'cedar', value: { ...accountValue(products.customer.id), providerReferences: { quickbooks: 'QB-118' } } });
+ await h.command('account.save', { id: 'cedar', value: { ...accountValue(products.customer.id), channel: 'Direct employer', providerReferences: { quickbooks: 'QB-118' } } });
  await h.command('account.save', { id: 'harbor', value: { ...accountValue(harborCustomer.id, 'harbor@example.test'), name: 'Harbor Provisions', prices: [{ sku: 'OAT-1', unitCents: 7100, minQty: 1 }] } });
  const cedar = { as: await h.signIn('buyer@example.test') }, harbor = { as: await h.signIn('harbor@example.test') };
+ const directory = '/api/barrow/accounts?q=emPLOYER';
+ assert.deepEqual((await h.api(directory)).accounts.map(account => account.id), ['cedar']);
+ assert.deepEqual((await h.api(directory, undefined, harbor)).accounts, []);
  const place = async (accountId, as, quantity, reference) => {
   const draft = await h.command('order.prepare', { accountId, reference, lines: [{ sku: 'OAT-1', quantity }] }, as);
   await h.command('order.submit', { orderId: draft.id }, as);
@@ -48,6 +51,9 @@ test('DATA-001: owner and buyer export open JSON/CSV commercial records that rec
  assert.equal(all.orders.find(order => order.id === reorder.id).reorderedFrom, approved.id);
  assert.equal(all.accounts.find(account => account.id === 'cedar').providerReferences, '{"quickbooks":"QB-118"}');
  assert.equal(all.accounts.find(account => account.id === 'cedar').pierCustomerId, products.customer.id);
+ assert.equal(all.accounts.find(account => account.id === 'cedar').channel, 'Direct employer');
+ const [accountHeaders, ...accountRows] = csvRows(await (await h.request('/api/barrow/export/accounts.csv')).text());
+ assert.equal(accountRows.find(row => row[0] === 'cedar')[accountHeaders.indexOf('channel')], 'Direct employer');
  assert.ok(all.audit.some(event => event.orderId === approved.id && event.action === 'order.approved'));
  // Each document reference resolves to exactly the stored bytes.
  assert.equal(all.documents.length, 1);
