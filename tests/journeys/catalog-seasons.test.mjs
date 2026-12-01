@@ -52,6 +52,7 @@ test('supplier stages, previews and schedules a company assortment, then opens i
  await expect(seasonal.getByRole('table', { name: 'Buyer assortment' })).not.toContainText('OAT-1');
  await expect(seasonal.getByText('UI-OPEN-PO', { exact: false })).toBeVisible();
  await captureRegionWidths(page, seasonal, 'seasonal-buyer-preview');
+ await page.setViewportSize({ width: 390, height: 1000 });
  await seasonal.getByRole('button', { name: 'Schedule reviewed assortment' }).click();
  await expect(seasonal.getByText(/Spring Merchandising is scheduled for/)).toBeVisible();
 

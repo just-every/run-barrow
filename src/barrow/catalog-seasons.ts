@@ -1,11 +1,14 @@
 import type { ImageRef } from './product-images'
+import type { CatalogListing } from './catalog-maintenance-model'
 
-export type SeasonalVariant = {
+export type SeasonalVariant = Partial<Pick<CatalogListing, 'variantKey' | 'attributes' | 'categories' | 'assortments' | 'mediaSha256' | 'mediaSlots' | 'listing'>> & {
  sku: string
  itemId: string
  style: string
  color: string
  size: string
+ sourceName?: string
+ barcode?: string
  image?: ImageRef
 }
 export type CatalogSeason = {
@@ -14,6 +17,7 @@ export type CatalogSeason = {
  effectiveAt: string
 }
 export type SeasonalAssortment = CatalogSeason & { variants: SeasonalVariant[] }
+export const listedSeasonalVariants = (season: SeasonalAssortment) => season.variants.filter(row => row.listing !== 'removed')
 
 const seasonPrefix = (accountId: string) => 'catalog-season:' + encodeURIComponent(accountId) + ':'
 export const seasonDraftKey = (accountId: string) => 'catalog-season-draft:' + encodeURIComponent(accountId)

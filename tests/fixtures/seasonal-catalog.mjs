@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 
-export function seasonalPier(items, customerIds) {
+export function seasonalPier(items, customerIds, { purchaseOrders = [] } = {}) {
  const origin = 'https://stock.example.test';
  return {
   bindings: { PIER_ORIGIN: origin, PIER_SESSION: 'fixture' },
@@ -15,6 +15,7 @@ export function seasonalPier(items, customerIds) {
     parties: customerIds.map(id => ({ id, kind: 'customer' })),
     locations: [{ id: 'bin', kind: 'bin', warehouse: 'New York' }],
     positions: items.map(item => ({ itemId: item.id, locationId: 'bin', status: 'sellable', available: '24' })),
+    purchaseOrders,
     orders: [],
    });
   },
@@ -28,7 +29,7 @@ export function editSeasonalWorkbook(bytes, cells) {
  for (const [cell, text] of Object.entries(cells)) {
   const pattern = new RegExp(`<c r="${cell}"[^>]*>[\\s\\S]*?</c>`);
   assert.match(xml, pattern);
-  xml = xml.replace(pattern, `<c r="${cell}" t="inlineStr"><is><t>${text}</t></is></c>`);
+  xml = xml.replace(pattern, () => `<c r="${cell}" t="inlineStr"><is><t>${text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')}</t></is></c>`);
  }
  files[sheet] = strToU8(xml);
  return Buffer.from(zipSync(files));

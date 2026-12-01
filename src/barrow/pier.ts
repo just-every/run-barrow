@@ -5,7 +5,7 @@ import { demoPierOrigin } from '../demo-data'
 import { demoPierState, demoReservation, demoPierOrder, demoRelease } from './demo-pier'
 import { now } from './clock'
 import { sellingUnits } from './units'
-import { effectiveCatalogSeason, seasonSummary, type SeasonalAssortment, type SeasonalVariant } from './catalog-seasons'
+import { effectiveCatalogSeason, listedSeasonalVariants, seasonSummary, type SeasonalAssortment, type SeasonalVariant } from './catalog-seasons'
 // Decimal representation adapted from Pier model.ts at dcd4c591. Allocation stays in Pier.
 import { fail, Problem, type Account, type Line, type Order } from './model'
 import type { Bindings } from '../auth.server'
@@ -39,11 +39,11 @@ export const pierOrigin = (env: Bindings) => demoEffect(() => env.PIER_ORIGIN &&
 export const pierConfigured = (env: Bindings) => demoEffect(async () => { await observePierConfiguration(env); return Boolean(env.PIER_ORIGIN && env.PIER_SESSION) }, true)
 export const pierState = (env: Bindings) => demoEffect(() => call(env,'/api/pier/state'), demoPierState)
 export async function catalogue(env: Bindings, account: Account, preview?: { assortment: SeasonalAssortment; state: Awaited<ReturnType<typeof pierState>> }) {
+ const state=preview ? preview.state : await pierState(env)
  const observedAt = await now()
  const assortment = preview ? preview.assortment : await effectiveCatalogSeason(env.DB, account.id, observedAt)
- const variants = assortment ? new Map(assortment.variants.map(row => [row.sku, row])) : null
+ const variants = assortment ? new Map(listedSeasonalVariants(assortment).map(row => [row.sku, row])) : null
  account=effectiveBook(account,preview ? new Date(preview.assortment.effectiveAt) : observedAt)
- const state=preview ? preview.state : await pierState(env)
  if(!Array.isArray(state.items)||!Array.isArray(state.positions)||!Array.isArray(state.locations)||!Array.isArray(state.parties)) fail('PIER_RESPONSE','Pier stock response is incomplete.',502)
  if(!state.parties.some((p:any)=>p.id===account.value.pierCustomerId && p.kind==='customer')) fail('PIER_CUSTOMER','Map this account to an existing Pier customer.',409)
  const bins=new Map<string,string>(state.locations.filter((l:any)=>l.kind==='bin').map((l:any)=>[l.id,typeof l.warehouse==='string'&&l.warehouse?l.warehouse:'Unnamed warehouse']))

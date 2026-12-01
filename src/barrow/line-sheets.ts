@@ -15,6 +15,7 @@ import { presentation, type Presentation } from './presentation'
 import { variantAttributes } from './variant-attributes'
 import { readImages, type ImageRef } from './product-images'
 import { catalogStore } from './catalog-maintenance-model'
+import { catalogSeasonGuard } from './catalog-seasons'
 
 export type Sheet = {catalogSeason?: import('./catalog-seasons').CatalogSeason;buyingProfile?:BuyingProfileSnapshot;campaignId?:string;suggestions?:{sku:string;quantity:number;unit?:string}[];presentation?:Presentation;imageRefs?:Record<string,ImageRef>;id:string;revision:string;accountId:string;name:string;season:string;display:PriceDisplay;state:'published'|'revoked';publishedAt:string;publishedBy:string;bookRevision:string;bookEffectiveFrom?:string;currency:'USD'|'CAD'|'EUR'|'GBP';shipStart:string;shipEnd:string;items:Awaited<ReturnType<typeof catalogue>>['items'];packs:{id:string;name:string;kind:'run'|'assortment';lines:{sku:string;quantity:number}[]}[]}
 function merchant(actor:Actor) {
@@ -37,7 +38,7 @@ async function offered(env:Bindings,actor:Actor,sheet:Sheet) {
  const selected=(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,sheet.accountId),sheet.buyingProfile?.id)).selected,live=await catalogue(env,selected),catalog=await catalogStore(env.DB)
  const removed=new Set(catalog.listings.filter(row=>row.listing==='removed').map(row=>row.sku))
  const items=sheet.items.map(item=>{
-  const current=live.items.find(row=>row.sku===item.sku&&!removed.has(row.sku))
+  const current=live.items.find(row=>row.sku===item.sku&&row.itemId===item.itemId&&!removed.has(row.sku))
   return {...item,eligible:Boolean(current),available:current?.available??'0',warehouses:current?.warehouses??[],incoming:current?.incoming??[]}
  })
  return {selected,catalogue:{...live,items,currency:sheet.currency}}
@@ -100,7 +101,7 @@ export async function sheetCommand(env:Bindings,actor:Actor,type:string,p:any) {
    return image?[[item.sku,image]]:[]
   }))
   const id=crypto.randomUUID(),revision=crypto.randomUUID(),sheet:Sheet={...(live.catalogSeason?{catalogSeason:live.catalogSeason}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),...(editorial?{presentation:editorial,imageRefs}:{}),id,revision,accountId:selected.id,name:text(p.name,'Sheet name',100),season:text(p.season,'Season',80),display:displayMode(p.display),state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:activeBookDate(selected,await now()),currency:live.currency,shipStart,shipEnd,items,packs}
-  await commit(env.DB,actor,[profile.guard,env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT revision FROM bw_accounts WHERE id=?)=? THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(sheet),revision),audit(env.DB,actor,id,'sheet.published',{accountId:selected.id,revision,source:type,reason:`Published ${sheet.name} for this account only, using ${sheet.currency} book ${selected.revision}.`})])
+  await commit(env.DB,actor,[profile.guard,catalogSeasonGuard(env.DB,selected.id,await now(),live.catalogSeason?.revision),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT revision FROM bw_accounts WHERE id=?)=? THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(sheet),revision),audit(env.DB,actor,id,'sheet.published',{accountId:selected.id,revision,source:type,reason:`Published ${sheet.name} for this account only, using ${sheet.currency} book ${selected.revision}.`})])
   return {id,revision}
  }
  const sheet=await storedSheet(env,actor,text(p.sheetId,'Line sheet'),type==='sheet.revoke')
