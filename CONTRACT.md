@@ -428,8 +428,8 @@ Judged from the code and tests at commit `06f15493e3bb055babacac90dd77435176c6ab
 | Clauses | Done | Partial | Missing | Total |
 | --- | ---: | ---: | ---: | ---: |
 | Published | 6 | 0 | 0 | 6 |
-| Target and push further | 67 | 44 | 37 | 148 |
-| All | 73 | 44 | 37 | 154 |
+| Target and push further | 67 | 45 | 36 | 148 |
+| All | 73 | 45 | 36 | 154 |
 
 | Clause | Title | Kind | Status | Evidence | Gap |
 | --- | --- | --- | --- | --- | --- |
@@ -508,7 +508,7 @@ Judged from the code and tests at commit `06f15493e3bb055babacac90dd77435176c6ab
 | `PAY-012` | Saved payment methods and consent | target | partial | `tests/api/card-payments.test.mjs` — “saved company card needs separate exact-amount authorization, withdrawal fences later charges and keeps receipts without exposing reusable tokens” proves explicit company consent, later exact cents and surcharge authorization, revoked preparation and authorization refusal with no provider collection request, private reusable tokens through payment reads and commercial exports, unchanged approved order and stock snapshots, retained receipts and inactive restore. “saved consent is bound to company delivery location and current company finance authority” proves location binding and live finance permission. `tests/journeys/card-stripe-sandbox.mjs` — held-key saved-card segment sx-barrow-c-i818, 26 October 2026, BARROW_SANDBOX_SAVED=true: buyer saves a real Stripe-hosted test card, authorizes and captures a later order, withdraws consent and sees a previously prepared new charge refused; masked consent, review, receipt, withdrawal and refusal screens at 1440 and 390. No new inventory handoff or invoice snapshot is introduced. | Card acceptance is proven. Bank mandates remain unimplemented and blocked on enabling Stripe ACH Direct Debit on the held test merchant (PAY-002); no bank-mandate or bank-collection completion is claimed. |
 | `TAX-001` | Avalara AvaTax calculation | target | missing |  | Implement avalara avatax calculation and prove the stated journey. |
 | `TAX-002` | TaxJar alternative tax adapter | target | missing |  | Implement taxjar alternative tax adapter and prove the stated journey. |
-| `TAX-003` | Resale certificates and exemption review | target | missing |  | Implement resale certificates and exemption review and prove the stated journey. |
+| `TAX-003` | Resale certificates and exemption review | target | partial | `tests/api/locations.test.mjs` proves company-scoped reference registration, attributed owner/admin review, and current coverage for explicitly listed in-state ship-tos through the expiry date (Eastern time). `tests/journeys/resale-certificates.test.mjs` walks through buyer registration, supplier review and renewal from Orders. | Certificate uploads, ACC-001 document validation, Avalara ECM custody and validation, and transaction tax treatment with the inherited order and substitution requirements remain open. |
 | `TAX-004` | Tax corrections and audit trail | target | missing |  | Implement tax corrections and audit trail and prove the stated journey. |
 | `SHIP-001` | Delivery methods and shipping charges | target | done | `src/barrow/shipping.ts`; `src/barrow/shipping-rules.ts`; `src/barrow/ui/shipping-settings.tsx`; `src/barrow/ui/order-shipping.tsx`; `src/barrow/ui/quote-shipping.tsx`; `src/barrow/orders.ts`; `src/barrow/quotes.ts`; `src/barrow/invoice.ts`; `src/barrow/sales-report.ts`; `tests/api/shipping.test.mjs` | |
 | `SHIP-002` | EasyPost carrier connection | target | missing |  | Implement easypost carrier connection and prove the stated journey. |

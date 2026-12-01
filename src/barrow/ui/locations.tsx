@@ -3,6 +3,7 @@ import { request } from './api'
 import { AccountPicker } from './primitives'
 import type { Account, RunCommand } from './types'
 import type { Location, LocationKind } from '../locations'
+import { ResaleCertificateRegister, type CertificateRenewal } from './resale-certificates'
 
 const blank = { name: '', line1: '', line2: '', city: '', state: '', zip: '', deliveryInstructions: '', exemptionReference: '', email: '', phone: '', role: '' }
 
@@ -19,10 +20,11 @@ export function useLocations(accountId: string, version: unknown) {
 }
 
 // ACC-003: bill-to, ship-to and contact records. Orders keep a copy of the addresses they used.
-export function Locations({ accounts, busy, run, version }: { accounts: Account[]; busy: boolean; run: RunCommand; version: unknown }) {
+export function Locations({ accounts, busy, run, version, reviewCertificates = false, renewal }: { accounts: Account[]; busy: boolean; run: RunCommand; version: unknown; reviewCertificates?: boolean; renewal?: CertificateRenewal }) {
   const [accountId, setAccountId] = useState(accounts.length === 1 ? accounts[0].id : '')
   const [kind, setKind] = useState<LocationKind>('ship-to'), [form, setForm] = useState(blank), [makeDefault, setMakeDefault] = useState(false)
   const locations = useLocations(accountId, version)
+  useEffect(() => { if (renewal) setAccountId(renewal.accountId) }, [renewal])
   const field = (name: keyof typeof blank, label: string, extra: Record<string, unknown> = {}) => <label>{label}<input value={form[name]} disabled={busy} onChange={event => setForm(value => ({ ...value, [name]: event.target.value }))} {...extra} /></label>
   async function save(event: FormEvent) {
     event.preventDefault()
@@ -52,6 +54,7 @@ export function Locations({ accounts, busy, run, version }: { accounts: Account[
           <p className="br-quiet-text">Barrow checks the address format, state code and ZIP range; it does not verify the address with USPS or a carrier.</p></>}
         <div className="br-actions"><button disabled={busy}>Add {kind}</button></div>
       </form>
+      <ResaleCertificateRegister key={accountId} accountId={accountId} locations={locations} canReview={reviewCertificates} renewal={renewal} busy={busy} run={run} version={version} />
     </>}
     {!accountId && accounts.length > 1 && <p className="br-quiet-text">Choose a trade account to see its locations.</p>}
   </div>

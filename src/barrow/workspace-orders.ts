@@ -3,6 +3,7 @@ import type { Bindings } from '../auth.server'
 import { fail, supplier, supplierDate, type Actor, type Order } from './model'
 import { poKey } from './purchase'
 import { withApprovalStatus } from './company-approval'
+import { withResaleCoverage } from './resale-certificates'
 
 type Stored = { value_json: string; revision: string; position: number }
 const parse = (row: Stored): Order => ({ ...JSON.parse(row.value_json), revision: row.revision })
@@ -63,7 +64,8 @@ export async function workspaceOrders(env: Bindings, actor: Actor, query: URLSea
  const completedReplacements = replacementIds.length ? (await env.DB.prepare("SELECT id FROM bw_orders WHERE id IN (SELECT value FROM json_each(?)) AND json_extract(value_json,'$.status') IN ('approved','shortfall')" + visible.sql).bind(JSON.stringify(replacementIds), ...visible.values).all<{id:string}>()).results.map(row => row.id) : []
  const accountIds = [...new Set(orders.map(order=>order.accountId))]
  const accountRevisions = accountIds.length ? Object.fromEntries((await env.DB.prepare('SELECT id,revision FROM bw_accounts WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(accountIds)).all<{id:string;revision:string}>()).results.map(row=>[row.id,row.revision])) : {}
- return { orders: await withApprovalStatus(env.DB, actor, orders), accountRevisions, completedReplacements, people: await orderPeople(env.DB, orders), page, pageSize, hasNext, counts, duplicatePOs }
+ const reviewed = await withApprovalStatus(env.DB, actor, orders)
+ return { orders: await withResaleCoverage(env.DB, reviewed), accountRevisions, completedReplacements, people: await orderPeople(env.DB, orders), page, pageSize, hasNext, counts, duplicatePOs }
 }
 /** One initial draft, chosen from the complete authorized collection, independent of the first page. */
 export async function waitingDraft(db: D1Database, actor: Actor) {

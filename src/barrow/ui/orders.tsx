@@ -21,6 +21,7 @@ import { OrderTimeline } from './order-timeline'
 import { OrderSearch } from './order-search'
 import { request, errorMessage } from './api'
 import { OrderTerms, type TermsChoice } from './sales-terms'
+import { OrderResaleCertificate, type CertificateRenewal } from './resale-certificates'
 
 const explanations: Record<Order['status'], string> = {
   'awaiting-company-approval':'Awaiting a different authorized company approver. No supplier submission or stock reservation yet.',
@@ -37,7 +38,7 @@ const filters = [['All','all'], ['Drafts','draft'], ['Company approval','awaitin
 type HistoryPage = {accountRevisions:Record<string,string>;orders:Order[];people:Record<string,string>;page:number;hasNext:boolean;counts:Record<string,number>;duplicatePOs:string[];completedReplacements:string[]}
 
 // A superseded draft lives on only as the "Replaces" note of the order prepared from it.
-export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen }: { focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void }) {
+export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen, onRenewCertificate }: { focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void; onRenewCertificate?: (renewal: CertificateRenewal) => void }) {
   const [openPlans,setOpenPlans]=useState<Record<string,boolean>>({})
   const [deliveryAccepted,setDeliveryAccepted]=useState<Record<string,boolean>>({})
   const [termsFor,setTermsFor]=useState<Record<string,TermsChoice>>({})
@@ -100,11 +101,16 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
     {history && count('all') > 0 && !shown.length && <p className="br-quiet-text">No orders in this view.</p>}
     {shown.map(order => {
       const moved = order.status==='draft' && history?.accountRevisions[order.accountId] !== order.accountRevision, units = order.lines.reduce((sum, line) => sum + Number(line.baseQuantity??line.quantity), 0)
+      const coverage = order.resaleCoverage, shipTo = order.shipTo
+      const renew = coverage?.status === 'expired' && shipTo?.state && onRenewCertificate
+        ? () => onRenewCertificate({ accountId: order.accountId, reference: coverage.reference, state: shipTo.state!, shipToId: shipTo.id })
+        : undefined
       return <article key={order.id} className={`br-card br-order${moved ? ' br-order-moved' : ''}`}>
         <div className="br-order-main">
           <div className="br-order-meta"><span className="br-order-id">{orderNumber(order.id)}</span><span className={`br-status br-status-${order.status}`}>{order.status}</span>{byAgent(order) && <span className="br-agent-tag"><span className="br-rivet" aria-hidden="true" />Prepared by your agent</span>}{order.replaces && <span className="br-replaces">Replaces {orderNumber(order.replaces)}</span>}</div>
           <h3>{order.customerName}</h3>{order.buyingProfile&&<p>Seller: {order.buyingProfile.seller.legalName} · {order.buyingProfile.brandName} · Profile {order.buyingProfile.name} · {order.currency} · Account owner: {order.accountId}</p>}
           <p className="br-quiet-text">{when(order.preparedAt)} · {order.reference ? `Reference: ${order.reference}` : 'No customer reference'}{order.season && ` · ${order.season}`}{order.poRelease && ` · release ${order.poRelease.number} of ${orderNumber(order.poRelease.of)}`}{order.deliveryLocation && ` · ${order.deliveryLocation}`}</p>{(order.requestedDate || order.cancelAfter) && <p className="br-quiet-text">{order.requestedDate && `Requested delivery ${day(order.requestedDate)}`}{order.requestedDate && order.cancelAfter && ' · '}{order.cancelAfter && `Cancel after ${day(order.cancelAfter)}`} (Eastern time)</p>}{order.instructions && <p>Instructions: {order.instructions}</p>}{order.document && <p><a href={`/api/barrow/orders/${encodeURIComponent(order.id)}/document`} download>PO document: {order.document.name}</a> ({Math.ceil(order.document.size / 1024)} KB)</p>}
+          {coverage && shipTo && <OrderResaleCertificate coverage={coverage} location={shipTo.name} onRenew={renew} busy={busy} />}
           {order.status === 'draft' && canPurchase && <label className="br-quiet-text">{order.document ? 'Replace the PO document' : 'Attach the PO document'} (PDF, PNG or JPEG, up to 1 MB)<input type="file" accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void attach(order, file) }} /></label>}{order.reorderedFrom && <p>Reordered from {orderNumber(order.reorderedFrom)}</p>}{order.quote && <p>From quote {order.quote.id} revision {order.quote.revision} at the quoted prices{order.quote.shipping && ` · Shipping: ${order.quote.shipping}`}</p>}
           {order.sellThrough && <details open={Boolean(openPlans[order.id])} onToggle={event=>{const open=event.currentTarget.open;setOpenPlans(current=>current[order.id]===open?current:{...current,[order.id]:open})}}><summary>Accepted sell-through plan</summary><section className="br-stack" aria-label="Accepted sell-through plan">
             <p>Buyer accepted this calculation for {day(order.sellThrough.requestedDate)}. It prepared one draft; submission and supplier approval remain separate.</p>

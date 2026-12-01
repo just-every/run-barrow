@@ -93,6 +93,7 @@ import { readApprovalNotices } from './approval-notices'
 import { approvalEscalationCommand } from './approval-escalation'
 import { readVisits, visitCommand } from './visits'
 import { locationCommand, readLocations } from './locations'
+import { readResaleCertificates, resaleCertificateCommand, withResaleCoverage } from './resale-certificates'
 import { quoteAttachment, quoteCommand, quoteResponse, readQuotes } from './quotes'
 import { statementResponse } from './statements'
 import { exportKinds, exportResponse } from './export'
@@ -289,6 +290,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/orders/search' && request.method==='GET') return json(await searchOrders(env,actor,url.searchParams))
   if(path==='/api/barrow/orders/history' && request.method==='GET') return json(await workspaceOrders(env,actor,url.searchParams))
   if(path==='/api/barrow/locations' && request.method==='GET') return json({locations:await readLocations(env.DB,actor,url.searchParams.get('accountId')??'')})
+  if(path==='/api/barrow/resale-certificates' && request.method==='GET') return json(await readResaleCertificates(env.DB,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/lists' && request.method==='GET') return json({lists:await readLists(env.DB,actor,url.searchParams.get('accountId')??'')})
   if(path==='/api/barrow/quotes' && request.method==='GET') return json({quotes:await readQuotes(env.DB,actor,url.searchParams.get('accountId'))})
   const quote=/^\/api\/barrow\/quotes\/(Q-\d{1,9})$/.exec(path)
@@ -319,7 +321,10 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(document && request.method==='GET') return await documentResponse(env,actor,await readOrder(env.DB,actor,document[1]))
   // RPT-001 drill-down: one order as its reader may see it.
   const one=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)$/.exec(path)
-  if(one && one[1]!=='history' && request.method==='GET') return json((await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])]))[0])
+  if(one && one[1]!=='history' && request.method==='GET') {
+   const reviewed=await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])])
+   return json((await withResaleCoverage(env.DB,reviewed))[0])
+  }
   const tracking=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/tracking$/.exec(path)
   if(tracking && request.method==='GET') return json(await trackingView(env,actor,tracking[1]))
   const returnClaims=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/return-claims$/.exec(path)
@@ -454,6 +459,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(body.type==='settings.save') result=await saveFreshness(env.DB,actor,body.payload)
    else if(['cart.preview','cart.form'].includes(body.type)) result=await cartCommand(env,actor,body.type,body.payload)
    else if(['location.save','location.archive'].includes(body.type)) result=await locationCommand(env.DB,actor,body.type,body.payload)
+   else if(body.type==='resale-certificate.register'||body.type==='resale-certificate.review') result=await resaleCertificateCommand(env.DB,actor,body.type,body.payload)
    else if(['list.save','list.duplicate','list.delete'].includes(body.type)) result=await listCommand(env.DB,actor,body.type,body.payload)
    else if(body.type==='quote-mail.dispatch') result=await quoteMailCommand(env,actor,body.type,body.payload)
    else if(body.type==='approval.escalate') result=await approvalEscalationCommand(env,actor)
