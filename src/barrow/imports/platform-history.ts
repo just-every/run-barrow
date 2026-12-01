@@ -6,6 +6,7 @@ import {planWizNative} from './wizcommerce-native'
 import {parseWizCommerce,type WizInput} from './wizcommerce'
 import type { Bindings } from '../../auth.server'
 import { audit, commit } from '../access'
+import { effectiveBook } from '../currency'
 import { fail, text, type Actor } from '../model'
 import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index'
 import { validateAccountValue, type AccountValue } from './validation'
@@ -60,9 +61,10 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  const receivables=source.catalog?await planNuorderReceivables(db,source.catalog.receivables,errors):undefined
  const updates=new Map<string,any>()
  const pepperiAccounts=new Map<string,AccountValue>()
+ const at=new Date()
  if(source.pepperi)for(const row of native.accounts) {
   const value=JSON.parse(row.value_json) as AccountValue
-  if(value.lifecycle!=='closed')pepperiAccounts.set(row.id,value)
+  if(value.lifecycle!=='closed')pepperiAccounts.set(row.id,effectiveBook({id:row.id,revision:row.revision,value},at).value)
  }
  const pepperi=source.pepperi?checkPepperiTargets(source.pepperi,pepperiAccounts,errors):undefined
  if(source.pepperi)for(const customer of source.pepperi.customers)
@@ -78,7 +80,7 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  for(const doc of source.documents) {
   const account=accounts.get(doc.accountId)
   if(!account || pepperi&&!pepperiAccounts.has(doc.accountId)){if(pepperi)blockedPepperiOrders.add(doc.id);continue}
-  const value=updates.get(account.id)??JSON.parse(account.value_json)
+  const value=pepperiAccounts.get(account.id)??updates.get(account.id)??JSON.parse(account.value_json)
   for(const line of doc.lines) {
    const price=value.prices.find((price:any)=>price.sku===line.sku)
    if(!price){errors.push(`Account ${account.id} has no mapped price SKU ${line.sku}`);if(pepperi)blockedPepperiOrders.add(doc.id);continue}
@@ -123,9 +125,15 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
   for(const accountId of new Set(documents.filter(doc=>!doc.exists).map(doc=>doc.value.accountId))) {
    const value=pepperiAccounts.get(accountId)!
    const prices=value.prices.map(price=>{
-    const {casePack,increment}=rules.get(price.sku)??{}
+    const {casePack=price.casePack,increment=price.increment}=rules.get(price.sku)??{}
+    if(casePack===price.casePack&&increment===price.increment)return price
     return {...price,...(casePack===undefined?{}:{casePack}),...(increment===undefined?{}:{increment})}
    })
+   if(!prices.some((price,index)=>price!==value.prices[index]))continue
+   if(value.priceRevisions?.length) {
+    errors.push(`Account ${accountId} has a dated price book. Review its case packs and increments through Accounts before importing.`)
+    continue
+   }
    try {updates.set(accountId,validateAccountValue({...value,prices}))}
    catch(error) {
     if(!(error instanceof Error)||!('code' in error)||error.code!=='ACCOUNT_PRICE_RULE')throw error
@@ -172,7 +180,7 @@ export async function readPlatform(env:Bindings,actor:Actor,system?:'pepperi') {
 }
 export async function applyPlatform(env:Bindings,actor:Actor,input:PlatformInput&{fingerprint:string;reason:string},system:Platform='sparklayer') {
  platformOwner(actor)
- const fingerprint=text(input.fingerprint,'Reviewed fingerprint',64),reason=text(input.reason,'Approval reason',1000)
+ const fingerprint=text(input?.fingerprint,'Reviewed fingerprint',64),reason=text(input?.reason,'Approval reason',1000)
  if(!/^[a-f0-9]{64}$/.test(fingerprint))fail('IMPORT_APPROVAL','Supply the exact reviewed fingerprint.',400)
  async function replay() {
   const prior=await env.DB.prepare('SELECT system,source_json FROM bw_platform_imports WHERE fingerprint=?').bind(fingerprint).first<{system:string;source_json:string}>()

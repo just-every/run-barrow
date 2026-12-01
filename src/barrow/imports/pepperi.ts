@@ -65,7 +65,7 @@ async function readItems(file: PepperiInput['items']) {
     const id = text(field('id'), `Item row ${row} key`, 200)
     const rules: Pick<Price, 'casePack' | 'increment'> = {}
     for (const key of ['casePack', 'increment'] as const) {
-      const value = field(key)
+      const value = field(key).replace(/\.0+$/, '')
       if (!value || value === '0') continue
       const quantity = sourceQuantity(value, `Item row ${row} ${selection[key]}`)
       if (quantity > 10000) fail('IMPORT_QUANTITY', `Item row ${row} ${selection[key]} exceeds 10000 units.`, 400)

@@ -2,6 +2,17 @@ import { SaxesParser } from 'saxes'
 import { fail, text } from '../model'
 import { sourceMoney, sourceQuantity } from './platform-csv'
 
+const money = (value: string, label: string) => sourceMoney(value.replace(/(\.\d{2})0+$/, '$1'), label)
+const units = (value: string, label: string) => sourceQuantity(value.replace(/\.0+$/, ''), label)
+
+function percentageAmount(cents: number, rate: string, label: string) {
+  if (!rate) return 0
+  const parts = /^(\d{1,3})(?:\.(\d{1,4}))?$/.exec(rate)
+  if (!parts || Number(rate) > 100) fail('IMPORT_MONEY', `${label} needs a percentage from 0 to 100.`, 400)
+  const millionths = BigInt(parts[1] + (parts[2] ?? '').padEnd(4, '0'))
+  return Number((BigInt(cents) * millionths + 500000n) / 1000000n)
+}
+
 type Element = { name: string; value: string; children: Element[] }
 export type PepperiOrderFile = { name: string; xml: string }
 
@@ -61,14 +72,16 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
   const customerInternalId = scalar(account, 'AccountWrntyID')
   const customerId = text(customerExternalId || customerInternalId, `${name} customer ID`, 200)
   const sourceCurrency = scalar(totals, 'Currency')
-  const currency = /^[A-Z]{3}$/.test(sourceCurrency) ? sourceCurrency : currencyForSymbol
+  const currency = /^[A-Za-z]{3}$/.test(sourceCurrency) ? sourceCurrency.toUpperCase() : currencyForSymbol
   if (!/^[A-Z]{3}$/.test(currency)) invalid('Set the ISO currency code for this export’s currency symbol.')
-  const totalCents = sourceMoney(scalar(totals, 'GrandTotal'), `${name} grand total`)
+  const totalCents = money(scalar(totals, 'GrandTotal'), `${name} grand total`)
   const subtotal = scalar(totals, 'SubTotalAfterItemsDiscount')
-  const subtotalCents = subtotal ? sourceMoney(subtotal, `${name} subtotal after item discounts`) : undefined
-  const shippingCents = sourceMoney(scalar(totals, 'ShippingAmount') || '0', `${name} shipping`)
-  const taxCents = sourceMoney(scalar(totals, 'TaxAmount') || '0', `${name} tax`)
-  const discountCents = sourceMoney(scalar(totals, 'DiscountAmount') || '0', `${name} order discount`)
+  const subtotalCents = subtotal ? money(subtotal, `${name} subtotal after item discounts`) : undefined
+  const shippingCents = money(scalar(totals, 'ShippingAmount') || '0', `${name} shipping`)
+  const tax = scalar(totals, 'TaxAmount')
+  const discount = scalar(totals, 'DiscountAmount')
+  const taxPercentage = scalar(totals, 'TaxPercentage')
+  const discountPercentage = scalar(totals, 'DiscountPercentage')
   const exportedQuantity = scalar(totals, 'TotalQuantity', 'Quantity')
   const lines = child(root, 'TransactionLines')?.children ?? []
   if (!lines.length || lines.length > 500 || lines.some(line => line.name !== 'TransactionLine'))
@@ -86,13 +99,13 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
     if ((lineExternalId && externalId && lineExternalId !== externalId) ||
         (lineInternalId && internalId && lineInternalId !== internalId))
       invalid(`Line ${index + 1} refers to a different transaction.`)
-    const quantity = sourceQuantity(scalar(lineFields, 'UnitsQuantity'), `${name} line ${index + 1} units`)
-    const unitCents = sourceMoney(scalar(lineFields, 'UnitPriceAfterDiscount') || scalar(lineFields, 'UnitPrice'), `${name} line ${index + 1} unit price`)
+    const quantity = units(scalar(lineFields, 'UnitsQuantity'), `${name} line ${index + 1} units`)
+    const unitCents = money(scalar(lineFields, 'UnitPriceAfterDiscount') || scalar(lineFields, 'UnitPrice'), `${name} line ${index + 1} unit price`)
     const amount = scalar(lineFields, 'TotalUnitsPriceAfterDiscount')
     const lineCents = quantity * unitCents
     if (!Number.isSafeInteger(lineCents) || lineCents > 1000000000000)
       invalid(`Line ${index + 1} exceeds the supported exact cents range.`)
-    if (amount && sourceMoney(amount, `${name} line ${index + 1} total`) !== lineCents)
+    if (amount && money(amount, `${name} line ${index + 1} total`) !== lineCents)
       errors.push(`Order ${id} line ${index + 1} total differs from quantity × unit price.`)
     return { itemCode, itemInternalId, quantity, unitCents, lineCents, row: index + 1, original: {
       ItemExternalID: itemCode, ItemWrntyID: itemInternalId, LineNumber: scalar(lineFields, 'LineNumber'),
@@ -101,8 +114,12 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
   })
   const quantity = converted.reduce((sum, line) => sum + line.quantity, 0)
   const lineCents = converted.reduce((sum, line) => sum + line.lineCents, 0)
-  const plannedTotalCents = lineCents + shippingCents + taxCents - discountCents
-  const declaredQuantity = exportedQuantity ? sourceQuantity(exportedQuantity, `${name} order quantity`) : quantity
+  const discountCents = discount ? money(discount, `${name} order discount`) : percentageAmount(lineCents, discountPercentage, `${name} order discount`)
+  if (discountCents > lineCents) invalid('The order discount exceeds the merchandise subtotal.')
+  const discounted = lineCents - discountCents
+  const taxCents = tax ? money(tax, `${name} tax`) : percentageAmount(discounted, taxPercentage, `${name} tax`)
+  const plannedTotalCents = discounted + taxCents + shippingCents
+  const declaredQuantity = exportedQuantity ? units(exportedQuantity, `${name} order quantity`) : quantity
   if (declaredQuantity !== quantity)
     errors.push(`Order ${id} exported quantity differs from the sum of its lines.`)
   if (subtotalCents !== undefined && subtotalCents !== lineCents)
@@ -114,7 +131,7 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
     id, customerId, currency, totalCents, plannedTotalCents, shippingCents, sourceQuantity: declaredQuantity, errors, lines: converted,
     status: scalar(fields, 'Status'), date: scalar(fields, 'Date'),
     sourceFacts: { externalId, internalId, customerExternalId, customerInternalId, sourceCurrency,
-      lineCents, taxCents, discountCents, deliveryDate: scalar(fields, 'DeliveryDate') },
+      lineCents, taxCents, discountCents, taxPercentage, discountPercentage, transactionType: scalar(fields, 'Type'), deliveryDate: scalar(fields, 'DeliveryDate') },
     artifact: { name, xml: file.xml },
   }
 }

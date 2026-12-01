@@ -94,7 +94,7 @@ export function PepperiMoveIn({ selector, renderReview, reload }: {
   return <section className="br-card br-stack" aria-label="Pepperi move-in" aria-busy={busy}>
     <h2>Pepperi move-in</h2>
     {selector(busy)}
-    <p>Upload a Pepperi item export and outbound sales order files. Preview to find the customer and variant keys, map them to Barrow and preview again before applying.</p>
+    <p>Upload a Pepperi item export and outbound sales order files. Preview to find the customer and variant keys, map them to Barrow and preview again before applying. Set up the trade accounts and price books you want to map in Accounts first.</p>
     <label>Pepperi source tenant<input value={tenant} maxLength={100} disabled={busy} onChange={event => { changed(); setTenant(event.target.value) }} /><small>Use the same identifier for this Pepperi installation on each import.</small></label>
     <label>Pepperi item workbook<input type="file" accept=".xlsx,.xls" disabled={busy} onChange={event => {
       const file = event.target.files?.[0]
@@ -131,10 +131,12 @@ export function PepperiMoveIn({ selector, renderReview, reload }: {
       <h3>Map Pepperi variants</h3>
       <datalist id="br-pepperi-skus">{shape.skus.map(sku => <option key={sku} value={sku} />)}</datalist>
       <div className="br-table-wrap"><table>
-        <caption>{shape.sheet} item rows</caption>
-        <thead><tr><th scope="col">Source key</th><th scope="col">Item code</th><th scope="col">Parent style</th><th scope="col">Case pack</th><th scope="col">Increment</th><th scope="col">Barrow SKU</th></tr></thead>
-        <tbody>{shape.items.map(item => <tr key={item.id}><th scope="row">{item.id}</th><td>{item.itemCode}</td><td>{item.parentCode}</td><td>{item.casePack ?? '—'}</td><td>{item.increment ?? '—'}</td>
-          <td>{item.parent ? 'Style row' : <input aria-label={`Barrow SKU for ${item.id}`} value={Object.hasOwn(mappings.variants, item.id) ? mappings.variants[item.id] : ''} list="br-pepperi-skus" disabled={busy} onChange={event => changeMapping('variants', item.id, event.target.value)} />}</td>
+        <caption className="br-sr-only">{shape.sheet} item rows</caption>
+        <thead><tr><th scope="col">Pepperi item</th><th scope="col">Barrow SKU</th><th scope="col">Case pack</th><th scope="col">Increment</th><th scope="col">Parent style</th></tr></thead>
+        <tbody>{shape.items.map(item => <tr key={item.id}>
+          <th scope="row">{item.id}{item.itemCode && item.itemCode !== item.id && <><br /><small>{item.itemCode}</small></>}</th>
+          <td>{item.parent ? 'Style row' : <input aria-label={`Barrow SKU for ${item.id}`} value={Object.hasOwn(mappings.variants, item.id) ? mappings.variants[item.id] : ''} list="br-pepperi-skus" size={12} maxLength={100} disabled={busy} onChange={event => changeMapping('variants', item.id, event.target.value)} />}</td>
+          <td>{item.casePack ?? '—'}</td><td>{item.increment ?? '—'}</td><td>{item.parentCode}</td>
         </tr>)}</tbody>
       </table></div>
     </>}
@@ -148,7 +150,7 @@ export function PepperiMoveIn({ selector, renderReview, reload }: {
       <JsonDetail value={review.report.quantityRules} label="Review changes to account case packs and increments" />
       <label>Pepperi reviewed fingerprint<input value={review.report.fingerprint} readOnly className="br-mono" /></label>
       <label>Pepperi approval reason<textarea value={reason} rows={3} maxLength={1000} disabled={busy || !!applied} onChange={event => { setReason(event.target.value); setApproved(false) }} /></label>
-      <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={approved} disabled={busy || !review.report.matches} onChange={event => setApproved(event.target.checked)} />I reviewed the Pepperi mappings, totals, quantity rules and fingerprint.</label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8 }}><input type="checkbox" style={{ width: 20, minHeight: 20, flex: '0 0 20px' }} checked={approved} disabled={busy || !review.report.matches} onChange={event => setApproved(event.target.checked)} />I reviewed the Pepperi mappings, totals, quantity rules and fingerprint.</label>
       <div className="br-actions"><button type="button" disabled={busy || !canApply} onClick={() => void act(apply)}>{applied ? 'Replay reviewed Pepperi import' : 'Apply reviewed Pepperi import'}</button></div>
     </div>}
   </section>

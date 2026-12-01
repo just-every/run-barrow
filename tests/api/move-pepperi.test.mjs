@@ -35,7 +35,7 @@ test('Pepperi Excel and outbound XML named .txt reconcile units and cents and re
   assert.deepEqual(report.planned, { ...report.source, newDocuments: 2, newLists: 0 })
   assert.deepEqual(report.totals, report.plannedTotals)
   assert.deepEqual(report.totals.map(row => [row.currency, row.quantity, row.totalCents, row.shippingCents]), [
-    ['CAD', 4, 3640, 0], ['USD', 6, 8235, 825],
+    ['CAD', 4, 3440, 0], ['USD', 6, 8235, 825],
   ])
   assert.deepEqual(report.pepperi.items.map(item => [item.id, item.itemCode, item.parent, item.sku]), [
     ['201','PP-OATS',true,''], ['202','PP-OATS-B',false,'OAT-1'], ['203','PP-TEA',false,'TEA-1'],
@@ -53,13 +53,13 @@ test('Pepperi Excel and outbound XML named .txt reconcile units and cents and re
   const first = transaction.find(result => result.id)
   assert.equal(first.fingerprint, report.fingerprint)
   assert.equal((await h.api(base + '/apply', approved)).replayed, true)
-  const renamed = structuredClone(input)
-  renamed.orders[0].name = 'pp-order-12.xml'
-  const again = await h.api(base + '/preview', renamed)
+  const reexported = pepperiInput('xls')
+  reexported.orders[0].name = 'pp-order-12.xml'
+  const again = await h.api(base + '/preview', reexported)
   assert.equal(again.matches, true)
   assert.equal(again.planned.newDocuments, 0)
   assert.deepEqual(again.quantityRules, [])
-  await h.api(base + '/apply', { ...renamed, fingerprint: again.fingerprint, reason: 'Reviewed the same orders in renamed files.' })
+  await h.api(base + '/apply', { ...reexported, fingerprint: again.fingerprint, reason: 'Reviewed the same orders and binary Excel item export.' })
   const { history, imports } = await h.api(base)
   assert.equal(imports.length, 2)
   const order = history.find(row => row.source_id === 'PP-12').value
