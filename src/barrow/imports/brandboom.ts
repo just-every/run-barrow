@@ -13,7 +13,7 @@ type Mapping = { pierCustomerId?: string; email?: string }
 type Input = { tenant: string; workbook: BrandboomWorkbook; mappings?: Record<string, Mapping> }
 type Approval = Input & { fingerprint: string; reason: string }
 type Identity = { accountId: string; signature: string }
-type Prior = { id: string; manifestHash: string | null; identities: string | null }
+type Prior = { id: string; manifestHash: string | null; identities: string | null; scope: string }
 
 const accountsQuery = `SELECT json_group_array(json_array(id,email,pier)) AS state FROM (
  SELECT id,json_extract(value_json,'$.email') AS email,json_extract(value_json,'$.pierCustomerId') AS pier
@@ -22,9 +22,10 @@ const membersQuery = `SELECT json_group_array(email) AS state FROM (
  SELECT email_key AS email FROM bw_company_members WHERE state IN ('active','invited')
  UNION SELECT o.email FROM oa_operators o WHERE o.role<>'member' OR o.id IN (SELECT user_id FROM bw_staff_members)
  ORDER BY email)`
-const importsQuery = `SELECT json_group_array(json_object('id',id,'manifestHash',manifest_hash,'identities',identities)) AS state FROM (
- SELECT id,json_extract(source_json,'$.manifestHash') AS manifest_hash,json_extract(source_json,'$.identities') AS identities
+const importsQuery = `SELECT json_group_array(json_object('id',id,'manifestHash',manifest_hash,'identities',identities,'scope',scope_json)) AS state FROM (
+ SELECT id,json_extract(source_json,'$.manifestHash') AS manifest_hash,json_extract(source_json,'$.identities') AS identities,scope_json
  FROM bw_platform_imports WHERE system='brandboom-customers' AND tenant=? ORDER BY id)`
+const missing = ['active buyer access', 'pricing and terms', 'products and lookbooks (including images)', 'orders and financial history']
 
 function readInput(input: Input) {
  const tenant = text(input?.tenant, 'Brandboom source account', 100)
@@ -35,10 +36,10 @@ function readInput(input: Input) {
  const mappings = input.mappings ?? {}
  if (typeof mappings !== 'object' || Array.isArray(mappings) || Object.keys(mappings).length > 500)
   fail('BRANDBOOM_MAPPING', 'Supply mappings keyed by Brandboom Customer Code 1.', 400)
- for (const mapping of Object.values(mappings)) {
-  if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping) || Object.keys(mapping).some(key => !['pierCustomerId', 'email'].includes(key))
-   || (mapping.pierCustomerId !== undefined && typeof mapping.pierCustomerId !== 'string')
-   || (mapping.email !== undefined && typeof mapping.email !== 'string'))
+ for (const [code, mapping] of Object.entries(mappings)) {
+  if (code.length > 100 || !mapping || typeof mapping !== 'object' || Array.isArray(mapping) || Object.keys(mapping).some(key => !['pierCustomerId', 'email'].includes(key))
+   || (mapping.pierCustomerId !== undefined && (typeof mapping.pierCustomerId !== 'string' || mapping.pierCustomerId.length > 100))
+   || (mapping.email !== undefined && (typeof mapping.email !== 'string' || mapping.email.length > 254)))
    fail('BRANDBOOM_MAPPING', 'Each mapping can supply a Pier customer ID and a reviewed account email.', 400)
  }
  return { tenant, workbook, mappings }
@@ -59,10 +60,9 @@ async function prepare(db: D1Database, input: ReturnType<typeof readInput>) {
  const reservedEmails = new Set((JSON.parse(snapshots[1]) as string[]).map(companyEmail))
  const prior = JSON.parse(snapshots[2]) as Prior[]
  const previousIdentities = new Map(prior.flatMap(job => Object.entries(JSON.parse(job.identities ?? '{}') as Record<string, Identity>)))
+ const retiredAccounts = new Set(prior.filter(job => job.manifestHash === null).flatMap(job => JSON.parse(job.scope) as string[]))
  const existingBatch = prior.find(job => job.manifestHash === manifestHash)
  const errors = [...source.errors], warnings = [...source.warnings]
- if (prior.some(job => job.manifestHash === null))
-  errors.push('An earlier Brandboom import for this source account was retired. Its workbook cannot be reactivated.')
  const sourceCodes = new Set(source.customers.map(customer => customer.code))
  for (const code of Object.keys(mappings)) if (!sourceCodes.has(code)) errors.push(`Mapping for ${code} has no customer in this workbook.`)
 
@@ -78,8 +78,10 @@ async function prepare(db: D1Database, input: ReturnType<typeof readInput>) {
   const previous = previousIdentities.get(code)
   const pierCustomerId = mapping?.pierCustomerId?.trim() ?? ''
   const email = companyEmail(mapping?.email ?? (emails.length === 1 ? emails[0] : ''))
+  const retainedEmails = email ? emails.filter(candidate => candidate !== email) : []
   const label = `Customer ${code} (rows ${rows.join(', ')})`
   const startErrors = errors.length
+  if (retiredAccounts.has(accountId)) errors.push(`${label}: an earlier import containing this customer was retired. Its source custody cannot be reactivated.`)
   if (!name) errors.push(`${label}: supply an Address Name.`)
   if (!pierCustomerId) errors.push(`${label}: enter its exact Pier customer ID.`)
   if (!email) errors.push(`${label}: choose or enter a reviewed account email.`)
@@ -121,14 +123,15 @@ async function prepare(db: D1Database, input: ReturnType<typeof readInput>) {
     errors.push(`${label}: ${cause.message}`)
    }
   }
-  return { code, name, accountId, rows, emails, email, pierCustomerId, addresses, alreadyImported: Boolean(previous) }
+  return { code, name, accountId, rows, emails, email, retainedEmails, pierCustomerId, addresses, alreadyImported: Boolean(previous) }
  })
 
  const counts = { sourceRows: source.rows, repeatedRows: source.repeatedRows, customers: accounts.length,
-  locations: accounts.reduce((sum, account) => sum + account.addresses.length, 0), addressesRetainedOnly: source.skippedAddresses,
+  sourceLocations: source.sourceLocations, locations: accounts.reduce((sum, account) => sum + account.addresses.length, 0),
+  repeatedLocations: source.repeatedLocations, addressesRetainedOnly: source.skippedAddresses,
   newAccounts: newAccounts.length, newLocations: newLocations.length }
- const report = { counts, accounts, errors, warnings, retainedColumns: source.retainedColumns }
- const fingerprint = hash({ system, version: 1, manifestHash, snapshots, report })
+ const report = { counts, accounts, errors, warnings, retainedColumns: source.retainedColumns, missing }
+ const fingerprint = hash({ system, version: 2, manifestHash, snapshots, report })
  return { report, fingerprint, manifestHash, existingBatch, queries, snapshots, identities, newAccounts, newLocations }
 }
 
@@ -140,7 +143,7 @@ export async function previewBrandboom(env: Bindings, actor: Actor, input: Input
 
 async function replay(db: D1Database, fingerprint: string, manifestHash: string) {
  const prior = await db.prepare(`SELECT id,json_extract(source_json,'$.manifestHash') AS manifestHash
-  FROM bw_platform_imports WHERE system=? AND fingerprint=?`).bind(system, fingerprint).first<Prior>()
+  FROM bw_platform_imports WHERE system=? AND fingerprint=?`).bind(system, fingerprint).first<Pick<Prior, 'id' | 'manifestHash'>>()
  if (!prior) return null
  if (prior.manifestHash !== manifestHash) fail('BRANDBOOM_CHANGED', 'The reviewed workbook or mappings changed, or its custody was retired.')
  return { id: prior.id, fingerprint, replayed: true }
@@ -182,7 +185,8 @@ export async function applyBrandboom(env: Bindings, actor: Actor, input: Approva
     .bind(fingerprint, JSON.stringify(plan.newLocations)),
    db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)').bind(id, fingerprint, system, source.tenant,
     JSON.stringify(scope), custody, JSON.stringify(plan.report), actor.id, new Date().toISOString()),
-   audit(db, actor, id, 'import.approved', { revision: fingerprint, source: system, reason }),
+   audit(db, actor, id, 'import.approved', { revision: fingerprint, source: system,
+    reason: JSON.stringify({ reason, counts: plan.report.counts }) }),
   ])
  } catch (cause) {
   const winner = await replay(db, fingerprint, manifestHash)

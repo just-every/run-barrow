@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { installation } from './harness.mjs';
+import { companyXls } from './nuorder-company-fixture.mjs';
 
 const endpoint = '/api/barrow/imports/brandboom-customers';
 const bytes = await readFile(new URL('../fixtures/brandboom/Customers.xls', import.meta.url));
@@ -31,12 +32,14 @@ test('Brandboom XLS customer cards become held trade accounts with correctly sco
 
  const preview = await h.api(endpoint + '/preview', source);
  assert.deepEqual(preview.errors, []);
- assert.deepEqual(preview.counts, { sourceRows: 14, repeatedRows: 1, customers: 9, locations: 15,
-  addressesRetainedOnly: 1, newAccounts: 9, newLocations: 15 });
+ assert.deepEqual(preview.counts, { sourceRows: 14, repeatedRows: 1, customers: 9, sourceLocations: 17, locations: 15,
+  repeatedLocations: 0, addressesRetainedOnly: 2, newAccounts: 9, newLocations: 15 });
  assert.ok(preview.warnings.some(warning => warning.includes('identical to row')));
  assert.ok(preview.warnings.some(warning => warning.includes('Row 11 (BB-023)') && warning.includes('Only US locations')));
  assert.ok(preview.warnings.some(warning => warning.includes('BB-024') && warning.includes('no address')));
  assert.deepEqual(preview.retainedColumns, ['Phone', 'Date Added']);
+ assert.deepEqual(preview.accounts.find(row => row.code === '0007').retainedEmails, ['stock@lune.example']);
+ assert.ok(preview.missing.includes('orders and financial history'));
  assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 0);
  const mailBefore = h.mail.deliveries.length;
 
@@ -44,6 +47,11 @@ test('Brandboom XLS customer cards become held trade accounts with correctly sco
  const applied = await Promise.all([apply(), apply()]);
  assert.equal(applied[0].id, applied[1].id);
  assert.deepEqual(applied.map(result => result.replayed).sort(), [false, true]);
+ const audit = await h.db.prepare("SELECT context_json FROM bw_audit WHERE subject_id=? AND action='import.approved'").bind(applied[0].id).all();
+ assert.equal(audit.results.length, 1);
+ const context = JSON.parse(audit.results[0].context_json);
+ assert.equal(context.revision, preview.fingerprint);
+ assert.deepEqual(JSON.parse(context.reason), { reason: approved(source, preview).reason, counts: preview.counts });
  const current = await h.api(endpoint + '/preview', source);
  assert.equal(current.counts.newAccounts, 0);
  assert.equal(current.counts.newLocations, 0);
@@ -140,4 +148,20 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
  const retired = await h.api(endpoint + '/preview', source);
  assert.ok(retired.errors.some(error => error.includes('retired')));
+
+ const nextWorkbook = companyXls('Customers', [
+  ['Type', 'Customer Code 1', 'Customer Code 2', 'Address Name', 'Email', 'Country', ''],
+  ['', 'BB-100', '', 'Two Pines', 'one@two-pines.example', 'Canada', 'Original extra value'],
+  ['', 'BB-101', '', 'Two Pines', 'two@two-pines.example', '', ''],
+ ]);
+ const next = { ...source, workbook: nextWorkbook, mappings: { 'BB-100': { pierCustomerId: 'pier-bb-100' }, 'BB-101': { pierCustomerId: 'pier-bb-101' } } };
+ const nextPreview = await h.api(endpoint + '/preview', next);
+ assert.deepEqual(nextPreview.errors, []);
+ assert.deepEqual(nextPreview.retainedColumns, ['Unnamed column 7']);
+ assert.equal(nextPreview.counts.sourceLocations, 2);
+ assert.equal(nextPreview.counts.addressesRetainedOnly, 2);
+ assert.equal(nextPreview.counts.newAccounts, 2);
+ assert.notEqual(nextPreview.accounts[0].accountId, nextPreview.accounts[1].accountId);
+ await h.api(endpoint + '/apply', approved(next, nextPreview));
+ await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
 });

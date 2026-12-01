@@ -365,8 +365,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/imports/sparklayer'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/sparklayer/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/sparklayer/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2000000)))
-  if(path==='/api/barrow/imports/brandboom-customers/preview'&&request.method==='POST')return json(await previewBrandboom(env,actor,await boundedJson(request,1500000)))
-  if(path==='/api/barrow/imports/brandboom-customers/apply'&&request.method==='POST')return json(await applyBrandboom(env,actor,await boundedJson(request,1500000)))
+  if(path==='/api/barrow/imports/brandboom-customers/preview'&&request.method==='POST')return json(await previewBrandboom(env,actor,await boundedJson(request,2500000)))
+  if(path==='/api/barrow/imports/brandboom-customers/apply'&&request.method==='POST')return json(await applyBrandboom(env,actor,await boundedJson(request,2500000)))
   if(path.startsWith('/api/barrow/imports')) {
    requireSupplier(actor)
    if(path==='/api/barrow/imports'&&request.method==='GET') return json({jobs:await listAccountImports(env.DB,actor)})

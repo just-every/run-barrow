@@ -50,15 +50,18 @@ export function parseBrandboomCustomers(workbook: BrandboomWorkbook) {
  if ((['type', 'code', 'name', 'email'] as const).some(field => indices[field] < 0))
   fail('BRANDBOOM_COLUMNS', 'Expected Brandboom customer columns Type, Customer Code 1, Address Name and Email.', 400)
  const mapped = new Set(Object.values(indices))
- const retainedColumns = headers.filter((header, index) => header && !mapped.has(index))
+ const retainedColumns = new Set(headers.filter((header, index) => header && !mapped.has(index)))
 
  const customers = new Map<string, Customer>()
  const cardsSeen = new Map<string, { row: number; cells: string }>()
  const errors: string[] = [], warnings: string[] = []
- let rows = 0, repeatedRows = 0, skippedAddresses = 0
+ let rows = 0, repeatedRows = 0, sourceLocations = 0, repeatedLocations = 0, skippedAddresses = 0
  for (const [offset, row] of data.slice(headerRow + 1).entries()) {
   const cells = row.map(cell => cell.trim())
   if (!cells.some(Boolean)) continue
+  cells.forEach((cell, index) => {
+   if (cell && !headers[index]) retainedColumns.add(`Unnamed column ${index + 1}`)
+  })
   rows++
   const number = headerRow + offset + 2
   const get = (field: keyof typeof columns) => cells[indices[field]] ?? ''
@@ -96,20 +99,23 @@ export function parseBrandboomCustomers(workbook: BrandboomWorkbook) {
 
   const address = { name, line1: get('line1'), line2: get('line2'), city: get('city'), state: get('state'), zip: get('zip') }
   const country = headerKey(get('country'))
+  const kinds = cardKinds[type]
   try {
-   if (!Object.values(address).slice(1).some(Boolean)) {
+   if (!country && !Object.values(address).slice(1).some(Boolean)) {
     warnings.push(`Row ${number} (${code}): no address supplied.`)
     continue
    }
+   sourceLocations += kinds.length
    if (country && !['us', 'usa', 'unitedstates', 'unitedstatesofamerica'].includes(country))
     fail('BRANDBOOM_ADDRESS', 'Only US locations can be loaded into Barrow.', 400)
-   for (const kind of cardKinds[type]) {
+   for (const kind of kinds) {
     const value = locationValue(kind, address)
     const previous = customer.addresses.find(place => place.kind === kind && place.subCode === subCode)
     if (previous) {
-     if (JSON.stringify(previous.value) === JSON.stringify(value))
+     if (JSON.stringify(previous.value) === JSON.stringify(value)) {
+      repeatedLocations++
       warnings.push(`Row ${number} (${code}): repeats the ${kind} address from row ${previous.row}.`)
-     else
+     } else
       errors.push(`Row ${number} (${code}): ${kind} address conflicts with row ${previous.row}; use distinct Customer Code 2 values.`)
     } else {
      customer.addresses.push({ row: number, subCode, kind, value })
@@ -117,19 +123,27 @@ export function parseBrandboomCustomers(workbook: BrandboomWorkbook) {
    }
   } catch (cause) {
    if (!(cause instanceof Problem)) throw cause
-   skippedAddresses++
+   skippedAddresses += kinds.length
    warnings.push(`Row ${number} (${code}): address retained in the workbook only. ${cause.message}`)
   }
  }
  if (!rows) fail('BRANDBOOM_EMPTY', 'The customer workbook contains no data rows.', 400)
- return {
-  rows, repeatedRows, skippedAddresses, retainedColumns, errors, warnings,
-  customers: [...customers.values()].map(({ code, cards, addresses }) => ({
+ const parsed = [...customers.values()].map(({ code, cards, addresses }) => {
+  const name = [...cards].sort((a, b) => a.rank - b.rank).find(card => card.name)?.name ?? ''
+  for (const card of cards) {
+   if (card.name && card.name !== name && !addresses.some(address => address.row === card.row))
+    warnings.push(`Row ${card.row} (${code}): Address Name retained in the workbook only.`)
+  }
+  return {
    code,
-   name: [...cards].sort((a, b) => a.rank - b.rank).find(card => card.name)?.name ?? '',
+   name,
    emails: [...new Set(cards.map(card => card.email).filter(Boolean))].sort(),
    rows: cards.map(card => card.row),
    addresses,
-  })),
+  }
+ })
+ return {
+  rows, repeatedRows, sourceLocations, repeatedLocations, skippedAddresses, retainedColumns: [...retainedColumns],
+  errors, warnings, customers: parsed,
  }
 }

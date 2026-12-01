@@ -88,6 +88,7 @@ export function BrandboomMoveIn({ reload }: { reload: () => Promise<void> }) {
     : <label>Reviewed account email<input type="email" maxLength={254}
      value={Object.hasOwn(mappings, account.code) ? mappings[account.code].email ?? '' : ''}
      onChange={event => changeMapping(account.code, { email: event.target.value })} /></label>}
+   {review && account.retainedEmails.length > 0 && <p>The original workbook keeps the other emails ({account.retainedEmails.join(', ')}).</p>}
    {account.addresses.length > 0 && <details className="br-details">
     <summary>Review billing and shipping locations</summary>
     <ul>{account.addresses.map(({ row, subCode, kind, value }) => <li key={`${row}-${kind}`}>
@@ -100,10 +101,12 @@ export function BrandboomMoveIn({ reload }: { reload: () => Promise<void> }) {
   <div className="br-actions"><button type="button" disabled={busy || !workbook || !tenant.trim()} onClick={() => void perform(preview)}>Preview Brandboom import</button></div>
   {error && <Notice error>{error}</Notice>}
   {review && <div className="br-stack" role="region" aria-label="Brandboom import preview">
-   <p>{review.counts.sourceRows} source rows, {review.counts.customers} customers and {review.counts.locations} US locations. {review.counts.newAccounts} accounts and {review.counts.newLocations} locations planned for creation.</p>
+   <p>{review.counts.sourceRows} source rows ({review.counts.repeatedRows} repeated), {review.counts.customers} customers and {review.counts.sourceLocations} bill-to or ship-to entries. {review.counts.newAccounts} accounts and {review.counts.newLocations} locations planned for creation.</p>
+   <p>{review.counts.locations} unique US locations, {review.counts.repeatedLocations} repeated location entries and {review.counts.addressesRetainedOnly} location entries kept in the original workbook only.</p>
    {review.errors.length > 0 && <Notice error><ul>{review.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></Notice>}
    {review.warnings.length > 0 && <ul>{review.warnings.map((message, index) => <li key={index}>{message}</li>)}</ul>}
-   {review.retainedColumns.length > 0 && <p>Columns kept in the original workbook only. {review.retainedColumns.join(', ')}.</p>}
+   {review.retainedColumns.length > 0 && <p>The original workbook keeps these additional columns ({review.retainedColumns.join(', ')}).</p>}
+   <p>Separate setup or exports are needed for {review.missing.join(', ')}.</p>
    {review.errors.length === 0 && <>
     <p>New accounts start on hold. Review prices and terms in Accounts before inviting buyers through Company users.</p>
     <label>Brandboom approval reason<textarea rows={2} maxLength={1000} value={reason} disabled={busy}
