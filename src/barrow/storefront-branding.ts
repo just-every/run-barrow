@@ -1,13 +1,19 @@
 import { audit, commit } from './access'
+import { now } from './clock'
 import { fail, requirePerson, text, type Actor } from './model'
 import { defaultStorefrontBranding, storefrontAccents, storefrontCanvases, type StorefrontBranding } from './storefront-branding-options'
 import { displayMode } from './price-display'
 import { variantAttributes } from './variant-attributes'
-import { type ImageRef } from './product-images'
+import { decodedImage, releaseImage, storeImage, type ImageRef } from './product-images'
 
-export async function storefrontBranding(db: D1Database): Promise<StorefrontBranding> {
- const row = await db.prepare("SELECT value_json,revision FROM bw_settings WHERE key='storefront-branding'").first<{value_json:string;revision:string}>()
+type BrandingRow = {value_json:string; revision:string}
+function readBranding(row: BrandingRow | null): StorefrontBranding {
  return row ? {...defaultStorefrontBranding,...JSON.parse(row.value_json), revision: row.revision} : {...defaultStorefrontBranding}
+}
+
+export async function storefrontBranding(db: D1Database) {
+ const row = await db.prepare("SELECT value_json,revision FROM bw_settings WHERE key='storefront-branding'").first<BrandingRow>()
+ return readBranding(row)
 }
 
 function owner(actor: Actor) {
@@ -17,9 +23,11 @@ function owner(actor: Actor) {
 
 /** Only the deliberately published logo is rendered; private collection membership stays out of global state. */
 export async function storefrontAppearance(db: D1Database, actor: Actor) {
- const value = await storefrontBranding(db)
- const image = value.logo && await db.prepare('SELECT content_base64 FROM bw_product_images WHERE sha256=?').bind(value.logo.sha256).first<{content_base64:string}>()
- return {...value, collections: actor.role==='owner' && !actor.agent && !actor.staff ? value.collections : [], ...(image ? {logoSrc:'data:image/jpeg;base64,'+image.content_base64} : {})}
+ const row = await db.prepare(`SELECT s.value_json,s.revision,i.content_base64 FROM bw_settings s
+  LEFT JOIN bw_product_images i ON i.sha256=json_extract(s.value_json,'$.logo.sha256')
+  WHERE s.key='storefront-branding'`).first<BrandingRow & {content_base64:string|null}>()
+ const value = readBranding(row)
+ return {...value, collections: actor.role==='owner' && !actor.agent && !actor.staff ? value.collections : [], ...(row?.content_base64 ? {logoSrc:'data:image/jpeg;base64,'+row.content_base64} : {})}
 }
 
 export async function storefrontSettings(db: D1Database, actor: Actor) {
@@ -71,17 +79,28 @@ export async function saveStorefrontBranding(db: D1Database, actor: Actor, p: an
   return {page:entry.page as StorefrontBranding['navigation'][number]['page'],label:text(entry.label,'Navigation label',30)}
  })
  if (new Set(navigation.map(entry=>entry.label.toLowerCase())).size !== navigation.length) fail('INPUT','Use a different label for each storefront page.',400)
- const logoSha = p.logoSha256 === undefined ? prior.logo?.sha256 : p.logoSha256
- const available = await storefrontSettings(db,actor)
- const logo = logoSha ? available.images.find(ref=>ref.sha256===logoSha) : undefined
- if (logoSha && !logo) fail('INPUT','Choose a currently stored, accepted product image for the logo.',400)
- if (logo && !await db.prepare('SELECT sha256 FROM bw_product_images WHERE sha256=?').bind(logo.sha256).first()) fail('CHANGED','The selected logo is no longer stored. Reload the available images.')
+ let logo = prior.logo
+ const imageStatements: D1PreparedStatement[] = []
+ if (p.logoContentBase64 !== undefined) {
+  if (p.logoSha256 !== undefined) fail('INPUT', 'Choose one logo to publish.', 400)
+  const image = await decodedImage(p.logoContentBase64)
+  logo = {sha256:image.sha256, width:image.width, height:image.height, size:image.bytes.length}
+  imageStatements.push(storeImage(db, image, actor.id, (await now()).toISOString()))
+ } else {
+  if (p.logoSha256 !== undefined) {
+   const available = await storefrontSettings(db,actor)
+   logo = available.images.find(ref=>ref.sha256===p.logoSha256)
+   if (p.logoSha256 && !logo) fail('INPUT','Choose a currently stored, accepted image for the logo.',400)
+  }
+  if (logo) imageStatements.push(db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_product_images WHERE sha256=?) THEN 1 ELSE 0 END').bind(logo.sha256))
+ }
  const revision = crypto.randomUUID()
  const value = { displayName, supportUrl: contact.href, accent: p.accent, canvas: p.canvas, priceDisplay, collections, navigation, ...(logo?{logo}:{}) }
  await commit(db, actor, [
   db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key='storefront-branding'),'')=? THEN 1 ELSE 0 END").bind(prior.revision ?? ''),
-  ...(logo ? [db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_product_images WHERE sha256=?) THEN 1 ELSE 0 END').bind(logo.sha256)] : []),
+  ...imageStatements,
   db.prepare("INSERT INTO bw_settings VALUES('storefront-branding',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision").bind(JSON.stringify(value), revision),
+  ...(prior.logo && prior.logo.sha256 !== logo?.sha256 ? [releaseImage(db, prior.logo.sha256)] : []),
   audit(db, actor, 'storefront-branding', 'storefront.published', {revision, source:'storefront.save', reason}),
  ])
  return {...value, revision} as StorefrontBranding

@@ -22,6 +22,72 @@ function contrast(first,second) {
  const a=luminance(first),b=luminance(second);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
 }
 
+test('owner previews and publishes a dedicated JPEG logo without product photos and buyers keep the published logo after refused uploads', async t => {
+ const h = await installation({built:true, https:true});
+ t.after(() => h.close());
+ await h.command('account.save', {id:'cedar', value:accountValue('cedar-stock', email(704))});
+ const buyer = {as:await h.signIn(email(704))};
+ const browser = await chromium.launch({headless:true, executablePath:process.env.BARROW_CHROMIUM_PATH, args:['--no-sandbox']});
+ t.after(() => browser.close());
+ const ownerPage = await (await signedContext(browser, h)).newPage();
+ const buyerPage = await (await signedContext(browser, h, buyer.as)).newPage();
+ await open(ownerPage, h);
+ await open(buyerPage, h);
+ await ownerPage.getByRole('button', {name:'Settings', exact:true}).click();
+ const settings = ownerPage.getByRole('region', {name:'Storefront identity', exact:true});
+ const choice = settings.getByLabel('Storefront logo', {exact:true});
+ const file = settings.getByLabel('Logo file', {exact:true});
+ const publish = settings.getByRole('button', {name:'Publish storefront identity', exact:true});
+ const buyerLogo = buyerPage.locator('.br-brand img');
+ const buyerBranding = async () => (await h.api('/api/barrow/state', undefined, buyer)).settings.storefrontBranding;
+ assert.deepEqual((await h.api('/api/barrow/storefront/settings')).images, []);
+ await settings.getByLabel('Merchant display name', {exact:true}).fill('Cedar Wholesale');
+ await settings.getByLabel('Support contact URL', {exact:true}).fill('https://support.example.test/');
+ await settings.getByLabel('Publication reason', {exact:true}).fill('Publish the new merchant logo.');
+ await choice.selectOption({label:'Upload a JPEG…'});
+ await file.setInputFiles({name:'cedar.jpg', mimeType:'image/jpeg', buffer:withExif});
+ const expectedSrc = 'data:image/jpeg;base64,' + jpeg.toString('base64');
+ const preview = settings.getByRole('img', {name:'Storefront logo preview'});
+ await expect(preview).toHaveAttribute('src', expectedSrc);
+ await expect(preview).toHaveJSProperty('naturalWidth', 4);
+ await expect(publish).toBeDisabled();
+ assert.equal((await buyerBranding())?.logo, undefined);
+ await expect(buyerLogo).toHaveAttribute('src', '/brand/mark.svg');
+ await settings.getByRole('checkbox').check();
+ await publish.click();
+ await expect(settings.getByRole('status')).toContainText('Storefront identity published');
+ const published = await buyerBranding();
+ assert.equal(published.logo.sha256, imageSha);
+ await buyerPage.reload();
+ await expect(buyerLogo).toHaveAttribute('src', expectedSrc);
+ await expect(buyerLogo).toHaveJSProperty('naturalWidth', 4);
+
+ await choice.selectOption({label:'Upload a JPEG…'});
+ const damaged = jpeg.subarray(0, -2);
+ await file.setInputFiles({name:'damaged.jpg', mimeType:'image/jpeg', buffer:damaged});
+ await expect(settings.getByRole('alert')).toContainText('truncated');
+ await expect(publish).toBeDisabled();
+ const {branding} = await h.api('/api/barrow/storefront/settings');
+ const payload = {...branding, reviewed:true, reason:'Replace the published logo.'};
+ await h.command('storefront.save', {...payload, logoContentBase64:damaged.toString('base64')}, {status:400});
+ assert.deepEqual(await buyerBranding(), published);
+ const replacement = await buyerPage.evaluate(() => document.createElement('canvas').toDataURL('image/jpeg').split(',')[1]);
+ await h.command('storefront.save', {...payload, logoContentBase64:replacement}, {...buyer, status:403});
+ assert.deepEqual(await buyerBranding(), published);
+ await buyerPage.setViewportSize({width:390, height:844});
+ await buyerPage.reload();
+ await expect(buyerLogo).toHaveAttribute('src', expectedSrc);
+ await expect(buyerLogo).toHaveJSProperty('naturalWidth', 4);
+
+ const revised = await h.command('storefront.save', {...payload, logoContentBase64:replacement});
+ assert.notEqual(revised.logo.sha256, imageSha);
+ await h.command('storefront.save', {...payload, logoContentBase64:withExif.toString('base64')}, {status:409});
+ assert.equal((await buyerBranding()).logoSrc, 'data:image/jpeg;base64,' + replacement);
+ await h.command('storefront.save', {...payload, revision:revised.revision, logoSha256:''});
+ await buyerPage.reload();
+ await expect(buyerLogo).toHaveAttribute('src', '/brand/mark.svg');
+});
+
 test('owner publishes and revises merchant identity, unsafe saves change nothing, and two buyers keep exact prices through validation and supplier confirmation',async t=>{
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'100');
  const second=await pier.command('party.save',{name:'Wren Market',kind:'customer'});
