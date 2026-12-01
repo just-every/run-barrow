@@ -133,6 +133,8 @@ export function BarrowApp() {
         'account.erase': 'Account erasure completed.', 'order.prepare': 'Draft prepared. Review it in Orders before submitting.',
         'order.submit': 'Order submitted for supplier review.', 'terms.publish': 'Sales terms version published.', 'terms.assign': 'Sales terms assignment saved.', 'order.approve': 'Reservation requested. See the order for its current stock status.',
         'order.refresh': 'Order stock status refreshed.', 'order.cancel': 'Order cancelled. Pier confirmed the stock release.', 'order.attach': 'PO document attached to the draft.', 'order.reorder': 'Reorder draft prepared. Review it in Orders before submitting.',
+        'order.cancel-request': 'Cancellation requested. You can see the supplier’s decision in the order timeline.',
+        'order.cancel-decide': payload.decision === 'approved' ? 'Cancellation approved. Pier confirmed the stock release.' : 'Cancellation request declined. The decision is in the order timeline.',
         'quote.request': 'Quote requested. Your supplier will propose prices and terms in Orders.', 'quote.propose': 'Quote revision saved.', 'quote.approve': 'Discount approved. The buyer can now accept this revision.', 'quote.accept': 'Quote accepted. The order is submitted for supplier review.',
       }
       setNotice(response.result?.status==='awaiting-company-approval'||response.result?.order?.status==='awaiting-company-approval'?'Order awaits company approval. A different authorized approver must release it before supplier review.':type==='order.company-approve'?'Company purchase approved and submitted for supplier review.':messages[type] ?? 'Action completed.')
