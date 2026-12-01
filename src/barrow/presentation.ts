@@ -51,10 +51,20 @@ async function lookbookImage(contentBase64: string) {
 function lookbookVideo(contentBase64: string) {
  let binary: string
  try { binary = atob(contentBase64) } catch { return fail('PRESENTATION', 'Upload a valid MP4 video.', 400) }
- const header = Uint8Array.from(binary.slice(0, 8), char => char.charCodeAt(0))
  if (binary.length < 16 || binary.slice(4, 8) !== 'ftyp') fail('PRESENTATION', 'Upload an MP4 video.', 400)
- const size = new DataView(header.buffer).getUint32(0)
- if (size < 16 || size > binary.length) fail('PRESENTATION', 'The MP4 header is damaged.', 400)
+ const bytes = new DataView(Uint8Array.from(binary, char => char.charCodeAt(0)).buffer)
+ const boxes = new Set<string>()
+ for (let offset = 0; offset < binary.length;) {
+  if (offset + 8 > binary.length) fail('PRESENTATION', 'The MP4 container is truncated.', 400)
+  const kind = binary.slice(offset + 4, offset + 8), declaredSize = bytes.getUint32(offset)
+  const headerSize = declaredSize === 1 ? 16 : 8
+  if (offset + headerSize > binary.length) fail('PRESENTATION', 'The MP4 container is truncated.', 400)
+  const size = declaredSize === 1 ? Number(bytes.getBigUint64(offset + 8)) : declaredSize || binary.length - offset
+  if (size < headerSize || size > binary.length - offset) fail('PRESENTATION', 'The MP4 container is damaged.', 400)
+  if (size > headerSize) boxes.add(kind)
+  offset += size
+ }
+ if (!['ftyp', 'moov', 'mdat'].every(kind => boxes.has(kind))) fail('PRESENTATION', 'The MP4 needs movie metadata and media data.', 400)
  return btoa(binary)
 }
 

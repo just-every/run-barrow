@@ -95,11 +95,12 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
  } catch { returnsSource = 'unavailable' }
  const sheetEvents=(await env.DB.prepare(`SELECT e.sheet_id,e.account_id,e.actor_id,e.kind,e.skus_json,e.created_at,
   p.display_name AS buyer_name,p.email AS buyer_email,json_extract(s.value_json,'$.name') AS sheet_name,
-  json_extract(s.value_json,'$.presentation.title') AS presentation_title
+  json_extract(s.value_json,'$.presentation.title') AS presentation_title,
+  json_extract(s.value_json,'$.presentation.lookbook') AS lookbook
   FROM bw_sheet_events e LEFT JOIN oa_operators p ON p.id=e.actor_id LEFT JOIN bw_line_sheets s ON s.id=e.sheet_id
   WHERE e.account_id IN (SELECT value FROM json_each(?)) AND (?='' OR e.account_id=?) ORDER BY e.created_at`)
   .bind(JSON.stringify(list.map(a=>a.id)),accountId,accountId)
-  .all<{sheet_id:string;account_id:string;actor_id:string;kind:string;skus_json:string;created_at:string;buyer_name:string|null;buyer_email:string|null;sheet_name:string|null;presentation_title:string|null}>()).results
+  .all<{sheet_id:string;account_id:string;actor_id:string;kind:string;skus_json:string;created_at:string;buyer_name:string|null;buyer_email:string|null;sheet_name:string|null;presentation_title:string|null;lookbook:number|null}>()).results
  const byBuyer=new Map<string,{event:typeof sheetEvents[number];opens:number;views:number;skus:Map<string,number>}>()
  for(const event of sheetEvents){
   if(!inPeriod(event.created_at))continue
@@ -112,13 +113,13 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
   }
   byBuyer.set(key,activity)
  }
- const engagement=[...byBuyer.values()].map(({event,opens,views,skus})=>({
+ const engagement=[...byBuyer.values()].map(({event,opens,views,skus})=>({lookbook:event.lookbook===1,row:{
   sheetId:event.sheet_id,accountId:event.account_id,buyerId:event.actor_id,
   accountName:byId.get(event.account_id)?.value.name??event.account_id,
   buyerName:event.buyer_name,buyerEmail:event.buyer_email,sheetName:event.sheet_name,presentationTitle:event.presentation_title,
   opens,views,itemsViewed:[...skus.values()].reduce((sum,count)=>sum+count,0),
   bySku:[...skus].map(([sku,views])=>({sku,views})),
- }))
+ }}))
  const today = supplierDate(at), cutoff = shift(reportDay, -abandonedAfterDays)
  const run = (quotesIn: Quote[], ordersIn: Order[], sku?: string) => {
   const row = measure(quotesIn, ordersIn, all, returns, today, cutoff, zone, sku)
@@ -144,7 +145,8 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
    const grossCents=attributed.reduce((s,o)=>s+o.lines.reduce((n,l)=>n+l.lineCents!,0),0),returned=orders.reduce((s,o)=>s+promotionReturns(o,returns.get(o.id)??[],undefined,id),0)
    return {id,name:orders.flatMap(o=>o.lines.flatMap(l=>l.promotion?.offers??[])).find(p=>p.id===id)?.name??id,orders:orders.length,discountCents:attributed.reduce((sum,o)=>sum+o.lines.reduce((n,l)=>n+(l.promotion?.offers.find(p=>p.id===id)?.discountCents??0),0),0),grossCents,returnedCents:returnsSource==='read'?returned:null,netCents:returnsSource==='read'?grossCents-returned:null}
   }),
-  lineSheets:engagement.filter(row=>!row.presentationTitle),presentations:engagement.filter(row=>row.presentationTitle),
+  lineSheets:engagement.filter(item=>!item.lookbook).map(item=>item.row),
+  presentations:engagement.map(item=>item.row).filter(row=>row.presentationTitle),
   checkedAt, from, to, timeZone: zone, currency, returnsSource,
   totals: run(periodQuotes, periodOrders), byRep: group(rep), byCohort: group(cohort), byProduct: skus.map(sku => ({ name: sku, ...run(periodQuotes, periodOrders, sku) })),
   definitions: {

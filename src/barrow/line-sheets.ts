@@ -56,10 +56,18 @@ function publicSheet(sheet:Sheet,{selected,catalogue:{items,currency}}:Awaited<R
 }
 export async function listSheets(env:Bindings,actor:Actor,accountId:string) {
  requirePerson(actor)
- await account(env.DB,actor,accountId);await requireCompanyRight(env.DB,actor,accountId,'purchasing')
+ const base=await account(env.DB,actor,accountId)
+ await requireCompanyRight(env.DB,actor,accountId,'purchasing')
  const rows=await env.DB.prepare("SELECT id,revision,json_remove(value_json,'$.editorialMedia') AS value_json FROM bw_line_sheets WHERE account_id=? ORDER BY rowid DESC").bind(accountId).all<{id:string;revision:string;value_json:string}>()
  const visible=[]
- for(const row of rows.results){const s=JSON.parse(row.value_json) as Sheet;if(s.state!=='published'&&!(['owner','admin'].includes(actor.role)&&!actor.staff))continue;try{await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,accountId),s.buyingProfile?.id)}catch{continue}visible.push({id:row.id,revision:row.revision,name:s.name,season:s.season,state:s.state,display:s.display,currency:s.currency,lookbook:s.presentation?.lookbook===true})}
+ for(const row of rows.results){
+  const s=JSON.parse(row.value_json) as Sheet,lookbook=s.presentation?.lookbook===true
+  if(s.state!=='published'&&!(['owner','admin'].includes(actor.role)&&!actor.staff))continue
+  try{
+   const {selected}=await resolveBuyingProfile(env.DB,actor,base,s.buyingProfile?.id)
+   visible.push({id:row.id,revision:row.revision,name:s.name,season:s.season,state:s.state,display:s.display,currency:lookbook?selected.value.currency??'USD':s.currency,lookbook})
+  }catch{continue}
+ }
  return {sheets:visible}
 }
 export async function readSheet(env:Bindings,actor:Actor,id:string) {
@@ -79,6 +87,13 @@ export function listedSheetItemsGuard(db:D1Database,lines:{sku:string}[]) {
   SELECT 1 FROM bw_settings s,json_each(s.value_json) item WHERE s.key=? AND json_extract(item.value,'$.listing')='removed'
   AND json_extract(item.value,'$.sku') IN (SELECT value FROM json_each(?))
  ) THEN 1 ELSE 0 END`).bind(catalogSetting,JSON.stringify(lines.map(line=>line.sku)))
+}
+export async function lookbookOrderListingGuards(db:D1Database,accountId:string,sheetId:string,lines:{sku:string}[]) {
+ const lookbook=await db.prepare("SELECT 1 FROM bw_line_sheets WHERE id=? AND account_id=? AND json_extract(value_json,'$.presentation.lookbook')=1").bind(sheetId,accountId).first()
+ if(!lookbook)return []
+ const removed=new Set((await catalogStore(db)).listings.filter(row=>row.listing==='removed').map(row=>row.sku))
+ if(lines.some(line=>removed.has(line.sku)))fail('PRICE_CHANGED','A lookbook item was retired. Prepare a new draft with the current assortment.')
+ return [listedSheetItemsGuard(db,lines)]
 }
 export async function sheetDownload(env:Bindings,actor:Actor,id:string,format:'pdf'|'csv'|'xlsx') {
  const sheet=await storedSheet(env,actor,id)
@@ -165,8 +180,8 @@ export async function sheetForOrder(env:Bindings,actor:Actor,p:any,selected:Acco
   if(sheet.revision!==p.lineSheetRevision||sheet.bookRevision!==selected.revision||sheet.bookEffectiveFrom!==activeBookDate(selected,await now()))fail('CHANGED','The recipient book or sheet changed. Ask the supplier to publish a current sheet before preparing.')
  }else if(sheet.revision!==p.lineSheetRevision)fail('CHANGED','Refresh this lookbook before preparing.')
  const removed=new Set((await catalogStore(env.DB)).listings.filter(row=>row.listing==='removed').map(row=>row.sku))
- if(Array.isArray(p.lines)&&p.lines.some((line:any)=>removed.has(line.sku)))fail('UNAVAILABLE','A selected presentation or line-sheet item is no longer available.')
- if(!Array.isArray(p.lines)||p.lines.some((line:any)=>!sheet.items.some(item=>item.sku===line.sku)))fail('INPUT','Order only variants on this line sheet.',400)
+ if(!Array.isArray(p.lines)||p.lines.some((line:any)=>!sheet.items.some(item=>item.sku===line?.sku)))fail('INPUT','Order only variants on this line sheet.',400)
+ if(p.lines.some((line:any)=>removed.has(line.sku)))fail('UNAVAILABLE','A selected presentation or line-sheet item is no longer available.')
  return sheet
 }
 

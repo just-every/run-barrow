@@ -1,7 +1,69 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activateStaff,supplierDay} from './harness.mjs';
+import {readFile} from 'node:fs/promises';
+import {accountValue,activateStaff,archive,installation,restore,supplierDay} from './harness.mjs';
+import {jpeg} from '../fixtures/confirmation-image.mjs';
 import {sheetFixture} from './line-sheet-fixture.mjs';
+
+test('native lookbook media survive a scoped campaign and archive restore, and a retired listing blocks an existing draft',async t=>{
+ const inventory='https://inventory.example.test',sku='OAT-1';
+ const h=await installation({https:true,bindings:{PIER_ORIGIN:inventory,PIER_SESSION:'synthetic-barrow-fixture',
+  MAIL_WEBHOOK_SECRET:'wh'+'sec_'+Buffer.from('synthetic-barrow-media').toString('base64'),MAIL_EVENT_TENANT:'synthetic-barrow-media'},networkEdge(request){
+  if(request.url!==inventory+'/api/pier/state')return;
+  return Response.json({items:[{id:'oat',sku,name:'Oats',unit:'case'}],locations:[{id:'bin',kind:'bin',warehouse:'New York'}],
+   positions:[{itemId:'oat',locationId:'bin',status:'sellable',available:'20'}],parties:[{id:'shop',kind:'customer'},{id:'wren-shop',kind:'customer'}]});
+ }});t.after(()=>h.close());
+ const cedar=await h.command('account.save',{id:'cedar',value:accountValue('shop')});
+ await h.command('account.save',{id:'wren',value:{...accountValue('wren-shop','wren@example.test'),name:'Wren',prices:[{sku,unitCents:5300,minQty:2}]}});
+ const buyer={as:await h.signIn('buyer@example.test')},recipient={as:await h.signIn('wren@example.test')};
+ const clip=await readFile(new URL('../fixtures/lookbook-clip.mp4',import.meta.url));
+ const section={title:'Spring',text:'Two cases for the shelf.',hotspots:[{sku,x:25,y:50}],
+  image:{alt:'Oat label',contentBase64:jpeg.toString('base64')},video:{label:'Oat clip',contentBase64:clip.toString('base64')}};
+ const input={accountId:cedar.id,name:'The oat collection',season:'Spring',display:'both',shipStart:supplierDay(1),shipEnd:supplierDay(30),skus:[sku],
+  presentation:{lookbook:true,title:'Oat lookbook',introduction:'Spring stock.',sections:[section]}};
+ await h.command('sheet.publish',{...input,presentation:{...input.presentation,sections:[{...section,video:{...section.video,contentBase64:clip.subarray(0,32).toString('base64')}}]}},{status:400});
+ const share=await h.command('sheet.publish',input);
+ const path='/api/barrow/line-sheets/'+share.id;
+ const original=await h.api(path,undefined,buyer);
+ const video=original.presentation.sections[0].video.src;
+ const headers=await h.request(video,{...buyer,method:'HEAD'});
+ assert.equal(headers.status,200);
+ assert.equal(headers.headers.get('content-length'),String(clip.length));
+ assert.equal((await h.request(video,recipient)).status,404);
+ const {who:rep}=await activateStaff(h,'rep@example.test',{role:'rep',accounts:['cedar'],warehouses:[],reports:[],discountLimitCents:0,stockExceptionLimitCents:0});
+ assert.equal((await h.request(video,rep)).status,200);
+ assert.equal((await h.request(video,{...rep,method:'HEAD'})).status,200);
+
+ const campaign=await h.command('campaign.save',{name:'Oat campaign',subject:'Spring oats',message:'Review the spring selection.',source:{kind:'sheet',id:share.id},filters:{accountIds:['wren']}});
+ assert.equal(JSON.stringify(campaign).includes('contentBase64'),false);
+ const sent=await h.command('campaign.send',{id:campaign.id,revision:campaign.revision});
+ const delivery=sent.deliveries[0];
+ assert.equal(delivery.status,'accepted');
+ const copy=await h.api('/api/barrow/campaign-deliveries/'+delivery.id,undefined,recipient);
+ const copyScene=copy.presentation.sections[0];
+ assert.equal(copy.items[0].unitCents,5300);
+ assert.deepEqual(copyScene.hotspots,section.hotspots);
+ for(const [url,bytes] of [[copyScene.image.src,jpeg],[copyScene.video.src,clip]]){
+  assert.equal((await h.request(url,buyer)).status,404);
+  assert.equal((await h.request(url,rep)).status,404);
+  assert.deepEqual(Buffer.from(await (await h.request(url,recipient)).arrayBuffer()),bytes);
+ }
+
+ const draft=await h.command('order.prepare',{accountId:cedar.id,lineSheetId:share.id,lineSheetRevision:share.revision,lines:[{sku,quantity:2}]},buyer);
+ await h.db.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?)')
+  .bind('catalog-maintenance',JSON.stringify([{sku,listing:'removed'}]),'retired-oats').run();
+ const rejected=await h.command('order.submit',{orderId:draft.id,revision:draft.revision},{...buyer,status:409});
+ assert.match(JSON.stringify(rejected),/lookbook item was retired/);
+ assert.equal((await h.api(path,undefined,buyer)).items[0].eligible,false);
+
+ const saved=await archive(h),destination=await installation();t.after(()=>destination.close());
+ await restore(destination,saved);
+ for(const id of [share.id,copy.id]){
+  const archived=saved.flatMap(part=>part.items??[]).find(item=>item.table==='bw_line_sheets'&&item.row.id===id);
+  const restored=await destination.db.prepare('SELECT value_json FROM bw_line_sheets WHERE id=?').bind(id).first();
+  assert.deepEqual(JSON.parse(restored.value_json),{...JSON.parse(archived.row.value_json),state:'revoked'});
+ }
+});
 
 test('recipient seasonal sheets retain exact variants, columns, ship windows and revision, and revocation closes every sheet door',async t=>{
  const f=await sheetFixture(t),{h,sheet,other,buyers}=f;

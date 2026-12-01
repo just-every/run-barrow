@@ -43,6 +43,8 @@ Enter each hotspot on a new line as `SKU, horizontal percentage, vertical percen
 
 Hotspots lead to the usual product quantity controls. Buyers see their current prices, minimums and availability, preview a cart, and submit the resulting draft in **Orders**. Retired variants are marked unavailable and can't be ordered through the lookbook. **Data → Quote conversion → Presentation engagement per buyer** shows buyer opens, views and SKU observations.
 
+Campaigns can use a published lookbook as their source. The signed-in recipient sees the editorial media and their own current prices. An archive retains the media with its publication and restores the share revoked.
+
 ## Rebuild a migration presentation
 
 A recipient sheet may include **Presentation collections**, a JSON object with a `title`, `introduction` and `sections`. Each section has `title`, `text` and exact `skus` from the sheet. The account share displays those collections with product links and a private PDF with its recorded primary JPEGs. Each available product link leads to the native variant quantities. Barrow rebuilds these documents from the approved source assortment.
