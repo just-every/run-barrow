@@ -6,7 +6,7 @@ import type { orderTimeline } from '../timeline'
 type Timeline = Awaited<ReturnType<typeof orderTimeline>>
 
 // ORD-012: recorded facts only, read when opened; states no connected source reports say so.
-export function OrderTimeline({ order }: { order: Order }) {
+export function OrderTimeline({ order }: { order: Pick<Order, 'id'> }) {
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [error, setError] = useState('')
   async function load() {

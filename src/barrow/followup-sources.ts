@@ -12,9 +12,11 @@ const day = 86400000
 /** AUTO-002: the exact reason a submitted order still waits for supplier approval, checked the way approval checks it. */
 function supplierApprovalCause(order: Order, account: { value_json: string; revision: string } | undefined) {
  if (!account) return 'The trade account is no longer recorded.'
- const lifecycle = (JSON.parse(account.value_json) as AccountValue).lifecycle ?? 'active'
+ const profile = JSON.parse(account.value_json) as AccountValue
+ const lifecycle = profile.lifecycle ?? 'active'
  if (lifecycle !== 'active') return `The account is ${lifecycle.replace('-', ' ')}; a first approval is refused until it is active again.`
- if (account.revision !== order.accountRevision) return 'The account changed after submission (prices, terms or profile); approval is refused until the buyer prepares a new draft.'
+ if (order.fromReturn && profile.pierCustomerId !== order.pierCustomerId) return 'Restore the original Pier customer link before approving this replacement.'
+ if (!order.fromReturn && account.revision !== order.accountRevision) return 'The account changed after submission (prices, terms or profile); approval is refused until the buyer prepares a new draft.'
  return 'No supplier approver has approved it yet: an owner, an admin, or a sales manager or operations person with every warehouse approves it and reserves stock.'
 }
 export async function followupSources(db: D1Database, at: Date) {
@@ -22,7 +24,7 @@ export async function followupSources(db: D1Database, at: Date) {
   db.prepare('SELECT value_json FROM bw_quotes').all<{ value_json: string }>(),
   db.prepare('SELECT value_json FROM bw_orders').all<{ value_json: string }>(),
   db.prepare('SELECT id,value_json,revision FROM bw_accounts').all<{ id: string; value_json: string; revision: string }>(),
-  db.prepare("SELECT subject_id,action,MIN(created_at) AS created_at FROM bw_audit WHERE action IN ('account.saved','order.submitted','order.submitted-release') GROUP BY subject_id,action").all<{ subject_id: string; action: string; created_at: string }>(),
+  db.prepare("SELECT subject_id,action,MIN(created_at) AS created_at FROM bw_audit WHERE action IN ('account.saved','order.submitted','order.submitted-release','order.submitted-replacement') GROUP BY subject_id,action").all<{ subject_id: string; action: string; created_at: string }>(),
   db.prepare('SELECT id,account_id,value_json FROM bw_card_payments').all<{ id: string; account_id: string; value_json: string }>(),
  ])
  const orders = orderRows.results.map(row => JSON.parse(row.value_json) as Order), accountsById = new Map(accountRows.results.map(row => [row.id, row]))

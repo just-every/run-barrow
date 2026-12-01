@@ -9,6 +9,7 @@ export interface Account { buyingProfile?:import('../buying-profiles').BuyingPro
 export interface Order {
   releaseGroup?: import('../order-releases').ReleaseGroupLink
   shipTo?: import('../locations').LocationSnapshot
+  fromReturn?: import("../model").Order["fromReturn"]
   prebook?:import("../prebooks").Prebook; prebookRelease?:import("../prebooks").PrebookRelease
   sellThrough?: import("../model").Order["sellThrough"]
   buyingProfile?:import('../buying-profiles').BuyingProfileSnapshot

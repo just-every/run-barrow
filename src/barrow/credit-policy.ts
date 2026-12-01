@@ -27,7 +27,8 @@ export async function assertCreditSignature(db:D1Database,order:Order) {
 const commercial=(order:Order)=>JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery])
 export async function creditExposure(db:D1Database,accountId:string,currency:string,excludeOrderId='',records?:Awaited<ReturnType<typeof creditRecords>>) {
  const financial=records??await creditRecords(db)
- const rows=await db.prepare('SELECT value_json,revision FROM bw_orders WHERE account_id=? ORDER BY id').bind(accountId).all<{value_json:string;revision:string}>()
+ // No-charge service orders have no invoice or credit commitment.
+ const rows=await db.prepare("SELECT value_json,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id").bind(accountId).all<{value_json:string;revision:string}>()
  const sources=rows.results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}) as Order).filter(order=>order.id!==excludeOrderId&&(order.currency??'AUD')===currency).flatMap(order=>{
   const invoiced=!!order.invoice
   if(!invoiced&&!['awaiting-company-approval','submitted','reserving','shortfall','approved','releasing'].includes(order.status))return []
@@ -45,8 +46,8 @@ export async function creditExposure(db:D1Database,accountId:string,currency:str
  return {accountId,currency,exposureCents,openOrdersCents:sources.filter(row=>row.kind==='open-order').reduce((sum,row)=>sum+row.amountCents,0),unpaidInvoicesCents:sources.filter(row=>row.kind==='invoice').reduce((sum,row)=>sum+row.amountCents,0),depositsCents,sources,fingerprint}
 }
 export async function creditGuards(db:D1Database,id:string,policy:CreditPolicy|null) {
- const rows=await db.prepare('SELECT id,revision FROM bw_orders WHERE account_id=? ORDER BY id').bind(id).all<{id:string;revision:string}>()
- return [db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key(id),policy?.revision??''),db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT json_group_array(json_array(id,revision)) FROM (SELECT id,revision FROM bw_orders WHERE account_id=? ORDER BY id))=? THEN 1 ELSE 0 END').bind(id,JSON.stringify(rows.results.map(row=>[row.id,row.revision]))),...await financialGuard(db)]
+ const rows=await db.prepare("SELECT id,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id").bind(id).all<{id:string;revision:string}>()
+ return [db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key(id),policy?.revision??''),db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT json_group_array(json_array(id,revision)) FROM (SELECT id,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id))=? THEN 1 ELSE 0 END").bind(id,JSON.stringify(rows.results.map(row=>[row.id,row.revision]))),...await financialGuard(db)]
 }
 async function releaseGuards(db:D1Database,release:Release,accountId:string) {
  // A revoked or narrowed finance grant cannot authorize acceptance later.
