@@ -41,6 +41,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  await shot(buyerPage,card,'confirmation-buyer-revision');
  await card.getByRole('button',{name:'Save revised quantities',exact:true}).click();
  await expect.poll(async()=>(await h.api(`/api/barrow/orders/${order.id}/confirmations`,undefined,buyers.cedar)).confirmations.map(row=>row.stage)).toEqual(['submitted','revised']);
+ await expect(card).toContainText(/USD\s+116\.09/);
  await card.getByText('Order confirmations',{exact:true}).click();
  await expect(card).toContainText(`Revises C1: line 2 ${skus[1]} 6 → 3`);await card.getByRole('link',{name:'Download confirmation 2 PDF',exact:true}).waitFor();
  await expect(card).toContainText('Email to the account contact: accepted');
@@ -51,6 +52,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  for(const reference of ['synthetic-barrow-season-2','synthetic-barrow-season-3']){const o=await h.command('order.prepare',{accountId:'cedar',lineSheetId:sheet.id,lineSheetRevision:sheet.revision,reference,lines:[{sku:skus[0],quantity:1}]},buyers.cedar);await h.command('order.submit',{orderId:o.id},buyers.cedar)}
  // The owner loads that season by filter and downloads production totals from the Orders screen.
  await page.getByRole('button',{name:'Orders',exact:true}).click();
+ await expect(page.locator('article.br-order').filter({hasText:'synthetic-barrow-season-3'})).toBeVisible();
  const bulk=page.locator('details.br-card').filter({has:page.getByText('Bulk confirmation CSV',{exact:true})});
  await bulk.getByText('Bulk confirmation CSV',{exact:true}).click();
  await bulk.getByLabel('Season (optional, exactly as published on the line sheet)',{exact:true}).fill(season);
