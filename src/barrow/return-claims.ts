@@ -24,9 +24,10 @@ export type ReturnClaim = {
 const reviewer = (actor: Actor) => !actor.agent && !actor.staff && ['owner','admin'].includes(actor.role)
 function review(actor: Actor) { if (!reviewer(actor)) fail('FORBIDDEN','A signed-in owner or admin must review returns. Functional return authority is not enabled.',403) }
 export async function returnRecords(db: D1Database): Promise<ReturnClaim[]> {
- const rows=await db.prepare('SELECT value_json,revision FROM bw_return_claims ORDER BY id').all<{value_json:string;revision:string}>()
- return rows.results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}))
+ const rows=await db.prepare('SELECT id,account_id,order_id,value_json,revision FROM bw_return_claims ORDER BY id').all<{id:string;account_id:string;order_id:string;value_json:string;revision:string}>()
+ return rows.results.map(row=>({...JSON.parse(row.value_json),id:row.id,accountId:row.account_id,orderId:row.order_id,revision:row.revision}))
 }
+const erasedAccount = (db:D1Database,accountId:string) => db.prepare("SELECT 1 FROM bw_account_erasure_journal WHERE account_id=? AND json_extract(receipt_json,'$.mode')='erase' LIMIT 1").bind(accountId).first()
 const units = (claim: Pick<ReturnClaim,'basis'>, quantity: number) => {
  const base=decimal(claim.basis.baseQuantity??String(claim.basis.quantity))*BigInt(quantity)
  if(base%BigInt(claim.basis.quantity))fail('RETURN_UNITS','Choose selling units that map exactly to the accepted physical units.',400)
@@ -65,16 +66,16 @@ async function proposal(env: Bindings, order: Order, claim: ReturnClaim, evidenc
 export async function readReturnClaims(env: Bindings, actor: Actor, orderId: string) {
  requirePerson(actor)
  if(actor.staff)review(actor)
- const order=await readOrder(env.DB,actor,orderId),claims=(await returnRecords(env.DB)).filter(row=>row.orderId===order.id)
+ const order=await readOrder(env.DB,actor,orderId),claims=(await returnRecords(env.DB)).filter(row=>row.orderId===order.id&&row.accountId===order.accountId)
  const people=reviewer(actor)?Object.fromEntries((await env.DB.prepare('SELECT id,display_name FROM oa_operators').all<{id:string;display_name:string}>()).results.map(row=>[row.id,row.display_name])):{}
  const shown=await Promise.all(claims.map(async claim=>{
   const evidence=await observation(env,order,claim),creditProposal=await proposal(env,order,claim,evidence)
   const disputedQuantity=claim.decision?claim.quantity-claim.decision.quantity:0
-  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?) ORDER BY id").bind(`return:${claim.id}`,`return-dispute:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
+  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE account_id=? AND id IN (?,?) ORDER BY id").bind(order.accountId,`return:${claim.id}`,`return-dispute:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
   const visible=reviewer(actor)?claim:{...claim,history:claim.history.map(event=>({...event,by:event.by===actor.id?actor.id:'supplier'})),createdBy:claim.createdBy===actor.id?actor.id:'company buyer',decision:claim.decision?{...claim.decision,by:'supplier'}:undefined,receipts:claim.receipts.map(receipt=>({...receipt,by:'supplier'}))}
   return {...visible,evidence,creditProposal,disputedQuantity,tasks}
  }))
- return {orderId,canReview:reviewer(actor),canRequest:reviewer(actor)||!!actor.company?.rights.some(right=>right==='purchaser'||right==='approver'),claims:shown,people}
+ return {orderId,canReview:reviewer(actor),canRequest:!(await erasedAccount(env.DB,order.accountId))&&(reviewer(actor)||!!actor.company?.rights.some(right=>right==='purchaser'||right==='approver')),claims:shown,people}
 }
 export async function returnClaimCommand(env: Bindings, actor: Actor, type: string, p: any) {
  requirePerson(actor)
@@ -84,10 +85,12 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
  const all=await returnRecords(env.DB),before=type==='return.request'?undefined:all.find(row=>row.id===p.id)
  if(type!=='return.request'&&!before)fail('NOT_FOUND','Return claim not found.',404)
  const order=await readOrder(env.DB,actor,before?.orderId??text(p.orderId,'Original order'))
+ if(before&&before.accountId!==order.accountId)fail('NOT_FOUND','Return claim not found.',404)
  if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !order.approvedBy)fail('RETURN_ORDER','Use an originally approved and invoiced order.',409)
  if(before&&before.revision!==p.revision)fail('REVISION','The return request changed. Reload before deciding or reconciling.',409)
  if(before?.restored)fail('RETURN_RESTORED','Restored return records are history only; reconcile their authority with the supplier separately.',409)
  const accountRow=await account(env.DB,actor,order.accountId)
+ if(await erasedAccount(env.DB,order.accountId))fail('RETURN_ERASED','Erased account return records are history only.',409)
  const guards=[env.DB.prepare('UPDATE bw_return_claim_epoch SET revision=revision+1 WHERE id=1 AND revision=?').bind(epoch),changed(env.DB),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_orders WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(order.id,order.revision),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(accountRow.id,accountRow.revision)]
  const at=(await now()).toISOString(),revision=crypto.randomUUID()
  let claim:ReturnClaim

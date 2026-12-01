@@ -1,5 +1,3 @@
-import type { Order } from './model'
-
 /** Return narratives are personal intake, separate from immutable commercial quantities. */
 export function eraseReturnNarrative(value:any,userId?:string) {
  const currentAuthor=value.history.findLast((event:any)=>event.action==='return.request'||event.action==='return.revise')?.by??value.createdBy
@@ -9,15 +7,15 @@ export function eraseReturnNarrative(value:any,userId?:string) {
   history:value.history.map((event:any)=>!userId||event.by===userId?{...event,reason:'[Erased return text]'}:event)}
 }
 
-/** Remove personal fields carried by the original order and its confirmation snapshots. */
-export function eraseServiceOrderFields<T extends Partial<Pick<Order,'customerName'|'termsAcceptance'|'deliveryLocation'|'delivery'|'document'>>>(
- value:T, redactText:(value:string)=>string,
-):T {
- const {customerName,termsAcceptance,delivery,document}=value
- return {...value,deliveryLocation:undefined,
-  ...(customerName?{customerName:customerName===termsAcceptance?.printedName?'Erased buyer':redactText(customerName)}:{}),
-  ...(delivery?{delivery:{...delivery,ownCarrierAccount:undefined}}:{}),
-  ...(document?{document:{...document,name:undefined}}:{})}
+/** Apply to order, confirmation and converted quote snapshots, including nested delivery options. */
+export function eraseServiceSnapshot(value:unknown,redactText:(value:string)=>string):unknown {
+ if(Array.isArray(value))return value.map(item=>eraseServiceSnapshot(item,redactText))
+ if(!value||typeof value!=='object')return value
+ return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='ownCarrierAccount'&&key!=='deliveryLocation').map(([key,item])=>{
+  if(key==='document'&&item&&typeof item==='object')return [key,{...item,name:undefined}]
+  if(key==='customerName'&&typeof item==='string')return [key,redactText(item)]
+  return [key,eraseServiceSnapshot(item,redactText)]
+ }))
 }
 
 /** Erasure removes intake and decision text while retaining opaque audit attribution. */
