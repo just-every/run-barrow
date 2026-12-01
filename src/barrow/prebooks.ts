@@ -7,9 +7,11 @@ import { now } from './clock'
 import { fail, integer, requirePerson, supplierDate, text, type Account, type Actor, type Line, type Order } from './model'
 import { catalogue, decimal, pierOrigin, pierState } from './pier'
 
-export type Season = { id:string; name:string; opensAt:string; closesAt:string; minimumCents:number; currency:'USD'|'CAD'|'EUR'|'GBP'; depositBps:number; state:'published'|'closed'; windows:{id:string;name:string;shipDate:string;cancelAfter:string}[]; revision:string }
-export type Prebook = { season:Season; depositCents:number; currency:string; observedAt:string; supply:{sku:string;date:string|null;quantity:string;warehouse:string|null;sourceId:string}[]; windows:{id:string;lineIndexes:number[];releaseId?:string;estimatedDate?:string;reason?:string;history:{at:string;by:string;from:string;to:string;reason:string}[]}[]; restored?:boolean }
-export type PrebookRelease = { orderId:string; windowId:string; seasonId:string; restored?:boolean }
+type DepositTerms = {depositBps:number; depositCents?:never} | {depositCents:number; depositBps?:never}
+export type Season = { id:string; name:string; opensAt:string; closesAt:string; minimumCents:number; currency:'USD'|'CAD'|'EUR'|'GBP'; state:'published'|'closed'; windows:{id:string;name:string;shipDate:string;cancelAfter:string}[]; revision:string } & DepositTerms
+export type ScheduledBalance = {windowId:string; dueOn:string; totalCents:number; depositCents:number; balanceCents:number}
+export type Prebook = { season:Season; depositCents:number; currency:string; paymentSchedule?:ScheduledBalance[]; observedAt:string; supply:{sku:string;date:string|null;quantity:string;warehouse:string|null;sourceId:string}[]; windows:{id:string;lineIndexes:number[];releaseId?:string;estimatedDate?:string;reason?:string;history:{at:string;by:string;from:string;to:string;reason:string}[]}[]; restored?:boolean }
+export type PrebookRelease = { orderId:string; windowId:string; seasonId:string; balanceDueOn?:string; restored?:boolean }
 const key='prebook-seasons'
 export async function seasons(db:D1Database) {
  const row=await db.prepare('SELECT value_json,revision FROM bw_settings WHERE key=?').bind(key).first<{value_json:string;revision:string}>()
@@ -35,7 +37,11 @@ export async function seasonCommand(env:Bindings,actor:Actor,type:string,p:any) 
   if(!Array.isArray(p.windows)||p.windows.length<1||p.windows.length>8)fail('INPUT','Publish one to eight ship windows.',400)
   const windows:Season['windows']=p.windows.map((w:any)=>({id:text(w.id,'Window ID',80),name:text(w.name,'Window name',100),shipDate:date(w.shipDate),cancelAfter:date(w.cancelAfter)}))
   if(new Set(windows.map(w=>w.id)).size!==windows.length||windows.some(w=>w.cancelAfter<w.shipDate||w.shipDate<supplierDate(new Date(closesAt))))fail('INPUT','Use distinct windows after season closing with cancel dates on or after shipping.',400)
-  value={id,currency:p.currency??'USD',name:text(p.name,'Season name',100),opensAt,closesAt,minimumCents:integer(p.minimumCents,'Season minimum cents'),depositBps:integer(p.depositBps,'Deposit basis points',0,10000),windows,state:'published',revision:crypto.randomUUID()}
+  if(p.depositBps!==undefined&&p.depositCents!==undefined)fail('INPUT','Choose either a fixed deposit or a percentage deposit.',400)
+  const deposit:DepositTerms=p.depositCents===undefined
+   ? {depositBps:integer(p.depositBps,'Deposit basis points',0,10000)}
+   : {depositCents:integer(p.depositCents,'Fixed deposit in minor units')}
+  value={id,currency:p.currency??'USD',name:text(p.name,'Season name',100),opensAt,closesAt,minimumCents:integer(p.minimumCents,'Season minimum cents'),...deposit,windows,state:'published',revision:crypto.randomUUID()}
  }
  const revision=crypto.randomUUID(),next=[...current.seasons.filter(row=>row.id!==id),value]
  await commit(env.DB,actor,[env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key,current.revision??''),env.DB.prepare('INSERT INTO bw_settings VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key,JSON.stringify(next),revision),audit(env.DB,actor,id,type,{revision,source:type,reason})])
@@ -82,6 +88,8 @@ export async function preparePrebook(env:Bindings,selected:Account,input:any,lin
  const season=await publishedSeason(env.DB,text(input.seasonId,'Season'))
  if((selected.buyingProfile?.currency??selected.value.currency??'USD')!==season.currency)fail('PREBOOK_CURRENCY','Choose a season in this buying profile currency; amounts are never relabeled.')
  if(totalCents<season.minimumCents)fail('MINIMUM','The prebook does not meet the published season minimum.')
+ const depositCents=season.depositCents??Number((BigInt(totalCents)*BigInt(season.depositBps!)+9999n)/10000n)
+ if(depositCents>totalCents)fail('PREBOOK_DEPOSIT','The prebook total must cover the published fixed deposit.')
  const windows:Prebook['windows']=[]
  for(let index=0;index<lines.length;index++) {
   const window=season.windows.find(w=>w.id===input.windowIds?.[index])
@@ -90,8 +98,21 @@ export async function preparePrebook(env:Bindings,selected:Account,input:any,lin
   const held=windows.find(w=>w.id===window.id)
   if(held)held.lineIndexes.push(index);else windows.push({id:window.id,lineIndexes:[index],history:[]})
  }
+ // Round cumulative shares down in ship-date order. The last occupied window receives
+ // the remaining cents, and each window's share stays within its own merchandise total.
+ let scheduled=0n, apportioned=0n
+ const paymentSchedule=[...season.windows].sort((a,b)=>a.shipDate.localeCompare(b.shipDate)).flatMap(terms=>{
+  const window=windows.find(row=>row.id===terms.id)
+  if(!window)return []
+  const windowTotal=window.lineIndexes.reduce((sum,index)=>sum+lines[index].lineCents!,0)
+  scheduled+=BigInt(windowTotal)
+  const share=totalCents===0?0n:scheduled*BigInt(depositCents)/BigInt(totalCents)
+  const windowDeposit=Number(share-apportioned)
+  apportioned=share
+  return [{windowId:window.id,dueOn:terms.shipDate,totalCents:windowTotal,depositCents:windowDeposit,balanceCents:windowTotal-windowDeposit}]
+ })
  const capacity=await prebookCapacity(env,selected,lines)
- return {season,depositCents:Number((BigInt(totalCents)*BigInt(season.depositBps)+9999n)/10000n),currency:selected.buyingProfile?.currency??selected.value.currency??'USD',...capacity,windows}
+ return {season,depositCents,currency:season.currency,...capacity,windows,paymentSchedule}
 }
 export async function prebookAdmission(env:Bindings,selected:Account,order:Order,opening:boolean) {
  if(!order.prebook)return []
@@ -130,7 +151,8 @@ export async function prebookWindowCommand(env:Bindings,actor:Actor,type:string,
    if(!value||value.state!=='captured'||value.restored||value.amountCents!==order.prebook.depositCents||value.currency!==order.currency)fail('PREBOOK_DEPOSIT','The recorded deposit requirement needs a verified card capture before release; allocation remains separate.')
   }
   const id=`${order.id}-W${order.prebook.windows.indexOf(window)+1}`,lines=window.lineIndexes.map(index=>structuredClone(order.lines[index]))
-  const release:Order={...order,id,creditPolicySnapshot:creditSignature(await creditPolicy(env.DB,order.accountId)),prebook:undefined,prebookRelease:{orderId:order.id,windowId:window.id,seasonId:order.prebook.season.id},requestedDate:window.estimatedDate??terms.shipDate,cancelAfter:terms.cancelAfter,lines:lines.map(line=>({...line,requestedDate:window.estimatedDate??terms.shipDate})),totalCents:lines.reduce((n,line)=>n+(line.lineCents??0),0),status:'submitted',revision:crypto.randomUUID(),preparedAt:at.toISOString(),reference:order.reference,approvedAt:undefined,approvedBy:undefined,invoice:undefined}
+  const balanceDueOn=order.prebook.paymentSchedule?.find(row=>row.windowId===window.id)?.dueOn
+  const release:Order={...order,id,creditPolicySnapshot:creditSignature(await creditPolicy(env.DB,order.accountId)),prebook:undefined,prebookRelease:{orderId:order.id,windowId:window.id,seasonId:order.prebook.season.id,balanceDueOn},requestedDate:window.estimatedDate??terms.shipDate,cancelAfter:terms.cancelAfter,lines:lines.map(line=>({...line,requestedDate:window.estimatedDate??terms.shipDate})),totalCents:lines.reduce((n,line)=>n+(line.lineCents??0),0),status:'submitted',revision:crypto.randomUUID(),preparedAt:at.toISOString(),reference:order.reference,approvedAt:undefined,approvedBy:undefined,invoice:undefined}
   epoch.push(...await admitCredit(env,release,order))
   window.releaseId=id
   epoch.push(env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,order.accountId,JSON.stringify(release),release.revision),audit(env.DB,actor,id,'prebook.release-created',{accountId:order.accountId,orderId:id,revision:release.revision,source:type,reason:`Commitment ${order.id}, window ${window.id}: ${reason}`}))

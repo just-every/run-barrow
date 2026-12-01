@@ -84,7 +84,7 @@ async function recordReservation(env:Bindings,actor:Actor,order:Order,result:any
  order={...order,pierOrderId:result.id,pierReference:result.reference,reservation:result.lines,status:full?'approved':'shortfall'}
  if(full && !order.invoice) {
   const issuedAt=supplierDate(await now()),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
-  order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:due.toISOString().slice(0,10)}
+  order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:order.prebookRelease?.balanceDueOn??due.toISOString().slice(0,10)}
  }
  return save(env,actor,order,full?'order.reserved':'order.shortfall')
 }
@@ -208,6 +208,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   return save(env,actor,backToDraft(order),'order.company-withdrawn',[companyRightsGuard(env.DB,member)],`Withdrew the unapproved request; every approval so far is void and a resubmission needs fresh approval: ${text(p.reason,'Withdrawal reason',1000)}`)
  }
  if(type==='shipping.select' || type==='shipping.quote') {
+  if(order.prebook?.paymentSchedule)fail('PREBOOK_IMMUTABLE','This prebook uses the published seasonal payment schedule.')
   if(order.status!=='draft')fail('SHIPPING_LOCKED','Delivery changes require a new reviewed draft.')
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected,context={currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes}
   if(type==='shipping.quote') {

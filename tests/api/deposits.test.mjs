@@ -1,8 +1,75 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {csvRows} from './line-sheet-fixture.mjs';
-import {releasedDepositFixture} from './prebook-fixture.mjs';
+import {paymentScheduleFixture,releasedDepositFixture} from './prebook-fixture.mjs';
 import {activateStaff,archive,installation,restore,accountValue} from './harness.mjs';
+
+test('fixed prebook deposits reconcile two dated balances and only verified allocations reduce open principal',async t=>{
+ const {h,edge,account,buyer,publication}=await paymentScheduleFixture(t);
+ await h.command('prebook.publish',{...publication,depositBps:3000},{status:400});
+ await h.command('prebook.publish',{...publication,depositCents:10.5},{status:400});
+ const published=await h.command('prebook.publish',publication);
+ const input={accountId:account.id,reference:'SPRING',prebook:{seasonId:publication.id,windowIds:['second','first']},lines:[{sku:'RYE-1',quantity:6},{sku:'OAT-1',quantity:8}]};
+ const percentage=await h.command('prebook.publish',{...publication,id:'percentage',depositCents:undefined,depositBps:3333,revision:published.revision});
+ const percentageDraft=await h.command('order.prepare',{...input,prebook:{seasonId:'percentage',windowIds:['first']},lines:[{sku:'OAT-1',quantity:1}]},buyer);
+ assert.deepEqual(percentageDraft.prebook.paymentSchedule,[{windowId:'first',dueOn:'2027-03-05',totalCents:6500,depositCents:2167,balanceCents:4333}]);
+ assert.equal((await h.command('order.prepare',{...input,lines:[{sku:'OAT-1',quantity:1}]},{...buyer,status:409})).error.code,'PREBOOK_DEPOSIT');
+ let order=await h.command('order.prepare',input,buyer);
+ const schedule=[
+  {windowId:'first',dueOn:'2027-03-05',totalCents:52000,depositCents:7429,balanceCents:44571},
+  {windowId:'second',dueOn:'2027-03-10',totalCents:18000,depositCents:2572,balanceCents:15428},
+ ];
+ const orderPath='/api/barrow/orders/'+order.id,schedulePath=orderPath+'/payment-schedule';
+ const read=()=>h.api(schedulePath,undefined,buyer);
+ assert.deepEqual((await h.api(orderPath,undefined,buyer)).prebook.paymentSchedule,schedule);
+ assert.equal(order.prebook.depositCents,10001);
+ assert.equal(order.prebook.depositCents+schedule.reduce((sum,row)=>sum+row.balanceCents,0),order.totalCents);
+ assert.equal((await h.command('shipping.select',{orderId:order.id},{...buyer,status:409})).error.code,'PREBOOK_IMMUTABLE');
+ await h.command('order.submit',{orderId:order.id},buyer);
+ order=await h.command('order.approve',{orderId:order.id});
+ const confirmations=await h.api(orderPath+'/confirmations',undefined,buyer);
+ assert.deepEqual(confirmations.confirmations.map(row=>row.snapshot.paymentSchedule),[schedule,schedule]);
+ const balances=async()=> (await read()).windows.map(row=>[row.status,row.appliedCents,row.remainingCents]);
+ assert.deepEqual(await balances(),[['scheduled',0,52000],['scheduled',0,18000]]);
+ await h.command('card.connect',{secretKey:'synthetic-barrow-1',consent:true,reason:'Owner reviewed the card merchant.',surchargeBps:200,allowedStates:['NY']});
+ let payment=await h.command('card.prepare',{orderId:order.id},buyer);edge.complete(payment);
+ payment=await h.command('card.refresh',{paymentId:payment.id},buyer);
+ payment=await h.command('card.authorize',{paymentId:payment.id,consent:true,amountCents:10001,surchargeCents:payment.surchargeCents},buyer);
+ payment=await h.command('card.capture',{paymentId:payment.id,reason:'Capture the approved fixed deposit.'});
+ assert.equal(payment.amountCents,10001);
+ await h.command('prebook.close',{id:publication.id,revision:percentage.revision,reason:'Close intake after accepting the commitment.'});
+ await h.configure({BARROW_TEST_CLOCK:'2027-03-05T15:00:00Z'});
+ assert.deepEqual(await balances(),[['due',0,52000],['scheduled',0,18000]]);
+ order=(await h.command('prebook.delay',{orderId:order.id,revision:order.revision,windowId:'second',estimatedDate:'2027-03-12',reason:'The supplier updated its stock estimate.'})).order;
+ const release=async windowId=>{
+  const result=await h.command('prebook.release',{orderId:order.id,revision:order.revision,windowId,reason:'Release the promised stock.'});
+  order=result.order;
+  return h.command('order.approve',{orderId:result.releaseId});
+ };
+ const allocate=(invoice,amountCents,opts)=>h.command('card.allocate',{paymentId:payment.id,orderId:invoice.id,orderRevision:invoice.revision,sourceRevision:order.revision,amountCents,reason:'Apply verified deposit principal to this invoice.'},opts);
+ const first=await release('first');
+ assert.equal(first.invoice.dueAt,'2027-03-05');
+ const intent=edge.intents.get(payment.providerPaymentId);intent.currency='cad';
+ await allocate(first,7429,{status:409});
+ assert.deepEqual(await balances(),[['due',0,52000],['scheduled',0,18000]]);
+ intent.currency='usd';
+ await allocate(first,7429);
+ assert.deepEqual(await balances(),[['due',7429,44571],['scheduled',0,18000]]);
+ await h.configure({BARROW_TEST_CLOCK:'2027-03-10T15:00:00Z'});
+ assert.deepEqual(await balances(),[['due',7429,44571],['due',0,18000]]);
+ await h.configure({BARROW_TEST_CLOCK:'2027-03-12T15:00:00Z'});
+ const second=await release('second');
+ assert.equal(second.invoice.dueAt,'2027-03-10');
+ assert.equal(second.requestedDate,'2027-03-12');
+ await allocate(second,2572);
+ assert.deepEqual(await balances(),[['due',7429,44571],['due',2572,15428]]);
+ assert.equal(edge.captures,1);
+ assert.deepEqual((await h.api(orderPath,undefined,buyer)).prebook.paymentSchedule,schedule);
+ const exported=await h.api('/api/barrow/export.json',undefined,buyer);
+ assert.deepEqual(exported.orders.find(row=>row.id===order.id).prebook.paymentSchedule,schedule);
+ const other=await h.command('account.save',{id:'other',value:{...account.value,name:'Other schedule buyer',pierCustomerId:'other-party',email:['other-schedule','example.test'].join('@')}});
+ await h.api(schedulePath,undefined,{as:await h.signIn(other.value.email),status:404});
+});
 
 test('finance allocates one verified seasonal deposit across two acknowledged release invoices with exact cash, exposure, commission, exports and inert restore',async t=>{
  const {h,pier,product,buyer,edge,commitment,payment,releases,allocation}=await releasedDepositFixture(t,{surchargeBps:200});

@@ -82,6 +82,7 @@ import { current,digest,commit,audit } from './access'
 import { account,accountCommand } from './accounts'
 import { accountPage, duplicateAccountPage } from './account-directory'
 import { orderCommand,readOrder } from './orders'
+import { prebookPaymentSchedule } from './deposits'
 import { cartCommand } from './cart-import'
 import { listCommand, readLists } from './lists'
 import { deliveryOptions, quoteShippingContext, saveShipping, shippingResponse, shippingSettings } from './shipping'
@@ -320,6 +321,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   // RPT-001 drill-down: one order as its reader may see it.
   const one=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(one && one[1]!=='history' && request.method==='GET') return json((await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])]))[0])
+  const paymentSchedule=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/payment-schedule$/.exec(path)
+  if(paymentSchedule&&request.method==='GET')return json(await prebookPaymentSchedule(env,await readOrder(env.DB,actor,paymentSchedule[1])))
   const tracking=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/tracking$/.exec(path)
   if(tracking && request.method==='GET') return json(await trackingView(env,actor,tracking[1]))
   const returnClaims=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/return-claims$/.exec(path)

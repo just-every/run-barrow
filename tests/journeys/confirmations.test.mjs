@@ -16,6 +16,44 @@ async function app(page,h) {
 }
 const shot=(page,region,name)=>captureRegionWidths(page,region,name);
 
+test('supplier publishes a fixed deposit and buyer reviews both dated balances before submitting a prebook',async t=>{
+ const {paymentScheduleFixture}=await import('../api/prebook-fixture.mjs');
+ const {h,buyer,publication}=await paymentScheduleFixture(t,{built:true});
+ const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
+ t.after(()=>browser.close());
+ const owner=await signedContext(browser,h),customer=await signedContext(browser,h,buyer.as);
+ t.after(()=>owner.close());t.after(()=>customer.close());
+ const page=await owner.newPage(),buy=await customer.newPage();
+ await app(page,h);
+ await page.getByRole('button',{name:'Data',exact:true}).click();
+ await page.getByText('Settings: seasonal prebooks',{exact:true}).click();
+ const settings=page.getByRole('region',{name:'Seasonal prebook settings',exact:true});
+ await settings.getByLabel('Deposit type',{exact:true}).selectOption('depositCents');
+ for(const [label,value] of [['Season ID',publication.id],['Season name',publication.name],['Opens at with timezone',publication.opensAt],['Closes at with timezone',publication.closesAt],['Fixed deposit in minor units','10001'],['Season decision reason',publication.reason]])await settings.getByLabel(label,{exact:true}).fill(value);
+ for(const [index,window] of publication.windows.entries()){
+  const group=settings.getByRole('group',{name:`Ship window ${index+1}`,exact:true});
+  for(const [label,key] of [['Window ID','id'],['Window name','name'],['Ship date','shipDate'],['Cancel after','cancelAfter']])await group.getByLabel(label,{exact:true}).fill(window[key]);
+ }
+ await settings.getByRole('button',{name:'Publish season',exact:true}).click();
+ await expect(settings).toContainText('deposit USD 100.01');
+ await app(buy,h);
+ const order=buy.getByRole('region',{name:'Seasonal prebook order',exact:true});
+ await order.getByLabel('Buying season',{exact:true}).selectOption(publication.id);
+ for(const [sku,quantity,window] of [['OAT-1','8','first'],['RYE-1','6','second']]){
+  await order.getByLabel(`${sku} prebook quantity`,{exact:true}).fill(quantity);
+  await order.getByLabel(`${sku} ship window`,{exact:true}).selectOption(window);
+ }
+ await order.getByRole('button',{name:'Prepare seasonal prebook',exact:true}).click();
+ const schedule=buy.getByRole('region',{name:'Payment schedule',exact:true});
+ await expect(buy.getByText('Deposit requirement: USD 100.01.',{exact:true})).toBeVisible();
+ await expect(schedule).toContainText('Scheduled balance USD 445.71 due Fri Mar 5, 2027');
+ await expect(schedule).toContainText('Scheduled balance USD 154.28 due Wed Mar 10, 2027');
+ await shot(buy,schedule,'fixed-prebook-payment-schedule');
+ const card=buy.locator('article.br-order').filter({has:schedule});
+ await card.getByRole('button',{name:'Submit for supplier review',exact:true}).click();
+ await expect(card.getByText('submitted',{exact:true})).toBeVisible();
+});
+
 test('owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone',async t=>{
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,season=`Spring ${year}`;
  const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
@@ -98,6 +136,9 @@ test('buyer books a spring season with a deposit and two windows; supplier close
  await orderForm.getByRole('button',{name:'Prepare seasonal prebook',exact:true}).click();await buy.getByRole('heading',{name:'Your orders',exact:true}).waitFor();
  let order=(await h.api('/api/barrow/orders/history',undefined,buyer)).orders.find(row=>row.prebook);assert.ok(order);
  const buyerCommitment=buy.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true});await expect(buyerCommitment).toContainText('USD 210.00');await expect(buyerCommitment).toContainText('Committed 8 · released 0 · outstanding 8');
+ const schedule=buyerCommitment.getByRole('region',{name:'Payment schedule',exact:true});
+ await expect(schedule).toContainText('Scheduled balance USD 364.00 due Fri Mar 5, 2027');
+ await expect(schedule).toContainText('Scheduled balance USD 126.00 due Wed Mar 10, 2027');
  await buy.locator('article.br-order').filter({has:buyerCommitment}).getByRole('button',{name:'Submit for supplier review',exact:true}).click();await expect(buy.locator('article.br-order').filter({has:buyerCommitment}).getByText('submitted',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Orders',exact:true}).click();
  const parent=page.locator('article.br-order').filter({has:page.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true})});
@@ -109,6 +150,7 @@ test('buyer books a spring season with a deposit and two windows; supplier close
  const commitment=page.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true});await commitment.getByLabel('Commitment window',{exact:true}).selectOption('first');await commitment.getByLabel('Release or delay reason',{exact:true}).fill('First window stock is ready.');await commitment.getByRole('button',{name:'Release selected window',exact:true}).click();await expect(commitment).toContainText('Committed 8 · released 8 · outstanding 0');
  const releaseOrder=page.locator('article.br-order').filter({hasText:`Release of seasonal commitment ${order.id}`});await releaseOrder.getByRole('button',{name:'Approve & reserve stock',exact:true}).click();await expect(releaseOrder.getByText('approved',{exact:true})).toBeVisible();
  await commitment.getByLabel('Commitment window',{exact:true}).selectOption('second');await commitment.getByLabel('Release or delay reason',{exact:true}).fill('Source supplier delayed the rye style.');await commitment.getByLabel('New estimated ship date',{exact:true}).fill('2027-03-15');await commitment.getByRole('button',{name:'Record delayed style',exact:true}).click();await expect(commitment).toContainText('2027-03-15 · backordered');await expect(commitment).toContainText('Committed 6 · released 0 · outstanding 6');await captureRegionWidths(page,parent,'prebook-supplier-commitment');
+ await expect(commitment.getByRole('region',{name:'Payment schedule',exact:true})).toContainText('Scheduled balance USD 126.00 due Wed Mar 10, 2027');
  await parent.getByText('Order follow-through',{exact:true}).click();const orderTrace=parent.getByRole('region',{name:'Order follow-through '+order.id,exact:true});await expect(orderTrace).toContainText('Late spring shipment · current promised date 2027-03-15');await expect(orderTrace).toContainText('Linked commitment and releases');await expect(orderTrace).toContainText('BAR-'+order.id+'-W1');await expect(orderTrace).toContainText('Captured');await expect(orderTrace).toContainText('Job unresolved');await captureRegionWidths(page,orderTrace,'order-followthrough-prebook');
  await buy.reload();await buy.getByRole('button',{name:'Orders',exact:true}).click();await expect(buyerCommitment).toContainText('2027-03-15 · backordered');await expect(buyerCommitment).toContainText('Committed 8 · released 8 · outstanding 0');await captureRegionWidths(buy,buy.locator('article.br-order').filter({has:buyerCommitment}),'prebook-buyer-commitment');
  await page.getByRole('button',{name:'Data',exact:true}).click();const report=page.locator('.br-card').filter({has:page.getByRole('heading',{name:'Fulfillment & backorders',exact:true})}).first();await report.getByRole('button',{name:'Refresh fulfillment',exact:true}).click();await expect(report).toContainText('First spring shipment: committed 8 · released 8 · outstanding 0');await expect(report).toContainText('Late spring shipment: committed 6 · released 0 · outstanding 6');await expect(report).toContainText('2027-03-15 · backordered');await captureRegionWidths(page,report,'prebook-fulfillment');
