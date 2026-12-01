@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activateStaff,supplierDay} from './harness.mjs';
+import {activateStaff,archive,installation,restore,supplierDay} from './harness.mjs';
 import {sheetFixture} from './line-sheet-fixture.mjs';
 import {jpeg,withExif} from '../fixtures/confirmation-image.mjs';
 
@@ -54,6 +54,20 @@ test('CAT-010: private sheet photos stay with the published revision and its rec
  assert.deepEqual(await photo(photoUrl,buyers.cedar),jpeg);
  assert.deepEqual(await pdf(published,buyers.cedar),originalPdf);
 
+ const archiveLines=await archive(h);
+ const restored=await installation();t.after(()=>restored.close());
+ await restore(restored,archiveLines);
+ for(const [sheet,bytes] of [[published,jpeg],[newer,replacement]]){
+  const savedSheet=db=>db.prepare('SELECT * FROM bw_line_sheets WHERE id=?').bind(sheet.id).first();
+  const original=await savedSheet(h.db),restoredRow=await savedSheet(restored.db);
+  const snapshot=JSON.parse(original.value_json);
+  assert.deepEqual(restoredRow,{...original,value_json:JSON.stringify({...snapshot,state:'revoked'})});
+  const savedImage=db=>db.prepare('SELECT * FROM bw_product_images WHERE sha256=?').bind(snapshot.imageRefs[sku].sha256).first();
+  const saved=await savedImage(restored.db);
+  assert.deepEqual(saved,await savedImage(h.db));
+  assert.deepEqual(Buffer.from(saved.content_base64,'base64'),bytes);
+ }
+
  const campaign=await h.command('campaign.save',{name:'Private spring photos',subject:'Your spring selection',message:'Open your account’s spring line sheet.',source:{kind:'sheet',id:published.id},filters:{accountIds:['cedar']}});
  const sent=await h.command('campaign.send',{id:campaign.id,revision:campaign.revision});
  const [delivery]=sent.deliveries;
@@ -73,8 +87,14 @@ test('CAT-010: private sheet photos stay with the published revision and its rec
  await h.command('company.accept',{invitationId:invitation.searchParams.get('companyInvitation'),token:invitation.searchParams.get('companyToken')},second);
  assert.deepEqual(await photo(photoUrl,second),jpeg);
  assert.equal((await h.request(campaignPhoto,second)).status,404);
+ assert.equal((await h.request(path(campaignSheet),second)).status,404);
  assert.equal((await h.request(path(campaignSheet)+'.pdf',second)).status,404);
+ assert.equal((await h.request(path(campaignSheet)+'.csv',second)).status,404);
  assert.ok(!(await h.api('/api/barrow/line-sheets?accountId=cedar',undefined,second)).sheets.some(sheet=>sheet.id===campaignSheet.id));
+ const denied={...second,status:404},lines=[{sku,quantity:1}];
+ await h.command('sheet.view',{sheetId:campaignSheet.id,revision:campaignSheet.revision,kind:'view',skus:[sku]},denied);
+ await h.command('sheet.preview',{sheetId:campaignSheet.id,revision:campaignSheet.revision,mode:'replace',lines},denied);
+ await h.command('order.prepare',{accountId:'cedar',lineSheetId:campaignSheet.id,lineSheetRevision:campaignSheet.revision,lines},denied);
  for(const [sheet,url] of [[published,photoUrl],[campaignSheet,campaignPhoto]]){
   await h.command('sheet.revoke',{sheetId:sheet.id,revision:sheet.revision});
   assert.equal((await h.request(url,buyers.cedar)).status,404);
@@ -82,6 +102,15 @@ test('CAT-010: private sheet photos stay with the published revision and its rec
  }
  assert.equal((await h.request(deliveryPath+'.pdf',buyers.cedar)).status,404);
  assert.deepEqual(await photo(newPage.items[0].photoUrl,buyers.cedar),replacement);
+
+ // Regular sheets published before CAT-010 did not have an imageRefs field.
+ await h.db.prepare("UPDATE bw_line_sheets SET value_json=json_remove(value_json,'$.imageRefs') WHERE id=?").bind(unapproved.id).run();
+ const legacy=await h.command('campaign.save',{name:'Legacy spring collection',subject:'Legacy spring collection',message:'Open the original selection.',source:{kind:'sheet',id:unapproved.id},filters:{accountIds:['cedar'],buyerIds:[delivery.recipient_id]}});
+ const legacySend=await h.command('campaign.send',{id:legacy.id,revision:legacy.revision});
+ assert.equal(legacySend.deliveries[0].status,'accepted');
+ const legacySheet={id:legacySend.deliveries[0].sheet_id};
+ assert.equal((await read(legacySheet,buyers.cedar)).items[0].photoUrl,undefined);
+ assert.ok(!(await pdf(legacySheet,buyers.cedar)).includes('/Subtype /Image'));
 
  const fromProducts=await h.command('campaign.save',{name:'Current spring photo',subject:'Current spring selection',message:'Open the current spring selection.',source:{kind:'products'},lines:[{sku,quantity:1}],season:'Spring',shipStart:'2027-03-01',shipEnd:'2027-03-31',filters:{accountIds:['wren']}});
  const current=await h.command('campaign.send',{id:fromProducts.id,revision:fromProducts.revision});

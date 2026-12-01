@@ -158,6 +158,7 @@ export async function sheetCommand(env:Bindings,actor:Actor,type:string,p:any) {
   return {id,revision}
  }
  const sheet=await storedSheet(env,actor,text(p.sheetId,'Line sheet'),type==='sheet.revoke')
+ await requireSheetRecipient(env,actor,sheet)
  if(p.revision!==sheet.revision)fail('CHANGED','Refresh this line sheet before continuing.')
  if(type==='sheet.revoke') {
   merchant(actor)
@@ -186,7 +187,7 @@ export async function sheetCommand(env:Bindings,actor:Actor,type:string,p:any) {
 }
 /** Preparation must carry the exact active recipient share and book revision, never a client-supplied price. */
 export async function sheetForOrder(env:Bindings,actor:Actor,p:any,selected:Account) {
- const sheet=await storedSheet(env,actor,text(p.lineSheetId,'Line sheet'))
+ const sheet=await readableSheet(env,actor,text(p.lineSheetId,'Line sheet'))
  await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,selected.id),sheet)
  if(sheet.buyingProfile?.id!==selected.buyingProfile?.id)fail('SELLER_MIX','This sheet belongs to a different buying profile.')
  if(sheet.accountId!==selected.id)fail('NOT_FOUND','Line sheet not found.',404)

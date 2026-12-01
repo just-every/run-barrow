@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHmac} from 'node:crypto';
 import {sheetFixture} from './line-sheet-fixture.mjs';
 import {accountValue} from './harness.mjs';
+import {withExif} from '../fixtures/confirmation-image.mjs';
 // Keep business timestamps in the same period as signed provider receipts.
 export const campaignClock=new Date().toISOString();
 const email=n=>['synthetic-barrow-'+n,'example.test'].join('@');
@@ -12,6 +13,9 @@ export async function campaignFixture(t,options={}){
  f.wren=await save(await h.api('/api/barrow/accounts/by-id/wren'),{channel:'Spring',tags:['spring'],currency:'USD'});
  // Two distinct USD price books make an accidentally shared price visible on both page and PDF.
  f.wren=await f.importBook(f.wren,'USD',1303);
+ const [photoSku]=f.skus;
+ const variants=await h.command('variant.attributes',{revision:null,variants:[{sku:photoSku,style:'Linen tee',color:'Blue',size:'S'}]});
+ await h.command('variant.image',{revision:variants.revision,sku:photoSku,contentBase64:withExif.toString('base64')});
  f.sheet=await f.publish(f.cedar,'wholesale');
  const all=[f.cedar,f.wren];
  for(let n=3;n<=30;n++){

@@ -1,6 +1,6 @@
 # Seasonal line sheets and retail prices
 
-Open **Line sheets** in the installed app. The supplier owner, admin or a currently scoped sales manager publishes a separate share for each trade account. Its signed-in purchasers and currently authorized supplier staff can read it; knowing a link never grants another account's prices. Revoking the share closes its page, PDF, order form, activity and new-order doors. Existing orders and their immutable confirmations remain commercial history.
+Open **Line sheets** in the installed app. The supplier owner, admin or a currently scoped sales manager publishes a separate share for each trade account. Its signed-in purchasers and currently authorized supplier staff can read it. A campaign share requires the exact signed-in recipient for buyer access. Revoking a share closes its page, photos, PDF, order form, activity and new-order doors. Existing orders and their immutable confirmations remain commercial history.
 
 Each account has one active USD or CAD price book. **Accounts → Edit account** edits wholesale prices, optional per-variant MSRP in integer minor units, the ISO currency, and separate confirmation PDF and order CSV price preferences. Leave an MSRP entry out to record it as absent. In **Line sheets → Import recipient price book**, paste this CSV (blank MSRP means absent):
 
@@ -16,6 +16,8 @@ Every row in a recipient book has the same currency. Import replaces that accoun
 **Publish seasonal line sheet** chooses the name, season, exact eligible SKUs, inclusive ship window and price columns: wholesale, retail, or both. Both displays gross margin `(MSRP − wholesale) / MSRP`, rounded half up to a basis point (two decimal percent places). Missing or zero MSRP has no margin. MSRP never feeds wholesale order, quote, invoice, tax, payment or commission calculations.
 
 Publication freezes the recipient book, price display and revision. Stock remains an observation from Pier. A changed account book requires a newly published sheet before preparing another order; the old sheet and issued confirmations keep their recorded prices. Confirmation preferences are frozen when the order is prepared. The complete administrative data export remains a complete commercial record.
+
+Each variant’s approved primary photo appears beside its prices on the sheet and in the PDF. To use a replacement photo, publish a new sheet. Existing sheets and campaigns sent from them keep the original photos.
 
 A size run or fixed assortment is a named set of exact SKU quantities, for example:
 

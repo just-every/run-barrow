@@ -161,7 +161,7 @@ async function campaignProfile(env:Bindings,actor:Actor,campaign:any,selected:Ac
 }
 async function campaignPhotos(db:D1Database,campaign:any):Promise<Sheet['imageRefs']>{
  const {imageRefs,skus}=campaign.template
- return imageRefs??snapshotSheetPhotos(db,skus)
+ return campaign.source.kind==='sheet'?imageRefs??{}:snapshotSheetPhotos(db,skus)
 }
 async function makeSheet(env:Bindings,actor:Actor,campaign:any,selected:Account,imageRefs:Sheet['imageRefs']):Promise<Sheet>{
  const template=campaign.template,today=supplierDate(await now()),context=await campaignProfile(env,actor,campaign,selected)
