@@ -20,6 +20,7 @@ export function fulfillmentQuantities(order: Order, upstream: any) {
 
 export function fulfillmentLines(order: Order, upstream: any, state: any, today: string, timeZone: string) {
  const quantities = fulfillmentQuantities(order, upstream)
+ const commitmentDay = calendarDate(new Date(order.checkout?.requestedAt ?? order.approvedAt!), timeZone)
  const locations = new Map<string, string>((state.locations ?? []).map((location: any) => [location.id, location.warehouse || 'Unnamed warehouse']))
  const promisedDate: string | null = upstream.promiseDate ?? null
  const shipments = (state.shipments ?? []).filter((shipment: any) => shipment.orderId === upstream.id)
@@ -50,7 +51,7 @@ export function fulfillmentLines(order: Order, upstream: any, state: any, today:
    promiseHistory: 'Not recorded by Pier',
    dispatchedByDate: promisedDate ? formatMicro(byDate) : null, dispatchedLate: promisedDate ? formatMicro(late) : null,
    trackedQuantity:'0', deliveredQuantity:'0', onTimeDeliveredQuantity:null as string|null, delivery: 'unknown' as string, tracking: 'Not recorded: no connected carrier source', onTimeDelivery: null as boolean|null,
-   overdue, ageDays: Math.max(0, Math.floor((Date.parse(today + 'T12:00:00Z') - Date.parse(calendarDate(new Date(order.approvedAt!), timeZone) + 'T12:00:00Z')) / 86400000)),
+   overdue, ageDays: Math.max(0, Math.floor((Date.parse(today + 'T12:00:00Z') - Date.parse(commitmentDay + 'T12:00:00Z')) / 86400000)),
    warehouses: [...warehouses].sort(([a], [b]) => a.localeCompare(b)).map(([warehouse, value]) => ({ warehouse, allocated: formatMicro(value.allocated), shipped: formatMicro(value.shipped) })),
    unassignedBackorder: formatMicro(backordered), owner: 'Supplier',
    action: overdue || backordered > 0n ? 'Review this order in Pier; reconcile stock and contact the buyer about its promise.' : null,

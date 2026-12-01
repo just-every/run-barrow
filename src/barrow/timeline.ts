@@ -13,6 +13,7 @@ const states: Record<string, string> = {
  'return.offer-replacement': 'No-charge replacement offered', 'return.accept-replacement': 'Buyer accepted the no-charge replacement',
  'order.submitted-replacement': 'Buyer accepted the no-charge replacement: supplier approval pending',
  'order.submitted': 'Submitted: approval pending', 'order.revised': 'Revised by the buyer before acceptance: approval pending', 'order.submitted-release': 'Submitted as a numbered PO release: approval pending',
+ 'order.checkout-requested': 'Net-terms checkout: reservation pending',
  'order.approved': 'Accepted by the supplier', 'order.reserved': 'Allocated: every unit reserved', 'order.shortfall': 'Backordered: stock shortfall',
  'order.cancellation-requested': 'Buyer requested cancellation',
  'order.cancellation-approved': 'Supplier approved cancellation: stock release requested',

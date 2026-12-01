@@ -22,9 +22,11 @@ The archive excludes login identities, sessions, agent credentials, local email,
 2. As the destination owner, [attach the complete current source journal](RETENTION.md#restore-an-archive-or-d1-time-travel). Use the destination owner session for this step.
 3. Stop the destination with `rer dev --stop` and run `rer import --input /absolute/path/barrow.rer --yes`. If you also have a newer Base archive checkpoint from the same source, add `--journal /absolute/path/newer.rer` so import refuses the entire pre-erasure archive.
 4. Restart with `rer dev`. Check the published storefront, account categories, price rules and order totals. Compare a fresh commercial download with the source, allowing for known erasure and restored-workflow changes. Reinvite people and issue fresh agent credentials as needed.
-5. Before resuming fulfillment, reconnect to the same Pier origin. Existing orders refuse a different source. Use **Data → Diagnostics** to check the connection and inspect any reservation or release awaiting acknowledgment. Resume it on the existing order with its recorded command ID.
+5. Before resuming fulfillment, reconnect to the same Pier origin. Existing orders refuse a different source. Use **Data → Diagnostics** to check the connection and inspect any reservation or release awaiting acknowledgment. Use the existing order and its recorded command ID for any recovery.
 
 Import validates the archive and restores into an empty destination. Preserve the source during rehearsal. For an erasure request or a paused restore fence, use [Retention, erasure and independent restore custody](RETENTION.md).
+
+Archived self-service checkout approvals are retained for reference. Enable checkout again for each account in **Data → Credit settings**. Pending self-service orders restore with their checkout and command IDs. Check their original reservations in Pier using **Data → Diagnostics**. Conditional finance releases require a fresh decision after restore.
 
 ## Rehearse a seed upgrade
 

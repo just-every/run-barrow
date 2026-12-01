@@ -27,6 +27,7 @@ import { OrderResaleCertificate, type CertificateRenewal } from './resale-certif
 import type { ResaleCoverage } from '../resale-certificates'
 import { invoicePath } from '../invoice'
 import { InvoiceDeliveryPanel } from './invoice-delivery'
+import type { checkoutReview } from '../orders'
 
 const explanations: Record<Order['status'], string> = {
   'awaiting-company-approval':'Awaiting a different authorized company approver. No supplier submission or stock reservation yet.',
@@ -40,7 +41,47 @@ const explanations: Record<Order['status'], string> = {
   cancelled: 'Cancelled. Pier confirmed the stock release; this order holds no stock and has no invoice to download.',
 }
 const filters = [['All','all'], ['Drafts','draft'], ['Company approval','awaiting-company-approval'], ['In review','review'], ['Approved','approved'], ['Cancelled','cancelled']] as const
-type HistoryPage = {accountRevisions:Record<string,string>;orders:Order[];people:Record<string,string>;page:number;hasNext:boolean;counts:Record<string,number>;duplicatePOs:string[];completedReplacements:string[];resaleCoverage:Record<string,ResaleCoverage>}
+type HistoryPage = {accountRevisions:Record<string,string>;orders:Order[];people:Record<string,string>;page:number;hasNext:boolean;counts:Record<string,number>;duplicatePOs:string[];completedReplacements:string[];resaleCoverage:Record<string,ResaleCoverage>;netTermsAccounts:string[]}
+
+function Checkout({order, busy, run, onOpen, deliveryAcknowledged, termsChoice}: {order:Order;busy:boolean;run:RunCommand;onOpen:(order:Order)=>void;deliveryAcknowledged:boolean;termsChoice?:TermsChoice}) {
+  const [review,setReview]=useState<Awaited<ReturnType<typeof checkoutReview>>|null>(null)
+  const [loading,setLoading]=useState(false)
+  const [error,setError]=useState('')
+  const [accepted,setAccepted]=useState(false)
+  const [requested,setRequested]=useState(false)
+  const blocked=busy||loading||Boolean(termsChoice?.required&&!termsChoice.payload)
+  const currency=order.currency??'USD'
+  async function loadReview() {
+    setLoading(true);setError('');setAccepted(false)
+    try {setReview(await request(`/api/barrow/orders/${encodeURIComponent(order.id)}/checkout`))}
+    catch(error){setReview(null);setError(errorMessage(error))}
+    finally{setLoading(false)}
+  }
+  async function proceed(place:boolean) {
+    const done=await run(place?'order.checkout':'order.submit',{orderId:order.id,revision:order.revision,termsAcceptance:termsChoice?.payload,deliveryAcknowledged:order.delivery?deliveryAcknowledged:undefined,netTermsAcknowledged:accepted,expectCompanyApproval:review?.mode==='company-approval'})
+    if(!done)await loadReview()
+  }
+  return <section className="br-stack" aria-label="Net-terms checkout">
+    {error&&<p role="alert">{error}</p>}
+    <button type="button" className="br-secondary" disabled={busy||loading} onClick={()=>void loadReview()}>{loading?'Checking checkout…':review?'Refresh checkout review':'Review net-terms checkout'}</button>
+    {review?.mode==='finance-review'&&<><p role="status">{review.message}</p><button type="button" disabled={busy||requested} onClick={async()=>{if(await run('credit-policy.request',{accountId:order.accountId}))setRequested(true)}}>{requested?'Finance review requested':'Request finance review'}</button></>}
+    {review?.mode==='delivery'&&<p role="status">Select a priced delivery option and confirm the ship-to address or pickup. If freight is awaiting a quote, ask your supplier to complete it.</p>}
+    {review?.mode==='draft-changed'&&<><p role="status">{review.message}</p><button type="button" disabled={busy} onClick={()=>onOpen(order)}>Open in order pad</button></>}
+    {review?.mode==='supplier-review'&&<button type="button" disabled={blocked} onClick={()=>void proceed(false)}>Submit for supplier review</button>}
+    {(review?.mode==='place'||review?.mode==='company-approval')&&<>
+      {order.shipTo&&<p>Ship to {order.shipTo.name}, {[order.shipTo.line1,order.shipTo.line2,order.shipTo.city,order.shipTo.state,order.shipTo.zip].filter(Boolean).join(', ')}</p>}
+      {order.billTo&&<p>Bill to {order.billTo.name}, {[order.billTo.line1,order.billTo.line2,order.billTo.city,order.billTo.state,order.billTo.zip].filter(Boolean).join(', ')}</p>}
+      <p>{money(order.totalCents,currency)} before tax, including {money(order.delivery?.totalCents??0,currency)} for delivery and handling. The supplier handles applicable tax separately.</p>
+      {review.mode==='company-approval'?<>
+        <p role="status">This purchase needs company approval. A different authorized approver must review it before it can proceed to the supplier.</p>
+        <button type="button" disabled={blocked||!deliveryAcknowledged||review.revision!==order.revision} onClick={()=>void proceed(false)}>Request company approval</button>
+      </>:<>
+        <label><input type="checkbox" checked={accepted} onChange={event=>setAccepted(event.target.checked)} /> I accept {terms(order.termsDays)} payment terms and the total before tax.</label>
+        <button type="button" disabled={blocked||!deliveryAcknowledged||!accepted||review.revision!==order.revision} onClick={()=>void proceed(true)}>Place order on net terms</button>
+      </>}
+    </>}
+  </section>
+}
 
 // A superseded draft lives on only as the "Replaces" note of the order prepared from it.
 export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canPreviewStyleImpact=false,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen, onRenewCertificate }: { focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canPreviewStyleImpact?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void; onRenewCertificate?: (renewal: CertificateRenewal) => void }) {
@@ -113,6 +154,9 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
       const renew = coverage?.status === 'expired' && shipTo && state && onRenewCertificate
         ? () => onRenewCertificate({ accountId: order.accountId, certificateId: coverage.certificateId })
         : undefined
+      const selfService=!supplier&&!moved&&!duplicate(order)&&history?.netTermsAccounts.includes(order.accountId)&&!order.prebook&&!order.prebookRelease
+      const checkoutPending=order.status==='reserving'&&order.checkout&&!order.pierOrderId
+      const checkoutRestored=checkoutPending&&order.checkout?.restored
       return <article key={order.id} className={`br-card br-order${moved ? ' br-order-moved' : ''}`}>
         <div className="br-order-main">
           <div className="br-order-meta"><span className="br-order-id">{orderNumber(order.id)}</span><span className={`br-status br-status-${order.status}`}>{order.status}</span>{byAgent(order) && <span className="br-agent-tag"><span className="br-rivet" aria-hidden="true" />Prepared by your agent</span>}{order.replaces && <span className="br-replaces">Replaces {orderNumber(order.replaces)}</span>}</div>
@@ -145,7 +189,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
           {!!order.invoice&&supplier&&canQuote&&<ReturnClaims order={order}/>}
           {['approved','cancelled'].includes(order.status)&&!!order.invoice&&finance&&<CreditPanel order={order}/>}
           {!order.fromReturn&&<OrderShipping order={order} supplier={canQuote} canSelect={canPurchase} busy={busy} run={run} />}
-          <p id={`order-result-${order.id}`} tabIndex={-1} role="status" className="br-order-explain">{order.prebook?'Seasonal commitment recorded; stock allocation is confirmed on each linked release.':order.status === 'reserving' && !order.pierOrderId ? 'Approval is recorded, but the reservation result is not confirmed. Retry the reservation for this same order.' :order.status==='approved'&&(order.fromReturn||!finance)?'Stock is reserved in full.':explanations[order.status]}</p>
+          <p id={`order-result-${order.id}`} tabIndex={-1} role="status" className="br-order-explain">{checkoutRestored?'Restored checkout. Ask the supplier to check the original reservation in Pier.':checkoutPending?'Checkout is recorded. Pier has yet to confirm stock for this order.':order.checkout&&order.status==='approved'?'Order placed on net terms. Pier reserved the stock.':order.prebook?'Seasonal commitment recorded; stock allocation is confirmed on each linked release.':order.status === 'reserving' && !order.pierOrderId ? 'Approval is recorded, but the reservation result is not confirmed. Retry the reservation for this same order.' :order.status==='approved'&&(order.fromReturn||!finance)?'Stock is reserved in full.':explanations[order.status]}</p>
         </div>
         <div className="br-order-side">
           <p className="br-order-amount">{money(order.totalCents, order.currency ?? 'AUD')}</p>
@@ -157,7 +201,8 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
             {(order.status === 'draft'&&canPurchase||(order.status==='awaiting-company-approval'&&companyApprover)) && <OrderTerms key={`${order.accountId}:${order.buyingProfile?.id??''}`} profileId={order.buyingProfile?.id} accountId={order.accountId} supplier={supplier} onChange={choice => setTermsFor(current => ({...current,[order.id]:choice}))} />}
             {order.status === 'draft' && order.showProspect && <p className="br-quiet-text">Show basket awaiting buyer confirmation.</p>}
             {order.status === 'draft' && !order.showProspect && ['rep', 'sales-manager'].includes(order.preparedAs ?? '') && <p className="br-quiet-text">Prepared on the buyer’s behalf: the buyer reviews and submits it under the company’s own approval policy. An account with no signed-in buyer accepts the rep’s submission.</p>}
-            {order.status === 'draft' && canPurchase && (!order.showProspect || !supplier) && <button className={moved ? 'br-secondary' : undefined} disabled={busy || Boolean(termsFor[order.id]?.required && !termsFor[order.id]?.payload)} onClick={() => void run('order.submit', { orderId: order.id, termsAcceptance:termsFor[order.id]?.payload, deliveryAcknowledged:order.delivery?Boolean(deliveryAccepted[order.id+':'+order.delivery.fingerprint]):undefined })}>Submit for supplier review</button>}
+            {order.status === 'draft' && canPurchase && (!order.showProspect || !supplier) && (selfService?<Checkout key={order.revision} order={order} busy={busy} run={run} onOpen={onOpen} deliveryAcknowledged={Boolean(order.delivery&&deliveryAccepted[order.id+':'+order.delivery.fingerprint])} termsChoice={termsFor[order.id]}/>:<button className={moved ? 'br-secondary' : undefined} disabled={busy || Boolean(termsFor[order.id]?.required && !termsFor[order.id]?.payload)} onClick={() => void run('order.submit', { orderId: order.id, termsAcceptance:termsFor[order.id]?.payload, deliveryAcknowledged:order.delivery?Boolean(deliveryAccepted[order.id+':'+order.delivery.fingerprint]):undefined })}>Submit for supplier review</button>)}
+            {checkoutPending&&!supplier&&canPurchase&&order.submittedBy===viewer&&!order.checkout?.restored&&<button disabled={busy} onClick={()=>void run('order.checkout',{orderId:order.id,revision:order.checkout!.reviewRevision})}>Retry checkout</button>}
             {order.status === 'draft' && canExcept && !order.stockException && (stockExceptionLimitCents===undefined||stockExceptionLimitCents>0&&order.currency==='USD'&&order.totalCents<=stockExceptionLimitCents) && <button className="br-secondary" disabled={busy} onClick={() => { const reason = window.prompt('Why accept this draft’s stock observation past the freshness limit?'); if (reason?.trim()) void run('order.stock-exception', { orderId: order.id, reason: reason.trim() }) }}>Accept stale stock observation</button>}
             {order.status === 'draft' && order.stockException && <p className="br-quiet-text">Stale stock accepted by the supplier: {order.stockException.reason}</p>}
             {order.status === 'draft' && canPurchase && (!order.showProspect || !supplier) && duplicate(order) && <button className="br-secondary" disabled={busy || Boolean(termsFor[order.id]?.required && !termsFor[order.id]?.payload)} onClick={() => void run('order.submit', { orderId: order.id, release: true, termsAcceptance:termsFor[order.id]?.payload, deliveryAcknowledged:order.delivery?Boolean(deliveryAccepted[order.id+':'+order.delivery.fingerprint]):undefined })}>Submit as a new release of PO {order.reference}</button>}
@@ -169,7 +214,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
             {order.companyApprovedBy&&<p>Company approval: {people[order.companyApprovedBy]??order.companyApprovedBy} · {order.companyApprovedAt}</p>}
             {!order.prebook&&!order.prebookRelease&&!order.fromReturn&&canPurchase && !supplier && order.status === 'submitted' && !order.delivery && <OrderRevision key={order.revision} order={order} busy={busy} run={run} />}
             {canOperate && order.status === 'submitted' && <button disabled={busy} onClick={() => void run('order.approve', { orderId: order.id })}>{order.prebook?'Accept seasonal commitment':'Approve & reserve stock'}</button>}
-            {canOperate && order.status === 'reserving' && !order.pierOrderId && <button disabled={busy} onClick={() => void run('order.approve', { orderId: order.id })}>Retry stock reservation</button>}
+            {canOperate && order.status === 'reserving' && !order.pierOrderId && !checkoutRestored && <button disabled={busy} onClick={() => void run('order.approve', { orderId: order.id })}>Retry stock reservation</button>}
             {canOperate && (order.status === 'shortfall' || (order.status === 'reserving' && order.pierOrderId)) && <button disabled={busy} onClick={() => void run('order.refresh', { orderId: order.id })}>Refresh stock status</button>}
             {!order.prebook&&canOperate && (!order.cancellationRequest || order.cancellationRequest.decision) && (order.status === 'approved' || order.status === 'shortfall') && <button className="br-secondary" disabled={busy} onClick={() => setCancel(order)}>Cancel order & release stock</button>}
             {canOperate && order.status === 'releasing' && <button disabled={busy} onClick={() => void run('order.cancel', { orderId: order.id })}>Retry stock release</button>}

@@ -87,7 +87,7 @@ import { portabilityPolicy } from './portability-policy.mjs'
 import { current,digest,commit,audit } from './access'
 import { account,accountCommand } from './accounts'
 import { accountPage, duplicateAccountPage } from './account-directory'
-import { orderCommand,readOrder } from './orders'
+import { checkoutReview,orderCommand,readOrder } from './orders'
 import { orderReleaseCommand, readReleaseGroup } from './order-releases'
 import { cartCommand } from './cart-import'
 import { listCommand, readLists } from './lists'
@@ -366,6 +366,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   // RPT-001 drill-down: one order as its reader may see it.
   const one=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(one && one[1]!=='history' && request.method==='GET') return json((await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])]))[0])
+  const checkout=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/checkout$/.exec(path)
+  if(checkout&&request.method==='GET')return json(await checkoutReview(env,actor,checkout[1]))
   const tracking=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/tracking$/.exec(path)
   if(tracking && request.method==='GET') return json(await trackingView(env,actor,tracking[1]))
   const returnClaims=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/return-claims$/.exec(path)
@@ -508,7 +510,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(['terms.publish','terms.assign'].includes(body.type)) result=await salesTermsCommand(env,actor,body.type,body.payload)
    else if(['account.save','account.invite','account.erase'].includes(body.type)) result=await accountCommand(request,env,actor,body.type,body.payload)
    else if(['order.release-preview','order.release-confirm','order.release-approve'].includes(body.type)) result=await orderReleaseCommand(env,actor,body.type,body.payload)
-   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.sync-draft','order.company-approve','order.submit','order.approve','order.refresh','order.cancel','order.cancel-request','order.cancel-decide','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
+   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.sync-draft','order.company-approve','order.submit','order.checkout','order.approve','order.refresh','order.cancel','order.cancel-request','order.cancel-decide','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
    else if(['substitution.preview','substitution.propose','substitution.accept','substitution.decline','substitution.execute'].includes(body.type)) result=await substitutionCommand(env,actor,body.type,body.payload)
    else if(body.type==='shipping.settings') result=await saveShipping(env,actor,body.payload)
    else if(['shipping.select','shipping.quote'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)

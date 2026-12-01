@@ -14,17 +14,30 @@ import type { FollowupValue } from './followups'
 
 type Hold = { kind:'overdue'|'manual'|'provider'; reason:string; expiresAt:string; ownerId:string }
 type Release = { orderId?:string; commercial?:string; fingerprint:string; ceilingCents:number; by:string; at:string; reason:string; reviewDraftId?:string; paymentFingerprint?:string }
-export type CreditPolicy = { currency:string; limitCents:number; termsDays:number; hold?:Hold; releases:Release[]; accountRelease?:Release; revision:string }
+export type CreditPolicy = { currency:string; limitCents:number; termsDays:number; selfService?:boolean; selfServiceRestored?:true; hold?:Hold; releases:Release[]; accountRelease?:Release; revision:string }
 const key = (id:string) => `credit-policy:${id}`
 export async function creditPolicy(db:D1Database,id:string):Promise<CreditPolicy|null> {
  const row=await db.prepare('SELECT value_json,revision FROM bw_settings WHERE key=?').bind(key(id)).first<{value_json:string;revision:string}>()
  return row?{...JSON.parse(row.value_json),revision:row.revision}:null
 }
 export const creditSignature=(policy:CreditPolicy|null)=>policy?JSON.stringify([policy.currency,policy.limitCents,policy.termsDays]):'unconfigured'
+export const selfServiceEnabled=(policy:CreditPolicy|null)=>policy?.selfService===true&&!policy.selfServiceRestored
+export function creditPolicyGuard(db:D1Database,id:string,policy:CreditPolicy|null) {
+ return db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key(id),policy?.revision??'')
+}
+export async function selfServiceAccounts(db:D1Database,ids:string[]) {
+ if(!ids.length)return []
+ const rows=await db.prepare("SELECT key FROM bw_settings WHERE key IN (SELECT 'credit-policy:'||value FROM json_each(?)) AND json_extract(value_json,'$.selfService')=1 AND COALESCE(json_extract(value_json,'$.selfServiceRestored'),0)=0").bind(JSON.stringify(ids)).all<{key:string}>()
+ return rows.results.map(row=>row.key.slice('credit-policy:'.length))
+}
 export async function assertCreditSignature(db:D1Database,order:Order) {
  if((order.creditPolicySnapshot??'unconfigured')!==creditSignature(await creditPolicy(db,order.accountId)))fail('CREDIT_CHANGED','Finance credit policy changed. Prepare a fresh draft and obtain fresh company approvals.')
 }
-const commercial=(order:Order)=>JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery])
+function commercial(order:Order) {
+ // The buyer's acknowledgment adds attribution, leaving the reviewed delivery and charges intact.
+ const {acceptedBy,acceptedAt,...delivery}=order.delivery??{}
+ return JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery?delivery:undefined])
+}
 export async function creditExposure(db:D1Database,accountId:string,currency:string,excludeOrderId='',records?:Awaited<ReturnType<typeof creditRecords>>) {
  const financial=records??await creditRecords(db)
  // No-charge service orders have no invoice or credit commitment.
@@ -47,7 +60,7 @@ export async function creditExposure(db:D1Database,accountId:string,currency:str
 }
 export async function creditGuards(db:D1Database,id:string,policy:CreditPolicy|null) {
  const rows=await db.prepare("SELECT id,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id").bind(id).all<{id:string;revision:string}>()
- return [db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key(id),policy?.revision??''),db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT json_group_array(json_array(id,revision)) FROM (SELECT id,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id))=? THEN 1 ELSE 0 END").bind(id,JSON.stringify(rows.results.map(row=>[row.id,row.revision]))),...await financialGuard(db)]
+ return [creditPolicyGuard(db,id,policy),db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT json_group_array(json_array(id,revision)) FROM (SELECT id,revision FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.fromReturn') IS NULL ORDER BY id))=? THEN 1 ELSE 0 END").bind(id,JSON.stringify(rows.results.map(row=>[row.id,row.revision]))),...await financialGuard(db)]
 }
 async function releaseGuards(db:D1Database,release:Release,accountId:string) {
  // A revoked or narrowed finance grant cannot authorize acceptance later.
@@ -120,7 +133,8 @@ export async function creditReviewBasis(db:D1Database,id:string,orderId:string,p
 function matchingRelease(policy:CreditPolicy,order:Order,fingerprint:string,projectedCents:number,paymentFingerprint?:string) {
  const matches = (release:Release) => release.fingerprint===fingerprint&&projectedCents<=release.ceilingCents
   &&(!release.paymentFingerprint||release.paymentFingerprint===paymentFingerprint)
- return policy.releases.find(row=>row.orderId===order.id&&row.commercial===commercial(order)&&matches(row))
+ const basis=commercial(order),legacyBasis=JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery])
+ return policy.releases.find(row=>row.orderId===order.id&&(row.commercial===basis||row.commercial===legacyBasis)&&matches(row))
   ??(policy.accountRelease&&matches(policy.accountRelease)?policy.accountRelease:undefined)
 }
 type CreditReviewBasis = Awaited<ReturnType<typeof creditReviewBasis>>['basis']
@@ -216,7 +230,11 @@ export async function creditPolicyCommand(env:Bindings,actor:Actor,type:string,p
   const currency=text(p.currency,'Credit currency',3),limitCents=integer(p.limitCents,'Credit limit cents'),termsDays=integer(p.termsDays,'Net terms days',0,365)
   if(currency!==(selected.value.currency??'USD'))fail('CREDIT_CURRENCY','Credit currency must match the account currency.')
   creditAuthority(actor,id,limitCents,currency)
-  after={currency,limitCents,termsDays,releases:[],...(before?.hold?{hold:before.hold}:{}),revision}
+  if(p.selfService!==undefined&&typeof p.selfService!=='boolean')fail('INPUT','Choose whether to allow self-service net-terms checkout.',400)
+  if(p.selfService===true&&(currency!=='USD'||!termsDays||!limitCents))fail('CHECKOUT_POLICY','Self-service checkout requires USD credit, positive net days and a positive credit limit.',400)
+  const selfService=currency==='USD'&&termsDays>0&&limitCents>0&&(p.selfService??selfServiceEnabled(before))
+  const restored=before?.selfServiceRestored&&p.selfService===undefined
+  after={currency,limitCents,termsDays,...(restored?{selfService:true,selfServiceRestored:true as const}:selfService?{selfService}:{}),releases:[],...(before?.hold?{hold:before.hold}:{}),revision}
  } else {
   if(!before)fail('CREDIT_POLICY','Finance must configure terms and limit first.')
   after={...before,revision,releases:[],accountRelease:undefined}
@@ -256,6 +274,7 @@ export async function creditPolicyCommand(env:Bindings,actor:Actor,type:string,p
    else after.accountRelease=release
   } else fail('COMMAND','Unknown credit policy decision.',404)
  }
- await commit(env.DB,actor,[...guards,env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key(id),JSON.stringify(after),revision),audit(env.DB,actor,id,type,{accountId:id,...(p.orderId?{orderId:p.orderId}:{}),revision,source:type,reason:p.reviewDraftId&&type==='credit-policy.release'?`Agent finance review draft ${p.reviewDraftId}. ${reason}`:reason})])
+ const checkoutChanged=selfServiceEnabled(before)!==selfServiceEnabled(after)
+ await commit(env.DB,actor,[...guards,env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key(id),JSON.stringify(after),revision),audit(env.DB,actor,id,type,{accountId:id,...(p.orderId?{orderId:p.orderId}:{}),revision,source:type,reason:checkoutChanged?`${reason} Supplier ${selfServiceEnabled(after)?'enabled':'disabled'} self-service net-terms checkout.`:p.reviewDraftId&&type==='credit-policy.release'?`Agent finance review draft ${p.reviewDraftId}. ${reason}`:reason})])
  return readAccountCredit(env,actor,id)
 }

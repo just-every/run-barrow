@@ -127,7 +127,7 @@ export function BarrowApp() {
     if (lock.current) return false
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setFocusOrderId('')
-    const orderAction = ['order.prepare', 'order.submit', 'order.company-approve', 'order.approve', 'order.refresh'].includes(type)
+    const orderAction = ['order.prepare', 'order.submit', 'order.checkout', 'order.company-approve', 'order.approve', 'order.refresh'].includes(type)
     lock.current = true; setBusy(true); setError(''); setNotice('')
     try {
       const response=await request<{result?:{id?:string;status?:string;order?:{id?:string;status?:string};problems?:{orderId:string;message:string}[]}}>('/api/barrow/commands', { type, payload })
@@ -148,7 +148,7 @@ export function BarrowApp() {
         'account.erase': 'Account erasure completed.', 'order.prepare': 'Draft prepared. Review it in Orders before submitting.',
         'order.release-confirm': 'Release group recorded. Check each release in Orders for its current status.',
         'order.release-approve': 'Release group updated. Check each release for its current stock status.',
-        'order.submit': 'Order submitted for supplier review.', 'terms.publish': 'Sales terms version published.', 'terms.assign': 'Sales terms assignment saved.', 'order.approve': 'Reservation requested. See the order for its current stock status.',
+        'order.submit': 'Order submitted for supplier review.', 'order.checkout': response.result?.status==='approved' ? 'Order placed on net terms. Pier reserved the stock.' : 'See the order for its current stock status.', 'credit-policy.request': 'Finance review requested.', 'terms.publish': 'Sales terms version published.', 'terms.assign': 'Sales terms assignment saved.', 'order.approve': 'Reservation requested. See the order for its current stock status.',
         'order.refresh': 'Order stock status refreshed.', 'order.cancel': 'Order cancelled. Pier confirmed the stock release.', 'order.attach': 'PO document attached to the draft.', 'order.reorder': 'Reorder draft prepared. Review it in Orders before submitting.',
         'order.cancel-request': 'Cancellation requested. You can see the supplier’s decision in the order timeline.',
         'order.cancel-decide': payload.decision === 'approved' ? 'Cancellation approved. Pier confirmed the stock release.' : 'Cancellation request declined. The decision is in the order timeline.',

@@ -136,7 +136,8 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
  if(type!=='return.request'&&!before)fail('NOT_FOUND','Return claim not found.',404)
  const order=await readOrder(env.DB,actor,before?.orderId??text(p.orderId,'Original order'))
  if(before&&before.accountId!==order.accountId)fail('NOT_FOUND','Return claim not found.',404)
- if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !order.approvedBy)fail('RETURN_ORDER','Use an originally approved and invoiced order.',409)
+ const accepted=order.approvedBy||order.checkout&&order.approvedAt&&order.submittedBy
+ if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !accepted)fail('RETURN_ORDER','Use an originally accepted and invoiced order.',409)
  if(before?.restored)fail('RETURN_RESTORED','Restored return records are history only; reconcile their authority with the supplier separately.',409)
  if(await erasedAccount(env.DB,order.accountId))fail('RETURN_ERASED','Erased account return records are history only.',409)
  const readClaim=async(id:string)=>(await readReturnClaims(env,actor,order.id)).claims.find(row=>row.id===id)
