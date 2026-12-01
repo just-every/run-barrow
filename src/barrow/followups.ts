@@ -133,7 +133,7 @@ export async function followupCommand(env: Bindings, actor: Actor, type: string,
   value.contacts = [...value.contacts, { outcome: p.contact.outcome, note: text(p.contact.note, 'Contact note', 2000), by: actor.id, at }]
  }
  if (p.nextActionDraft !== undefined) {
-  if (!['fulfillment', 'card-payment'].includes(before.kind) || p.nextActionDraft.reviewed !== true) fail('INPUT', 'Explicitly review the next-action draft; this does not send it.', 400)
+  if (!(['fulfillment', 'card-payment'].includes(before.kind) || before.kind === 'tracking' && /^(carrier|dispute):/.test(before.id)) || p.nextActionDraft?.reviewed !== true) fail('INPUT', 'Explicitly review the next-action draft; this does not send it.', 400)
   value.nextActionDraft = { body: text(p.nextActionDraft.body, 'Next-action draft', 2000), reviewedBy: actor.id, reviewedAt: at }
  }
  if (p.close === true) {

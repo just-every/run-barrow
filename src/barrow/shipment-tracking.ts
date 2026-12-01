@@ -15,7 +15,11 @@ export async function trackingPackages(db: D1Database, orderId: string) {
  return (await db.prepare('SELECT value_json,revision FROM bw_tracking_packages WHERE order_id=? ORDER BY id').bind(orderId).all<{value_json:string;revision:string}>()).results.map(parse)
 }
 export function deliveryEvent(p: TrackingPackage) { return p.events.filter(event => event.status === 'delivered').sort((a,b) => a.at.localeCompare(b.at))[0] }
-export function packageStatus(p: TrackingPackage) { return deliveryEvent(p) ? 'delivered' : [...p.events].sort((a,b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).at(-1)?.status ?? 'unknown' }
+export function packageObservation(p: TrackingPackage) { return deliveryEvent(p) ?? [...p.events].sort((a,b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).at(-1) }
+export function packageStatus(p: TrackingPackage) { return packageObservation(p)?.status ?? 'unknown' }
+export function parcelStatus(observation: CarrierObservation | undefined) {
+ return observation?.status !== 'delivered' && observation?.detail === 'delayed' ? 'delayed' : observation?.status ?? 'unknown'
+}
 function warehouseAuthority(actor: Actor, warehouses: string[]) {
  if (actor.staff && actor.staff.warehouses !== 'all' && (!warehouses.length || warehouses.some(w => !actor.staff!.warehouses.includes(w)))) fail('FORBIDDEN','Every source warehouse must be within your current grant.',403)
 }
@@ -42,16 +46,20 @@ function task(env: Bindings, p: TrackingPackage, id: string, kind: 'carrier'|'di
  return env.DB.prepare('INSERT OR IGNORE INTO bw_followups VALUES(?,?,?,?)').bind(id,p.accountId,JSON.stringify(value),crypto.randomUUID())
 }
 async function reconcileTasks(env: Bindings, p: TrackingPackage, actor: Actor, at: string) {
- const date=calendarDate(new Date(at),await reportZone(env.DB)), delivered=deliveryEvent(p), status=packageStatus(p), statements:D1PreparedStatement[]=[]
+ const date=calendarDate(new Date(at),await reportZone(env.DB)), delivered=deliveryEvent(p), status=parcelStatus(packageObservation(p)), statements:D1PreparedStatement[]=[]
+ const reason=`Carrier reports ${status.replaceAll('_',' ')}; delivery is unverified.`
  const tasks=(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?)").bind(`carrier:${p.id}`,`dispute:${p.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}) as FollowupTask)
  for(const before of tasks) {
   // An old delivered observation cannot settle a later buyer dispute.
   const resolution=before.id.startsWith('dispute:')?p.events.filter(e=>e.status==='delivered'&&e.at>before.createdAt).at(-1):delivered
-  if(before.status==='closed'||!resolution)continue
+  if(before.status==='closed')continue
   const {revision,...value}=before
-  statements.push(env.DB.prepare('UPDATE bw_followups SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify({...value,status:'closed',resolution:`Authenticated EasyPost delivery ${resolution.id} at ${resolution.at}.`,resolvedAt:at}),crypto.randomUUID(),before.id,revision),changed(env.DB))
+  if(resolution) Object.assign(value,{status:'closed',resolution:`Authenticated EasyPost delivery ${resolution.id} at ${resolution.at}.`,resolvedAt:at})
+  else if(before.id===`carrier:${p.id}` && before.reason!==reason) value.reason=reason
+  else continue
+  statements.push(env.DB.prepare('UPDATE bw_followups SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(value),crypto.randomUUID(),before.id,revision),changed(env.DB))
  }
- if(!delivered&&(['unknown','pre_transit','failure','error','return_to_sender','cancelled'].includes(status)||p.events.some(e=>e.detail==='delayed'))) statements.push(task(env,p,`carrier:${p.id}`,'carrier',`Carrier reports ${status}; delivery is unverified.`,actor.id,at,date))
+ if(!delivered&&(['unknown','pre_transit','failure','error','return_to_sender','cancelled'].includes(status)||p.events.some(e=>e.detail==='delayed'))) statements.push(task(env,p,`carrier:${p.id}`,'carrier',reason,actor.id,at,date))
  return statements
 }
 export async function trackingView(env: Bindings, actor: Actor, id: string) {

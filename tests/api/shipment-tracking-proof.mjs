@@ -23,6 +23,26 @@ export async function proveShipmentTracking(t) {
  set(2,[event('failure','2031-01-15T09:00:00Z','Delivery attempt failed')]);await refresh(2);assert.equal((await view()).packages.find(p=>p.id===second.id).status,'failure');assert.equal((await view()).tasks.find(t=>t.id==='carrier:'+second.id).status,'open');
  set(2,[event('in_transit','2031-01-15T11:00:00Z','Delayed parcel','delayed')]);await refresh(2);
  current=await view();second=current.packages.find(p=>p.id===second.id);
+ const delay=event('in_transit','2031-01-15T11:00:00Z','Delayed parcel','delayed');
+ set(2,[delay,event('out_for_delivery','2031-01-15T10:00:00Z','Older out for delivery scan'),delay]);await refresh(2);
+ const trace=await f.trace();
+ assert.deepEqual(trace.parcels.map(p=>[p.code,p.status,p.observation.at]).sort(),[
+  ['synthetic-barrow-1','delivered','2031-01-15T10:00:00.000Z'],
+  ['synthetic-barrow-2','delayed','2031-01-15T11:00:00.000Z']
+ ]);
+ const open=trace.tasks.filter(task=>task.status==='open');assert.deepEqual(open.map(task=>task.id),['carrier:'+second.id]);
+ const [exception]=open;assert.ok(trace.people[exception.ownerId]&&exception.nextContactDate);
+ assert.equal(exception.reason,'Carrier reports delayed; delivery is unverified.');
+ assert.match(exception.suggestedDraft,/UPS parcel synthetic-barrow-2.*delayed as of 2031-01-15T11:00:00/);
+ assert.equal((await h.request(exception.sourcePath)).status,200);
+ await h.command('followup.update',{id:exception.id,revision:exception.revision,nextActionDraft:{body:exception.suggestedDraft,reviewed:false}},{status:400});
+ const reviewed=await h.command('followup.update',{id:exception.id,revision:exception.revision,nextActionDraft:{body:exception.suggestedDraft,reviewed:true}});
+ assert.equal(reviewed.nextActionDraft.reviewedBy,exception.ownerId);
+ await refresh(2);
+ const afterReview=await f.trace();assert.equal(afterReview.job,'unresolved');assert.equal(afterReview.settlement,'unknown');
+ assert.deepEqual(afterReview.tasks.filter(task=>task.status==='open').map(task=>[task.id,task.revision,task.nextActionDraft]),[[exception.id,reviewed.revision,reviewed.nextActionDraft]]);
+ assert.equal((await h.request(f.tracePath,buyer)).status,403);
+ current=await view();second=current.packages.find(p=>p.id===second.id);
  await h.command('tracking.dispute',{orderId:order.id,packageId:second.id,revision:second.revision,reason:'Package not received; synthetic-barrow-314 needs supplier review.'},buyer);
  await h.command('followup.refresh',{});await refresh(2);current=await view();let dispute=current.tasks.find(t=>t.id==='dispute:'+second.id);assert.equal(dispute.status,'open');assert.ok(dispute.ownerId&&dispute.nextContactDate);assert.equal((await h.request(dispute.sourcePath)).status,200);assert.equal(current.tasks.find(t=>t.id==='carrier:'+second.id).status,'open');
  // A delivered package may also be disputed; replay of its earlier carrier receipt must leave that dispute open.
@@ -36,8 +56,13 @@ export async function proveShipmentTracking(t) {
  const foreignBuyer={as:await h.signIn(['synthetic-barrow-315','example.test'].join('@'))};assert.equal((await h.request(`/api/barrow/orders/${order.id}/tracking`,foreignBuyer)).status,404);
  const policy={role:'operations',accounts:['cedar'],warehouses:['New York'],reports:['fulfillment'],discountLimitCents:0,stockExceptionLimitCents:0};
  const scoped=await activateStaff(h,['synthetic-barrow-316','example.test'].join('@'),policy);assert.equal((await h.request(`/api/barrow/orders/${order.id}/tracking`,scoped.who)).status,200);
+ assert.equal((await f.trace(scoped.who)).parcels.length,2);
  assert.ok((await h.api('/api/barrow/followups?view=all',undefined,scoped.who)).tasks.some(t=>t.id===dispute.id));
  const outside=await activateStaff(h,['synthetic-barrow-317','example.test'].join('@'),{...policy,warehouses:['Elsewhere']});await refresh(2,{...outside.who,status:403});
+ assert.deepEqual((await f.trace(outside.who)).parcels,[]);
+ assert.deepEqual((await f.trace(outside.who)).tasks.filter(task=>task.kind==='tracking'),[]);
+ const foreignStaff=await activateStaff(h,['synthetic-barrow-326','example.test'].join('@'),{...policy,accounts:[]});
+ assert.equal((await h.request(f.tracePath,foreignStaff.who)).status,404);
  await h.command('staff.revoke',{userId:scoped.id,revision:scoped.grant.revision,reason:'Owner withdrew tracking authority.'});await refresh(2,{...scoped.who,status:404});
  await h.configure({EASYPOST_API_KEY:undefined});const reads=f.calls.length;await refresh(2,{status:503});assert.equal(f.calls.length,reads);await h.configure({EASYPOST_API_KEY:'synthetic-barrow-310'});
  f.down(true);await refresh(2,{status:503});assert.equal((await view()).tasks.find(t=>t.id===dispute.id).status,'open');f.down(false);
@@ -81,6 +106,9 @@ async function proveWarehouseTrackingReport(t) {
  const policy={role:'operations',accounts:['cedar'],warehouses:['New York'],reports:['fulfillment'],discountLimitCents:0,stockExceptionLimitCents:0};
  const scoped=await activateStaff(h,['synthetic-barrow-324','example.test'].join('@'),policy);
  assert.equal((await h.request(`/api/barrow/orders/${order.id}/tracking`,scoped.who)).status,403);
+ const trace=await h.api(`/api/barrow/orders/${order.id}/followthrough`,undefined,scoped.who);
+ assert.deepEqual(trace.parcels.map(parcel=>[parcel.code,parcel.status]),[['synthetic-barrow-4','delivered']]);
+ assert.ok(!JSON.stringify(trace).includes('synthetic-barrow-5'));
  const path='/api/barrow/reports/fulfillment?accountId=cedar&warehouse=New+York';
  const report=await h.api(path,undefined,scoped.who),line=report.lines.find(row=>row.orderId===order.id);
  assert.ok(line,'The permitted warehouse line remains available');
