@@ -10,11 +10,26 @@ const source = 'invoice.send'
 const started = 'invoice.delivery-started'
 const finished = 'invoice.delivery-result'
 type Status = 'unconfirmed' | 'accepted' | 'rejected' | 'rate_limited' | 'uncertain' | 'development' | 'not-configured'
+type MailMode = 'development' | 'provider' | 'unavailable'
 type Receipt = { id: string; status: Status; at: string }
 export type InvoiceDelivery = {
  canSend: boolean
+ mailMode: MailMode
  contacts: { id: string; name: string; email: string; deliveryId: string }[]
  receipts: Receipt[]
+}
+
+function mailMode(env:Bindings):MailMode {
+ if (env.MAIL_PROVIDER === 'none' || !env.MAIL_FROM?.trim()) return 'unavailable'
+ if (env.RER_DEMO === '1' || (env.MAIL_PROVIDER === 'development' && env.AUTH_LOCAL === 'true')) return 'development'
+ if (!env.MAIL_API_KEY?.trim()) return 'unavailable'
+ switch (env.MAIL_PROVIDER) {
+  case 'resend':
+  case 'sendgrid': return 'provider'
+  case 'cloudflare': return env.MAIL_ACCOUNT_ID ? 'provider' : 'unavailable'
+  case 'rer': return env.MAIL_RELAY_URL ? 'provider' : 'unavailable'
+  default: return 'unavailable'
+ }
 }
 
 async function financeOrder(db:D1Database,actor:Actor,orderId:string) {
@@ -40,25 +55,28 @@ async function deliveryId(order:Order,invoiceNumber:string,userId:string) {
  return 'invoice-' + await digest(JSON.stringify([order.accountId,order.id,invoiceNumber,userId]))
 }
 
-function receipts(db:D1Database,orderId:string,id?:string) {
+function receipts(db:D1Database,order:Order,id?:string) {
  return db.prepare(`SELECT claim.id,COALESCE(json_extract(result.context_json,'$.status'),'unconfirmed') AS status,
    COALESCE(result.created_at,claim.created_at) AS at
   FROM bw_audit claim LEFT JOIN bw_audit result ON result.id=claim.id||':result'
-  WHERE claim.action=? AND claim.subject_id=? ${id === undefined ? '' : 'AND claim.id=?'}
+  WHERE claim.action=? AND claim.subject_id=? AND json_extract(claim.context_json,'$.accountId')=?
+   ${id === undefined ? '' : 'AND claim.id=?'}
   ORDER BY claim.created_at DESC,claim.id`)
-  .bind(started,orderId,...(id === undefined ? [] : [id]))
+  .bind(started,order.id,order.accountId,...(id === undefined ? [] : [id]))
 }
 
-export async function readInvoiceDelivery(db:D1Database,actor:Actor,orderId:string):Promise<InvoiceDelivery> {
+export async function readInvoiceDelivery(env:Bindings,actor:Actor,orderId:string):Promise<InvoiceDelivery> {
+ const db = env.DB
  const order = await financeOrder(db,actor,orderId)
  const canSend = order.status === 'approved' && !!order.invoice
  const invoice = order.invoice
  const members = invoice ? await contacts(db,order) : []
  return {
   canSend,
+  mailMode: mailMode(env),
   contacts: invoice ? await Promise.all(members.map(async ({member,email}) =>
    ({id:member.id,name:member.name,email,deliveryId:await deliveryId(order,invoice.number,member.userId)}))) : [],
-  receipts: (await receipts(db,order.id).all<Receipt>()).results,
+  receipts: (await receipts(db,order).all<Receipt>()).results,
  }
 }
 
@@ -71,9 +89,17 @@ export async function sendInvoice(env:Bindings,actor:Actor,payload:{orderId?:unk
  const [recipient] = await contacts(db,order,text(payload.recipientId,'Finance contact'))
  if (!recipient) fail('NOT_FOUND','Choose a current finance contact for this order’s company and ship-to.',404)
  const {member,email} = recipient
- const id = await deliveryId(order,invoice.number,member.userId)
- const prior = await receipts(db,order.id,id).first<Receipt>()
+ const liveId = await deliveryId(order,invoice.number,member.userId)
+ const prior = await receipts(db,order,liveId).first<Receipt>()
  if (prior) return prior
+ const mode = mailMode(env)
+ if (mode === 'unavailable') fail('MAIL_UNAVAILABLE','Invoice email is unavailable. Configure an outbound mail sender and try again.',503)
+ // Suppression is recorded separately so it cannot consume the one provider attempt.
+ const id = mode === 'development' ? liveId+':development' : liveId
+ if (mode === 'development') {
+  const suppressed = await receipts(db,order,id).first<Receipt>()
+  if (suppressed) return suppressed
+ }
  const pdf = new URL(invoicePath(order.id,'pdf'),env.AUTH_ORIGIN)
  const csv = new URL(invoicePath(order.id,'csv'),env.AUTH_ORIGIN)
  const signin = new URL('/signin',env.AUTH_ORIGIN)
@@ -88,7 +114,7 @@ export async function sendInvoice(env:Bindings,actor:Actor,payload:{orderId?:unk
   ])
  } catch (error) {
   if (error instanceof Error && error.message.includes('UNIQUE constraint failed: bw_audit.id')) {
-   const concurrent = await receipts(db,order.id,id).first<Receipt>()
+   const concurrent = await receipts(db,order,id).first<Receipt>()
    if (concurrent) return concurrent
   }
   throw error
@@ -106,5 +132,5 @@ export async function sendInvoice(env:Bindings,actor:Actor,payload:{orderId?:unk
  // Record the provider's outcome even if the initiating session changed during the send.
  const result = {...context,status,reason:`Invoice email send outcome: ${status}.`}
  await audit(db,actor,order.id,finished,result,id+':result').run()
- return (await receipts(db,order.id,id).first<Receipt>())!
+ return (await receipts(db,order,id).first<Receipt>())!
 }

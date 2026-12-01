@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {accountValue,activateStaff,installation} from './harness.mjs';
+import {accountValue,activateStaff,archive,installation,restore} from './harness.mjs';
 import {invoiceDeliveryFixture} from './invoice-delivery-fixture.mjs';
 import {readPdf} from './invoice-documents.mjs';
 
@@ -23,6 +23,7 @@ test('supplier finance sends one issued invoice email across concurrent requests
  const state = (endpoint=path,who=finance) => h.api(endpoint,undefined,who);
  const initial = await state();
  assert.equal(initial.canSend,true);
+ assert.equal(initial.mailMode,'provider');
  assert.deepEqual(initial.contacts.map(contact=>contact.email).sort(),[account.value.email,email].sort());
  assert.deepEqual(initial.receipts,[]);
  const contact = initial.contacts.find(row=>row.email===email);
@@ -39,6 +40,11 @@ test('supplier finance sends one issued invoice email across concurrent requests
  }
  const draft = await seedOrder('draft-invoice','draft');
  await send({...payload,orderId:draft.id},{status:409});
+ await h.configure({MAIL_PROVIDER:'none'});
+ assert.equal((await state()).mailMode,'unavailable');
+ assert.equal((await send(payload,{...finance,status:503})).error.code,'MAIL_UNAVAILABLE');
+ assert.deepEqual((await state()).receipts,[]);
+ await h.configure({MAIL_PROVIDER:'resend'});
  assert.equal(invoiceEmails().length,0);
 
  const [first,second] = await Promise.all([send(),send()]);
@@ -83,16 +89,48 @@ test('supplier finance sends one issued invoice email across concurrent requests
  h.mail.reject = false;
 
  const local = await seedOrder('local-invoice');
+ const localPath = `/api/barrow/invoices/${local.id}/delivery`;
+ const sendLocal = () => send({...payload,orderId:local.id});
  await h.configure({MAIL_PROVIDER:'development',AUTH_LOCAL:'true'});
- const development = await send({...payload,orderId:local.id});
+ assert.equal((await state(localPath)).mailMode,'development');
+ const development = await sendLocal();
  assert.equal(development.status,'development');
- assert.deepEqual((await state(`/api/barrow/invoices/${local.id}/delivery`)).receipts,[development]);
+ assert.deepEqual(await sendLocal(),development);
+ assert.deepEqual((await state(localPath)).receipts,[development]);
+ assert.equal(invoiceEmails().length,2);
+ await h.configure({MAIL_PROVIDER:'resend'});
+ const enabled = await sendLocal();
+ assert.equal(enabled.status,'accepted');
+ assert.deepEqual(await sendLocal(),enabled);
+ assert.equal(invoiceEmails().length,3);
+
+ const uncertain = await seedOrder('uncertain-invoice');
+ h.mail.afterSend = async () => { throw new Error('Simulated loss of the provider response after acceptance'); };
+ const sendUncertain = () => send({...payload,orderId:uncertain.id});
+ const lost = await sendUncertain();
+ h.mail.afterSend = undefined;
+ assert.equal(lost.status,'uncertain');
+ assert.deepEqual(await sendUncertain(),lost);
+ assert.equal(invoiceEmails().length,4);
+ assert.equal(h.mail.deliveries.filter(row=>row.key===lost.id).length,1);
+
  await h.command('company.remove',{accountId:account.id,memberId:recipient.result.id,revision:recipient.result.revision,reason:'Finance contact left the company.'});
  await send(payload,{...finance,status:404});
  const afterRemoval = await state();
  assert.ok(!afterRemoval.contacts.some(row=>row.id===contact.id));
  assert.deepEqual(afterRemoval.receipts,[replay]);
- assert.equal(invoiceEmails().length,2);
+ assert.equal(invoiceEmails().length,4);
+
+ const target = await installation();
+ t.after(() => target.close());
+ await restore(target,await archive(h));
+ for (const endpoint of [path,localPath,`/api/barrow/invoices/${uncertain.id}/delivery`]) {
+  assert.deepEqual((await target.api(endpoint)).receipts,(await state(endpoint)).receipts);
+ }
+ const invoiceAudit = async installation => (await installation.api('/api/barrow/audit?orderId='+order.id)).events
+  .map(({id,action,actorId,source,revision,createdAt,reason}) => ({id,action,actorId,source,revision,createdAt,reason}));
+ assert.deepEqual(await invoiceAudit(target),await invoiceAudit(h));
+ assert.equal(target.mail.requests.length,0);
 });
 
 test('hosted invitations confirm native purchasing identity through the relay and after switching to a direct provider',async t=>{

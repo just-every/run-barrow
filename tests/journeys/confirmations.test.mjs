@@ -25,6 +25,7 @@ test('supplier sends an issued invoice from Orders and sees its send status afte
  t.after(()=>owner.close());
  const page = await owner.newPage();
  await app(page,h);
+ await h.configure({MAIL_PROVIDER:'none'});
  async function openDelivery() {
   await page.getByRole('button',{name:'Orders',exact:true}).click();
   const card = page.getByRole('article').filter({hasText:order.reference});
@@ -33,6 +34,11 @@ test('supplier sends an issued invoice from Orders and sees its send status afte
   return panel;
  }
  let panel = await openDelivery();
+ await expect(panel.getByText('Invoice email is unavailable. An outbound mail sender must be configured.')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Send invoice email'})).toHaveCount(0);
+ await h.configure({MAIL_PROVIDER:'resend'});
+ await page.reload();
+ panel = await openDelivery();
  await expect(panel.getByRole('status')).toContainText('No invoice email attempts recorded');
  await panel.getByLabel('Buyer finance contact').selectOption({label:`Trade buyer · ${account.value.email}`});
  const button = panel.getByRole('button',{name:'Send invoice email'});
@@ -41,7 +47,7 @@ test('supplier sends an issued invoice from Orders and sees its send status afte
  await expect(button).toHaveCount(0);
  await page.reload();
  panel = await openDelivery();
- await expect(panel.getByRole('status')).toContainText(account.value.email);
+ await expect(panel.getByRole('status')).toContainText('Trade buyer');
  await expect(panel.getByRole('status')).toContainText('Accepted by mail provider');
  await page.setViewportSize({width:390,height:844});
  await expect(panel.getByRole('status')).toBeVisible();

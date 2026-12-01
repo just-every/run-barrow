@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "6a20ff463bd4b79ea0ccb868775c7caf4ca38d3bdeee56b97f94112d16bd4268",
+      "sha256": "f77bdfe2548d03f0faef1f439707c19fea1205b1f1a000ec3a4b92e9073d52bf",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "7ec158ed53f246df8d0da1772610a9458b813d97dab0b21de8119ee38c48c7c6",
+      "sha256": "e87e146a8557a387fe12bba5ef9b80fd0097e374d1020e1e066a78e8e1bb598b",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "79c567258696b310373b22ce509d06c3839ca4c1115780a54728ed49bde7071e",
+      "sha256": "b9b22d4863b595aad09e1cd7fa30d13ff00568881df89bad97083df164a5e0fe",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "b3f4d708657cfeedf197c7fb656464dfad81450b7aa8d4807123c8312a23257a",
+      "sha256": "51b1ec8555857abac1ad123fa2156eeb5f25d06e81b84519a5106a719f0cf723",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2439,7 +2439,7 @@
       "executable": false
     },
     "src/barrow/invoice-delivery.ts": {
-      "sha256": "9b9213b532a063a96c6d3fb474e647bd8a18dfde2d60aeb92f60af70b625f933",
+      "sha256": "4089c81d16b091f7fe445cbeae08615408e9f8c6db19005e355fa94ea2ad09cd",
       "executable": false
     },
     "src/barrow/invoice-font-LICENSE.txt": {
@@ -2995,7 +2995,7 @@
       "executable": false
     },
     "src/barrow/ui/invoice-delivery.tsx": {
-      "sha256": "eed574fe6901e27bc5bba45ee8a0931ae0fedb13be7cceb260a033650035b96a",
+      "sha256": "0ac0289a7e1caaf732206e64d2ba43f330742aa4e9476f8482c68f3e6a056b53",
       "executable": false
     },
     "src/barrow/ui/line-sheets.tsx": {
@@ -6111,7 +6111,7 @@
       "executable": false
     },
     "tests/api/hosted-mail.test.mjs": {
-      "sha256": "b4568e3a088b82ad9a78fe687e0c9ac53a1934ab9a1079b1b1c2d13757173a8f",
+      "sha256": "c394cf3d45ba98e6918b9a0607b08c4162b91827cc9a40bc85af982466e368ac",
       "executable": false
     },
     "tests/api/integration-api.test.mjs": {
@@ -6431,7 +6431,7 @@
       "executable": false
     },
     "tests/journeys/confirmations.test.mjs": {
-      "sha256": "06190608b27b8ef4349103bf3e3ec79d3b8299c6902f5e4a438469620aa44715",
+      "sha256": "45cfc7b50e2e082024f1ec433fe0bbd9fa568dbbeb8d56dc6c1f1913b25f8d6a",
       "executable": false
     },
     "tests/journeys/connector-review.test.mjs": {

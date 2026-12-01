@@ -301,7 +301,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const statement=/^\/api\/barrow\/statements\/([-a-zA-Z0-9._:]+?)(?:\.(csv|pdf))?$/.exec(path)
   if(statement && request.method==='GET') return await statementResponse(env.DB,actor,statement[1],(statement[2]??'json') as 'json'|'csv'|'pdf',url.searchParams)
   const invoiceDelivery=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\/delivery$/.exec(path)
-  if(invoiceDelivery && request.method==='GET') return json(await readInvoiceDelivery(env.DB,actor,invoiceDelivery[1]))
+  if(invoiceDelivery && request.method==='GET') return json(await readInvoiceDelivery(env,actor,invoiceDelivery[1]))
   const invoice=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\.(csv|pdf)$/.exec(path)
   if(invoice && request.method==='GET') {
    if(actor.agent) fail('FORBIDDEN','A person must download invoice exports.',403)

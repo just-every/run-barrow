@@ -41,7 +41,8 @@ export function InvoiceDeliveryPanel({orderId,busy}:{orderId:string;busy:boolean
   }
  }
 
- const available = delivery?.contacts.filter(contact => !delivery.receipts.some(receipt => receipt.id === contact.deliveryId)) ?? []
+ const available = delivery?.contacts.filter(contact => !delivery.receipts.some(receipt => receipt.id === contact.deliveryId ||
+  delivery.mailMode === 'development' && receipt.id === contact.deliveryId+':development')) ?? []
  return <details className="br-details" onToggle={event => { if (event.currentTarget.open) void load() }}>
   <summary>Invoice delivery</summary>
   <div className="br-stack" aria-busy={pending}>
@@ -49,11 +50,12 @@ export function InvoiceDeliveryPanel({orderId,busy}:{orderId:string;busy:boolean
    {!delivery && !error && <p>Loading invoice delivery…</p>}
    {delivery && <div role="status">
     {delivery.receipts.length ? <ul>{delivery.receipts.map(receipt => {
-     const contact = delivery.contacts.find(contact => contact.deliveryId === receipt.id)
-     return <li key={receipt.id}>{contact?.email ?? 'Previous finance contact'} · {labels[receipt.status]} · {when(receipt.at)}</li>
+     const contact = delivery.contacts.find(contact => contact.deliveryId === receipt.id || contact.deliveryId+':development' === receipt.id)
+     return <li key={receipt.id}>{contact?.name ?? 'Previous finance contact'} · {labels[receipt.status]} · {when(receipt.at)}</li>
     })}</ul> : <p>No invoice email attempts recorded.</p>}
    </div>}
-   {delivery?.canSend && (available.length ? <form className="br-stack" onSubmit={send}>
+   {delivery?.canSend && available.length > 0 && (delivery.mailMode === 'unavailable' ?
+    <p role="status">Invoice email is unavailable. An outbound mail sender must be configured.</p> : <form className="br-stack" onSubmit={send}>
     <label>Buyer finance contact
      <select value={recipientId} onChange={event => setRecipientId(event.target.value)} disabled={pending || busy}>
       <option value="">Choose a finance contact</option>
@@ -61,7 +63,8 @@ export function InvoiceDeliveryPanel({orderId,busy}:{orderId:string;busy:boolean
      </select>
     </label>
     <button type="submit" disabled={pending || busy || !available.some(contact => contact.id === recipientId)}>Send invoice email</button>
-   </form> : <p>{delivery.contacts.length ? 'Every eligible finance contact has a recorded send attempt.' : 'No eligible buyer finance contacts for this order.'}</p>)}
+   </form>)}
+   {delivery?.canSend && available.length === 0 && <p>{delivery.contacts.length ? 'Every eligible finance contact has a recorded send attempt.' : 'No eligible buyer finance contacts for this order.'}</p>}
   </div>
  </details>
 }
