@@ -11,6 +11,7 @@ import { readReturnClaims,returnClaimCommand } from './return-claims'
 import { orderFollowthrough } from './order-followthrough'
 import { paymentPromiseCommand, readPaymentPromises } from './payment-promises'
 import {previewNuorderCompanies,applyNuorderCompanies} from './imports/nuorder-company-targets'
+import {applyShopifyB2B,previewShopifyB2B} from './imports/shopify-b2b'
 import { integrationResponse } from './integration-api'
 import {campaignCommand,campaignWorkspace,campaignSummary,campaignRecipient} from './campaigns'
 import {campaignMailWebhook} from './campaign-mail-events'
@@ -353,6 +354,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(match&&request.method==='GET'&&!match[2])return json(await readCutover(env,actor,match[1]))
    if(match&&request.method==='POST'&&match[2])return json(await undoCutover(env,actor,match[1]))
   }
+  if(path==='/api/barrow/imports/shopify-b2b/preview'&&request.method==='POST')return json(await previewShopifyB2B(env,actor,await boundedJson(request,1700000)))
+  if(path==='/api/barrow/imports/shopify-b2b/apply'&&request.method==='POST')return json(await applyShopifyB2B(env,actor,await boundedJson(request,1700000)))
   if(path==='/api/barrow/imports/nuorder-companies/preview'&&request.method==='POST')return json(await previewNuorderCompanies(env,actor,await boundedJson(request,5000000)))
   if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,2000000)))

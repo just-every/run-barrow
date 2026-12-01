@@ -67,6 +67,16 @@ export async function accountCommand(request:Request,env:Bindings,actor:Actor,ty
   await commit(env.DB,actor,saved.statements)
   return saved.record
  }
+ if(type==='account.invite' && await env.DB.prepare(`SELECT 1 FROM bw_accounts
+  WHERE id=? AND json_extract(value_json,'$.providerReferences."shopify-b2b"') IS NOT NULL`).bind(p.accountId).first()) {
+  const imported=await account(env.DB,actor,p.accountId)
+  if(imported.value.lifecycle==='closed') fail('ACCOUNT_CLOSED','Reopen the Shopify account before inviting a buyer.')
+  const {companyCommand,unlimitedCompanyPolicy}=await import('./company-members')
+  return companyCommand(request,env,actor,'company.invite',{
+   accountId:imported.id,email:imported.value.email,name:imported.value.name.slice(0,120).trimEnd(),policy:unlimitedCompanyPolicy,
+   reason:'Supplier explicitly invited the primary buyer on the reviewed Shopify account.',
+  })
+ }
  const selected=await account(env.DB,actor,p.accountId)
  if(type==='account.invite') {
   const restored=await env.DB.prepare("SELECT 1 FROM bw_company_members m WHERE m.account_id=? AND NOT EXISTS(SELECT 1 FROM bw_company_members active JOIN oa_operators p ON p.id=active.user_id WHERE active.account_id=m.account_id AND active.state='active' AND p.status='active' AND p.role='member')").bind(selected.id).first()
