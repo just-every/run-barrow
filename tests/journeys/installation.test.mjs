@@ -18,7 +18,7 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
  const setupName = 'Ashgrove Foodservice and Hospitality Supply Company';
  const answers = 'branding-answers.json';
  await rer(root, ['install']);
- await writeFile(join(root, answers), JSON.stringify({ APP_NAME: setupName, OWNER_EMAIL: 'owner@example.test', MAIL_PROVIDER: 'none' }), { mode: 0o600 });
+ await writeFile(join(root, answers), JSON.stringify({ APP_NAME: setupName, OWNER_EMAIL: 'owner@example.test', MAIL_PROVIDER: 'development' }), { mode: 0o600 });
  try { await rer(root, ['setup', '--answers', answers, '--non-interactive']); }
  finally { await unlink(join(root, answers)); }
  const declared = await Promise.all(['edition.json', 'rer-project.json', 'deploy.json', 'wrangler.jsonc'].map(async file => [file, await readFile(join(root, file), 'utf8')]));
@@ -39,7 +39,7 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
   assert.equal(await first.page.locator('html').getAttribute('data-state'), 'claimed');
   const entry = first.page.getByRole('link', { name: 'Sign in', exact: true }); await entry.waitFor();
   await capture(first.page, `base-lobby-${width}`); await entry.click();
-  const owner = first.page.getByRole('link', { name: 'Sign in as Barrow installation owner', exact: true });
+  const owner = first.page.locator('a[href^="/auth/dev/enter?as=owner&"]');
   await owner.waitFor(); await capture(first.page, `base-signin-${width}`); await owner.click();
   await first.page.getByRole('button', { name: 'Data', exact: true }).waitFor();
   await first.page.reload();
