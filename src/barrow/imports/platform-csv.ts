@@ -1,7 +1,7 @@
 import { fail, text } from '../model'
 
 /** Bounded strict CSV shared by platform-specific adapters. Unknown columns stay in original fields. */
-export function platformCsv(file: {name:string;csv:string},worksheet=false) {
+export function platformCsv(file: {name:string;csv:string},rowNumbers: 'record' | 'source-line' | 'worksheet-row' = 'record') {
  const name=text(file?.name,'CSV filename',200)
  if(!/\.csv$/i.test(name)||/[\\/]/.test(name)||typeof file.csv!=='string'||new TextEncoder().encode(file.csv).length>262144)fail('IMPORT_CSV','Supply a plain CSV filename and at most 256 KiB of UTF-8 text.',400)
  const rows:Array<{cells:string[];row:number}>=[];let row:string[]=[],cell='',quoted=false,closed=false,line=1,start=1
@@ -9,7 +9,7 @@ export function platformCsv(file: {name:string;csv:string},worksheet=false) {
  const endRow=()=>{endCell();if(row.some(Boolean))rows.push({cells:row,row:start});row=[];if(rows.length>501)fail('IMPORT_CSV','Supply at most 500 data rows per file.',400)}
  for(let i=file.csv.startsWith('\uFEFF')?1:0;i<file.csv.length;i++) {
   const ch=file.csv[i]
-  if(quoted){if(!worksheet&&(ch==='\n'||ch==='\r'&&file.csv[i+1]!=='\n'))line++;if(ch==='"'&&file.csv[i+1]==='"'){cell+='"';i++}else if(ch==='"'){quoted=false;closed=true}else cell+=ch}
+  if(quoted){if(rowNumbers==='source-line'&&(ch==='\n'||ch==='\r'&&file.csv[i+1]!=='\n'))line++;if(ch==='"'&&file.csv[i+1]==='"'){cell+='"';i++}else if(ch==='"'){quoted=false;closed=true}else cell+=ch}
   else if(ch===',')endCell()
   else if(ch==='\r'||ch==='\n'){if(ch==='\r'&&file.csv[i+1]==='\n')i++;endRow();start=++line}
   else if(ch==='"'&&!cell&&!closed)quoted=true
@@ -20,7 +20,8 @@ export function platformCsv(file: {name:string;csv:string},worksheet=false) {
  if(cell||row.length||closed)endRow()
  const headers=rows.shift()?.cells
  if(!headers?.length||headers.length>100||new Set(headers).size!==headers.length||headers.some(h=>!h||h.length>100||/[\u0000-\u001f]/.test(h)))fail('IMPORT_CSV','CSV headers must be distinct nonempty names.',400)
- return rows.map(({cells,row})=>{
+ return rows.map(({cells,row:sourceRow},index)=>{
+  const row=rowNumbers==='record'?index+2:sourceRow
   if(cells.length!==headers.length||cells.some(c=>c.length>8000||/[\u0000\u007f]/.test(c)))fail('IMPORT_CSV',`${name} row ${row} has invalid columns or cells.`,400)
   return {row,fields:Object.fromEntries(headers.map((h,i)=>[h,cells[i]])) as Record<string,string>}
  })

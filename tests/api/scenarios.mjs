@@ -10,12 +10,14 @@ export async function runScenarios(testContext, scenarios) {
   try {
    await run(context);
   } catch (cause) {
+   testContext.diagnostic(name + ': ' + (cause instanceof Error ? cause.message : String(cause)));
    failures.push(new Error(name, { cause }));
   }
   for (const cleanup of cleanups) {
    try {
     await cleanup();
    } catch (cause) {
+    testContext.diagnostic('Fixture cleanup after ' + name + ': ' + (cause instanceof Error ? cause.message : String(cause)));
     failures.push(new Error('Fixture cleanup after ' + name, { cause }));
    }
   }

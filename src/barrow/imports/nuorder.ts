@@ -40,7 +40,7 @@ export function workbookTableRows(filename:string,rows:unknown[][]) {
   }
   fail('IMPORT_CELL','Unsupported source cell.',400)
  }))
- return platformCsv({name:filename.replace(/\.xlsx?$/i,'.csv'),csv:csvText([headers as string[],...values])},true)
+ return platformCsv({name:filename.replace(/\.xlsx?$/i,'.csv'),csv:csvText([headers as string[],...values])},'worksheet-row')
 }
 function mapping(defaults:Record<string,string>,file:Table,rows:Array<{fields:Record<string,string>}>) {
  for (const [key,column] of Object.entries(file.columns??{})) if (!Object.hasOwn(defaults,key)||typeof column!=='string'||!rows.some(row=>Object.hasOwn(row.fields,column))) fail('IMPORT_COLUMNS',`Map ${key} to an existing source column.`,400)

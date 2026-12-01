@@ -1,7 +1,7 @@
 import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installation, accountValue } from './harness.mjs';
+import { installation, accountValue, supplierDay } from './harness.mjs';
 
 test('STK-002 / PRI-007: Pier stock by warehouse and incoming promise dates, account warehouse rules and a stale-stock limit with refresh or recorded exception', async t => {
  const pier = await installation({ pier: true }); t.after(() => pier.close());
@@ -16,8 +16,9 @@ test('STK-002 / PRI-007: Pier stock by warehouse and incoming promise dates, acc
  };
  const york = await pier.command('location.save', { name: 'Shelf A1', warehouse: 'New York', kind: 'bin' });
  const newark = await pier.command('location.save', { name: 'Shelf B1', warehouse: 'Newark', kind: 'bin' });
- await purchase('2026-10-01', '30', york.id); await purchase('2026-10-01', '20', newark.id);
- await purchase('2026-11-15', '40'); // committed, not yet received
+ const receivedOn = supplierDay(-30), incomingOn = supplierDay(15), requestedOn = supplierDay(20);
+ await purchase(receivedOn, '30', york.id); await purchase(receivedOn, '20', newark.id);
+ await purchase(incomingOn, '40'); // committed, not yet received
 
  const h = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie } }); t.after(() => h.close());
  let account = await h.command('account.save', { id: 'cedar', value: { ...accountValue(customer.id), minimumCents: 0 } });
@@ -29,8 +30,8 @@ test('STK-002 / PRI-007: Pier stock by warehouse and incoming promise dates, acc
  let stock = await offer();
  assert.equal(stock.available, '50');
  assert.deepEqual(stock.warehouses, [{ warehouse: 'New York', available: '30', promised: true }, { warehouse: 'Newark', available: '20', promised: true }]);
- assert.deepEqual(stock.incoming, [{ date: '2026-11-15', quantity: '40' }]);
- assert.equal((await prepare(60, { requestedDate: '2026-11-20' }, { ...as, status: 409 })).error.code, 'STOCK');
+ assert.deepEqual(stock.incoming, [{ date: incomingOn, quantity: '40' }]);
+ assert.equal((await prepare(60, { requestedDate: requestedOn }, { ...as, status: 409 })).error.code, 'STOCK');
 
  // An account limited to one warehouse is promised only that warehouse's stock.
  account = await h.command('account.save', { id: 'cedar', revision: account.revision, value: { ...account.value, warehouses: ['New York'] } });

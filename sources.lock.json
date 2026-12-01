@@ -2363,7 +2363,7 @@
       "executable": false
     },
     "src/barrow/imports/brandboom.ts": {
-      "sha256": "3c470a74ee8b9f78a4aee7485b6508adc83dca91eb89f9e2454300a85a8b4688",
+      "sha256": "7282975647aef2b7cd09eca79a4e1fb9f2e1d7ad7b95a05f408789b933384732",
       "executable": false
     },
     "src/barrow/imports/context.ts": {
@@ -2467,7 +2467,7 @@
       "executable": false
     },
     "src/barrow/imports/nuorder.ts": {
-      "sha256": "4396f6777bc2f434a25f4be8d7416dc25d7bc6f3ac7de181e2f61cc63c1923db",
+      "sha256": "7edf4856b2faadd49a03d41d3eb66e29f7b449a7ce331890c424c91e01308380",
       "executable": false
     },
     "src/barrow/imports/pepperi-account-import.ts": {
@@ -2483,7 +2483,7 @@
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
-      "sha256": "1cd8fca19e6eb00580d4524934d60cb080342f0306f81c17ebb0e579d84d31db",
+      "sha256": "97102720644fa9a25340b815077c05f78f2497ed693025d08184d2f81aa9b991",
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
@@ -6523,7 +6523,7 @@
       "executable": false
     },
     "tests/api/scenarios.mjs": {
-      "sha256": "a7704034f7b7c5adacdce0cda84e29f4cb55dfb76da7b5221cb78ac8b55fd3b5",
+      "sha256": "ec61b08d2ae920781d10e7c423e15b1660c9ccf355cf8183819e9bdeb9bf7722",
       "executable": false
     },
     "tests/api/sftp-fixture.mjs": {
@@ -6559,7 +6559,7 @@
       "executable": false
     },
     "tests/api/stock-promise.test.mjs": {
-      "sha256": "20ae068a823542e0b83a9e3e4a6e434738e99c1659e8e31eae8853062bf71a3a",
+      "sha256": "2ffd3b0f1533f992cb2d6973d5c3b0762bb0e3832c7842ce761cbd64408bc715",
       "executable": false
     },
     "tests/api/stock-sync-fixture.mjs": {

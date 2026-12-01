@@ -78,7 +78,7 @@ async function table(file:File,kind:'products'|'customers'|'orders',diagnostics:
   let csv:string
   try {csv=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes)}
   catch {fail('IMPORT_CSV','Supply a UTF-8 order CSV.',400)}
-  rows=platformCsv({name,csv})
+  rows=platformCsv({name,csv},'source-line')
  } else {
   const sheets=/\.xls$/i.test(name)?binaryWorkbook(artifact):await workbookSheets(artifact)
   const sheet=file.sheet?sheets.find(candidate=>candidate.sheet===file.sheet):sheets.length===1?sheets[0]:undefined
