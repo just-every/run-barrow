@@ -2039,7 +2039,7 @@
       "executable": false
     },
     "src/barrow/cart-import.ts": {
-      "sha256": "ba8a2d3e52f18d61ee40f41c4ec2b3a89008c8ba112e3f8c758028f77e05faab",
+      "sha256": "3dc2740303173f5ef702bb1980f2f4fed120d720d983c82812f01d77d28ab160",
       "executable": false
     },
     "src/barrow/catalog-maintenance-http.ts": {
@@ -6395,7 +6395,7 @@
       "executable": false
     },
     "tests/journeys/barcode-scanning.test.mjs": {
-      "sha256": "08c458d655d60b18a445a3db5f20559616a854a18953c32622f09e952bd3fb70",
+      "sha256": "8e772f5062ed1c52913b78687212e7d3696eb92d1b7216c7b4cf3acb734d0471",
       "executable": false
     },
     "tests/journeys/browser-helpers.mjs": {

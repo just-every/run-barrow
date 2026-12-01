@@ -160,6 +160,7 @@ test('SKU search and barcode scans keep their own targets even when the same tex
  const browser = await launchBrowser(t);
  const context = await signedContext(browser, h, await h.signIn('buyer@example.test')); t.after(() => context.close());
  const page = await context.newPage();
+ await page.setViewportSize({ width: 390, height: 844 });
  const present = await tagCamera(page);
  await page.goto(h.origin + '/app');
  const linen = page.getByRole('spinbutton', { name: /quantity for Linen table runner/ });
@@ -186,6 +187,7 @@ test('SKU search and barcode scans keep their own targets even when the same tex
  await page.getByRole('button', { name: 'Scan with camera', exact: true }).press('Enter');
  await expect(page.getByRole('button', { name: 'Close camera', exact: true })).toBeFocused();
  await expect(page.getByText('Hold a barcode in view.', { exact: true })).toBeVisible();
+ assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
  await present(smallCode);
  await expect(hemp).toHaveValue('1');
  await page.waitForTimeout(650);
@@ -213,4 +215,12 @@ test('SKU search and barcode scans keep their own targets even when the same tex
  const replay = await h.command('cart.preview', { accountId: 'juniper', mode: 'merge', csv: form.csv, cart: [offer] });
  assert.equal(replay.ready, true);
  assert.deepEqual(replay.cart, [{ ...offer, quantity: 12 }]);
+
+ const csv = `sku,barcode,quantity\nLINEN,${unknownCode},6\nUNKNOWN,HEMP,6\n,LINEN,6\nLINEN,${smallCode},6\nRETIRED,RETIRED,0`;
+ const refused = await h.command('cart.preview', { accountId: 'juniper', mode: 'replace', csv });
+ assert.equal(refused.ready, false);
+ assert.equal(refused.cart, undefined);
+ assert.deepEqual(refused.rows.map(row => row.status), ['error', 'error', 'error', 'error', 'blank']);
+ assert.deepEqual(refused.rows.slice(0, 3).map(row => row.message), [unknownCode, 'UNKNOWN', 'LINEN'].map(code => `${code} is not on this account’s price list.`));
+ assert.match(refused.rows[3].message, /name different products/);
 });
