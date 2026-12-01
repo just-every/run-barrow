@@ -103,6 +103,77 @@ test('DATA-003 / DATA-001: owner review, legal holds, seven-year commercial floo
 // atomic snapshot guards. Historical records are fixture input, never an oracle.
 import {randomBytes,createHmac} from 'node:crypto';
 import {orderedAccountFixture,historicalCard,historicalCreditEvents,erasurePreview,erasurePayload,verifiedRequest} from './retention-fixture.mjs';
+import {expireServiceOrder} from './return-claims-fixture.mjs';
+
+test('SHIP-006: owner erasure waits for service retention and redacts case, order and exports together',async t=>{
+ const h=await installation();t.after(()=>h.close());
+ const f=await orderedAccountFixture(h),order=f.orders[0];
+ const other=await h.command('account.save',{id:'wren',value:{...accountValue('ship006-foreign','ship006-foreign@example.test'),name:'Wren Foods'}});
+ const purchaser='SHIP006 Purchaser Name',address='SHIP006 Private Address',location='SHIP006 Private Entrance',carrier='SHIP006 Private Carrier Reference',filename='SHIP006 Private Filename.pdf';
+ const reason='SHIP006 Private Return Reason',condition='SHIP006 Private Condition',instructions='SHIP006 Private Return Instructions',decisionReason='SHIP006 Private Decision';
+ const delivery={kind:'own-carrier',name:'Buyer carrier',totalCents:0,ownCarrierAccount:carrier};
+ const snapshot={...order,delivery,deliveryLocation:location,shipTo:{...order.shipTo,line1:address},document:{...order.document,name:filename},termsAcceptance:{...order.termsAcceptance,printedName:purchaser}};
+ await h.db.prepare('UPDATE bw_orders SET value_json=? WHERE id=?').bind(JSON.stringify(snapshot),order.id).run();
+ await h.db.prepare('UPDATE bw_confirmations SET value_json=? WHERE order_id=?').bind(JSON.stringify(snapshot),order.id).run();
+ const reviewer=(await h.api('/api/barrow/state')).actor.id;
+ const claim={id:'ship006-return',accountId:order.accountId,orderId:order.id,orderRevision:order.revision,line:1,currency:order.currency,
+  basis:order.lines[0],original:null,pierOrigin:order.pierOrigin,pierOrderId:order.pierOrderId,quantity:2,createdBy:f.person.id,createdAt:order.approvedAt,reason,condition,
+  decision:{quantity:1,instructions,reason:decisionReason,by:reviewer,at:order.approvedAt,requestRevision:'ship006-request'},
+  receipts:[{returnId:'ship006-receipt',quantity:1,baseQuantity:'1',by:reviewer,at:order.approvedAt}],
+  history:[{action:'return.request',by:f.person.id,at:order.approvedAt,reason,revision:'ship006-request'}],revision:'ship006-case-revision'};
+ const foreignOrder={...order,id:'ship006-foreign-order',accountId:other.id,accountRevision:other.revision,customerName:other.value.name,
+  preparedBy:reviewer,pierCustomerId:other.value.pierCustomerId,pierOrderId:'ship006-foreign-source',revision:'ship006-foreign-order'};
+ const foreignClaim={...claim,id:'ship006-foreign-return',accountId:other.id,orderId:foreignOrder.id,orderRevision:foreignOrder.revision,
+  pierOrderId:foreignOrder.pierOrderId,createdBy:reviewer,reason:'A different company’s return',condition:'Held by a different company',decision:undefined,history:[],receipts:[]};
+ await h.db.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(foreignOrder.id,other.id,JSON.stringify(foreignOrder),foreignOrder.revision).run();
+ for(const row of [claim,foreignClaim])await h.db.prepare('INSERT INTO bw_return_claims VALUES(?,?,?,?,?)').bind(row.id,row.accountId,row.orderId,JSON.stringify(row),row.revision).run();
+ const accountPath=`/api/barrow/accounts/by-id/${order.accountId}`,orderPath=`/api/barrow/orders/${order.id}`,casePath=orderPath+'/return-claims';
+ const foreignPath=`/api/barrow/orders/${foreignOrder.id}/return-claims`;
+ const readCase=async (target,path=casePath)=>(await target.api(path)).claims[0];
+ const csvKinds=['returnclaims','termsacceptances','confirmations','orders'];
+ async function readCsv(target,kind){const response=await target.request(`/api/barrow/export/${kind}.csv`);assert.equal(response.status,200);return response.text()}
+ const readRecords=async()=>({account:await h.api(accountPath),order:await h.api(orderPath),case:await readCase(h),confirmations:await h.api(orderPath+'/confirmations'),
+  exports:await Promise.all(csvKinds.map(kind=>readCsv(h,kind))),journal:(await h.api('/api/barrow/erasure-journal')).entries});
+ await verifiedRequest(h);
+ let preview=await erasurePreview(h);
+ assert.equal(preview.serviceRetentionUntil,preview.items.find(item=>item.id==='order:'+order.id).floorUntil);
+ assert.ok(preview.serviceRetentionUntil);
+ const before=await readRecords(),foreignBefore=await readCase(h,foreignPath);
+ assert.equal(before.case.reason,reason);assert.equal(before.order.termsAcceptance.printedName,purchaser);
+ assert.ok(before.exports[0].includes(instructions));assert.ok(before.exports[1].includes(purchaser));assert.ok(before.exports[2].includes(address));assert.ok(before.exports[3].includes(carrier));
+ const early=await h.command('retention.erase-account',erasurePayload(preview),{status:409});
+ assert.equal(early.error.code,'RETENTION');assert.deepEqual(await readRecords(),before);
+ assert.equal((await h.request(casePath,f.buyer)).status,200);
+ // Replay an aged archive fixture. The public erasure door never accepts backdated financial events.
+ await expireServiceOrder(h,order.id);
+ const archiveBefore=await archive(h);
+ preview=await erasurePreview(h);
+ assert.equal(preview.serviceRetentionUntil,null);
+ const payload=erasurePayload(preview);
+ await h.command('retention.erase-account',{...payload,exclusions:[{id:'return:'+claim.id,reason:'Keep this snapshot'}]},{status:409});
+ await h.command('retention.erase-account',{...payload,deleteOrderIds:[order.id]},{status:409});
+ await h.command('retention.erase-account',payload);
+ async function assertErased(target) {
+  const erased=await readCase(target),original=await target.api(orderPath),exported=await target.api('/api/barrow/export.json');
+  const confirmation=exported.confirmations.find(row=>row.orderId===order.id);
+  const outputs=[JSON.stringify(erased),JSON.stringify(original),JSON.stringify(exported),...await Promise.all(csvKinds.map(kind=>readCsv(target,kind)))];
+  for(const output of outputs)for(const value of [purchaser,address,location,carrier,filename,reason,condition,instructions,decisionReason])assert.ok(!output.includes(value),`Erasure must remove ${value}`);
+  assert.equal(erased.restored,true);assert.equal(erased.decision.quantity,claim.decision.quantity);
+  for(const key of ['id','orderId','orderRevision','currency','basis','receipts','createdBy'])assert.deepEqual(erased[key],claim[key]);
+  assert.equal(original.termsAcceptance.printedName,'[Erased personal details]');
+  for(const key of ['id','currency','totalCents','termsDays','lines','approvedBy','pierOrderId'])assert.deepEqual(original[key],order[key]);
+  assert.equal(original.invoice.number,order.invoice.number);assert.equal(original.termsAcceptance.acceptedBy,order.termsAcceptance.acceptedBy);
+  assert.equal(original.termsAcceptance.signatureSha256,order.termsAcceptance.signatureSha256);
+  const signature=await target.request(orderPath+'/terms-signature');assert.equal(signature.status,404);
+  assert.equal(JSON.parse(confirmation.snapshot).termsAcceptance.printedName,'[Erased personal details]');
+  assert.ok((await readCsv(target,'returnclaims')).includes('ship006-receipt'));
+ }
+ await assertErased(h);
+ assert.equal((await h.request(casePath,f.buyer)).status,401);
+ assert.deepEqual(await readCase(h,foreignPath),foreignBefore);
+ const replay=await installation();t.after(()=>replay.close());await restore(replay,archiveBefore,{journalSource:h});
+ await assertErased(replay);
+});
 test('ordered-account owner erasure revokes access, redacts personal classes, preserves financial evidence and returns attributed custody',async t=>{
  const key=randomBytes(32),h=await installation({bindings:{MAIL_WEBHOOK_SECRET:'whsec_'+key.toString('base64'),MAIL_EVENT_TENANT:'synthetic-barrow-47'}});t.after(()=>h.close());
  const f=await orderedAccountFixture(h,{cardHistory:true}),creditHistory=await historicalCreditEvents(h,'cedar-expired'),admin={as:await h.signIn('synthetic-barrow-51@example.test','admin')};
