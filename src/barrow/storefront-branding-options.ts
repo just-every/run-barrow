@@ -1,3 +1,5 @@
+import branding from '../branding.json'
+
 // All supported accents retain readable white button text and links on either canvas.
 export const storefrontAccents = {
  blue: { name: 'Blue', color: '#1f3fe0' },
@@ -22,6 +24,6 @@ export type StorefrontBranding = {
  logoSrc?: string
 }
 export const defaultStorefrontBranding: StorefrontBranding = {
- displayName: 'Barrow', supportUrl: '', accent: 'blue', canvas: 'mist', revision: null,
+ displayName: branding.name, supportUrl: '', accent: 'blue', canvas: 'mist', revision: null,
  priceDisplay: 'wholesale', collections: [], navigation: [{page:'catalog',label:'Catalog'},{page:'sheets',label:'Line sheets'},{page:'orders',label:'Orders'}],
 }

@@ -1,3 +1,4 @@
+import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, stock, accountValue, archive, restore } from './harness.mjs';
@@ -178,7 +179,7 @@ test('ACC-005: owner grants Native members scoped functional work, amount approv
  for (const filters of [{}, { accountId: 'wren' }]) await h.command('report.save', { name: 'Too broad', reportType: 'sales', filters, recipientIds: [repGrant.userId] }, { status: 400 });
  const schedule = await saveReport({ accountId: 'cedar' });
  const run = await h.command('report.run', { scheduleId: schedule.id }), download = `/api/barrow/report-runs/${run.id}.json`;
- const reportMails=()=>h.mail.requests.filter(row=>row.message.subject.startsWith('Barrow report:'));
+ const reportMails=()=>h.mail.requests.filter(row=>row.message.subject.startsWith(`${branding.name} report:`));
  assert.equal(reportMails().length,1);assert.deepEqual(reportMails()[0].message.to,['rep@example.test']);
  assert.ok(!reportMails()[0].message.text.includes(approved.id));assert.ok(!reportMails()[0].message.text.includes('Cedar Street Pantry'));
  await h.command('report.run',{scheduleId:schedule.id});await h.command('report.dispatch',{});
@@ -260,7 +261,7 @@ test('ACC-005: owner grants Native members scoped functional work, amount approv
  await target.api(financeDownload,undefined,{status:403});
  const restoredSchedules=await target.api('/api/barrow/report-schedules');
  assert.ok(restoredSchedules.schedules.every(schedule=>schedule.restored===1));
- await target.command('report.dispatch',{});assert.equal(target.mail.requests.filter(row=>row.message.subject.startsWith('Barrow report:')).length,0);
+ await target.command('report.dispatch',{});assert.equal(target.mail.requests.filter(row=>row.message.subject.startsWith(`${branding.name} report:`)).length,0);
  const events = (await h.api('/api/barrow/audit?limit=200')).events;
  for (const action of ['staff.granted', 'staff.rights-changed', 'staff.revoked', 'staff.permission-refused']) {
   const event = events.find(row => row.action === action);

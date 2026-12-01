@@ -1,3 +1,4 @@
+import branding from '../branding.json'
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
 import { now } from './clock'
@@ -44,7 +45,7 @@ export async function dispatchReports(env: Bindings) {
   const summary=`${delivery.name}\nSchedule: Monthly, first day at 09:00 UTC\nPeriod: ${delivery.from_date} to ${delivery.to_date}\nAs of: ${delivery.as_of}`
   let status='uncertain', reason='Sender outcome unknown', providerId:string|null=null
   try {
-   const result=await operatorMail(env)?.send({deliveryId:delivery.id,from:env.MAIL_FROM!,to:[access.email!],subject:`Barrow report: ${delivery.name}`,headers:{},text:`${summary}\n\nOpen using your own Barrow sign-in:\n${link}`,html:`<p>${escape(summary).replaceAll('\n','<br>')}</p><p><a href="${escape(link)}">Open using your own Barrow sign-in</a></p>`})
+   const result=await operatorMail(env)?.send({deliveryId:delivery.id,from:env.MAIL_FROM!,to:[access.email!],subject:`${branding.name} report: ${delivery.name}`,headers:{},text:`${summary}\n\nOpen using your own Barrow sign-in:\n${link}`,html:`<p>${escape(summary).replaceAll('\n','<br>')}</p><p><a href="${escape(link)}">Open using your own Barrow sign-in</a></p>`})
    status=result?.status==='development'?'not sent (development)':result?.status ?? 'uncertain'; providerId=result?.providerMessageId ?? null
    reason=status==='accepted'?'Provider accepted the notification; delivery is not yet confirmed.':`Sender result: ${status}; no automatic retry.`
   }catch {reason='Sender outcome unknown; no automatic retry.'}

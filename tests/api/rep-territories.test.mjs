@@ -1,3 +1,4 @@
+import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac, randomBytes } from 'node:crypto';
@@ -57,7 +58,7 @@ test('ACC-006: managers assign reps to territories and accounts with dated cover
  assert.ok(!JSON.stringify(seen).includes(repA.id) && !JSON.stringify(seen).includes('rep-a@example.test'));
 
  // ORD-005 notices and AUTO-003 mail reach the assigned rep instead of every owner/admin; the thread is the rep's alone.
- const quoteMail = id => h.mail.deliveries.filter(row => row.message.subject === `Barrow quote ${id}` && !row.message.text.includes('expires after today')).map(row => row.message.to[0]);
+ const quoteMail = id => h.mail.deliveries.filter(row => row.message.subject === `${branding.name} quote ${id}` && !row.message.text.includes('expires after today')).map(row => row.message.to[0]);
  const quote = await h.command('quote.request', { accountId: 'cedar', lines: [{ sku: 'OAT-1', quantity: 5 }] }, buyer);
  assert.deepEqual(quoteMail(quote.id), ['rep-a@example.test']);
  const readQuote = (who, status) => h.api(`/api/barrow/quotes/${quote.id}`, undefined, status ? { ...who, status } : who);
@@ -81,11 +82,11 @@ test('ACC-006: managers assign reps to territories and accounts with dated cover
  revised = await h.command('quote.approve', { quoteId: quote.id, revision: revised.revision, number: 1, reason: 'Approved.' });
  // Expiry reminders (last valid day, today) go to the buyer and the holding rep, not owner/admin.
  await h.command('quote-mail.dispatch', {});
- const expiry = h.mail.deliveries.filter(row => row.message.text.includes('expires after today') && row.message.subject === `Barrow quote ${quote.id}`).map(row => row.message.to[0]).sort();
+ const expiry = h.mail.deliveries.filter(row => row.message.text.includes('expires after today') && row.message.subject === `${branding.name} quote ${quote.id}`).map(row => row.message.to[0]).sort();
  assert.deepEqual(expiry, ['buyer@example.test', 'rep-a@example.test']);
 
  // A bounced buyer email opens a task owned by the proposing rep while they hold the account; reassignment is limited to current holders.
- const sent = h.mail.deliveries.find(row => row.message.to.includes('buyer@example.test') && row.message.subject === `Barrow quote ${quote.id}`);
+ const sent = h.mail.deliveries.find(row => row.message.to.includes('buyer@example.test') && row.message.subject === `${branding.name} quote ${quote.id}`);
  const bounce = async id => {
   const timestamp = String(Math.floor(Date.now() / 1000)), body = JSON.stringify({ type: 'email.bounced', created_at: new Date().toISOString(), data: { email_id: sent.id, to: ['buyer@example.test'] } });
   const signature = createHmac('sha256', key).update(`${id}.${timestamp}.${body}`).digest('base64');

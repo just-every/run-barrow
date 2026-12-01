@@ -1,3 +1,4 @@
+import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHmac,randomBytes } from 'node:crypto';
@@ -17,7 +18,7 @@ test('AUTO-003 / ORD-005 / DATA-001 / DATA-002 / DATA-004 / AUTO-005 / OPS-001 /
  const key=randomBytes(32),{h,buyer,wren,agent,quoteOf}=await quoting(t,{MAIL_WEBHOOK_SECRET:'whsec_'+key.toString('base64'),MAIL_EVENT_TENANT:'barrow-test'},true);
  const admin={as:await h.signIn('rep@example.test','admin')};
  const quote=await h.command('quote.request',{accountId:'cedar',lines:[{sku:'OAT-1',quantity:5}]},buyer);
- const quoteMail=()=>h.mail.deliveries.filter(row=>row.message.subject===`Barrow quote ${quote.id}`);
+ const quoteMail=()=>h.mail.deliveries.filter(row=>row.message.subject===`${branding.name} quote ${quote.id}`);
  assert.deepEqual(quoteMail().map(row=>row.message.to[0]).sort(),['owner@example.test','rep@example.test']);
  const ready=await h.command('quote.propose',{quoteId:quote.id,revision:quote.revision,validUntil:easternDay(0),lines:[{sku:'OAT-1',quantity:5}]});
  const sent=quoteMail().find(row=>row.message.to.includes('buyer@example.test'));
