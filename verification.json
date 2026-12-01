@@ -154,7 +154,8 @@
         "BARROW_TEST_SHARD=10/16 pnpm run test:api",
         "pnpm exec rer build --site",
         "node --test tests/site.test.mjs",
-        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-agent-proposal-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/agent-proposals.test.mjs"
+        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-agent-proposal-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/agent-proposals.test.mjs",
+        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-photo-po-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/photo-po.test.mjs"
       ]
     }
   ],

@@ -6,6 +6,7 @@ import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from '.
 import { UnitDraft } from './unit-draft'
 import { UnitOrder } from './unit-order'
 import { CartImport, type CartLine } from './cart-import'
+import { PhotoPo } from './photo-po'
 import { SavedLists, type SavedList } from './saved-lists'
 import { StyleCard } from './style-card'
 import { StyleMatrix, cellProblem, quantityId, type PriceChange } from './style-matrix'
@@ -157,7 +158,9 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
 
   if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
 
-  return <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
+  return <>
+  {supplier && canPurchase && !inactive && !draft && catalogue && items.length > 0 && <PhotoPo catalogue={catalogue} busy={busy} run={run} onPrepared={onPrepared} />}
+  <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
     {inactive && <Notice error>This account is {account.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
     <div className="br-pad-head">
@@ -221,5 +224,5 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     {unitOrder && catalogue && catalogue.items.length>0 && <UnitOrder key={unitLines?'import':draft?.id??"new"} catalogue={catalogue} draft={unitDraft?draft:undefined} initial={unitLines} run={run} busy={busy} error={commandError} onClose={()=>setUnitOrder(false)} onPrepared={onPrepared} />}
     {(importing || fromList) && catalogue && <CartImport profileId={account.buyingProfile?.id} accountId={account.id} cart={padCart} list={fromList} onApply={apply} onClose={() => { setImporting(false); setFromList(undefined) }} />}
     {listing && catalogue && <SavedLists accountId={account.id} cart={padCart} onAdd={list => { setListing(false); setFromList(list) }} onClose={() => setListing(false)} />}
-  </form>
+  </form></>
 }

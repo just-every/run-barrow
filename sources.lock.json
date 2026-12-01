@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "08c9b62b1981ceca4378ef4f53835e4072b58a70681ea6fa5f7ddd1dd0101887",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "bd3d99534f9dd910f0aa4aa1126e4020d7dcfb98556d22a5bc213433e47489b9",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "8acccfecbd807f995acdb9227c1cd1edcf95c7c3e3afbe8ebfba81106953c314",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -703,7 +703,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "e59e1dba620309cac0de8a293928bf7b70b4ca490f97044f5c9680901b293801",
+      "sha256": "9e04ad925bc068e7d57afd0b5df4e4f55f24cba10ad6a8b99d508e32f4c2ebb7",
       "executable": false
     },
     "packaging.json": {
@@ -711,7 +711,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "22b87f7484ec1cfe6220b0e3aa409a1dbcad20426b76dce7f19677aeb99949cd",
+      "sha256": "e0b3533ddc74f8c0647a01c56ffc72840f9cca8f5df24fac3f0c37f90485854f",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -747,7 +747,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "8b5dd672471f8b5987ef2f371f7895b86f73279fa767a197f4f0ac2cd39963d2",
+      "sha256": "7009adacd5741981df822d98b4a7783ddf02a072bd60da9d8ec3eb67eb3ab830",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -3015,7 +3015,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "3ea93c5f77bfe5494dd98f445789692b77f0aec2151280be19652a7348de4751",
+      "sha256": "03416a40807dc8030a3d17dd6606b0a836e7e80dd5019a72a357de9d027fb365",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -3040,6 +3040,14 @@
     },
     "src/barrow/ui/payment-promises.tsx": {
       "sha256": "72862c975143fd7ab7ababe473481fea43235e719eb127b6733132b91c59ccc6",
+      "executable": false
+    },
+    "src/barrow/ui/photo-po.tsx": {
+      "sha256": "968e7f7b119c18e39240b50b051a4c6aeea890af68265b53af407b9c5f668416",
+      "executable": false
+    },
+    "src/barrow/ui/po-ocr.ts": {
+      "sha256": "56bda39b4a7462b41279b7fcc1345718b83debea6b57ef6c487b3ebb5b1caccf",
       "executable": false
     },
     "src/barrow/ui/prebooks.tsx": {
@@ -6350,6 +6358,10 @@
       "sha256": "3f0e9af06293856d3a0372e190576fd9d8e3ae1b14d70aff250f6f2fe9684522",
       "executable": false
     },
+    "tests/fixtures/ambiguous-po-photo.jpg": {
+      "sha256": "e296cb0c0d800f65a35d354b8bd512f4e542c0e05a1ba5863b309e9262af90ae",
+      "executable": false
+    },
     "tests/fixtures/catalog-search.mjs": {
       "sha256": "a9297bfea52b5d065e11ac48c2141476811674b4a5a112b5df6d14b222e5f549",
       "executable": false
@@ -6494,6 +6506,10 @@
       "sha256": "aefa944dd3136d015cfe6fd85d2c9fc58a6723bcb413f61962937eea0a13f62a",
       "executable": false
     },
+    "tests/journeys/photo-po.test.mjs": {
+      "sha256": "72fd13611e75c23b6de942e62c870d84016ecf4326ae3ae6165abcf341f4910e",
+      "executable": false
+    },
     "tests/journeys/pricing.test.mjs": {
       "sha256": "3babfbf9a7dee49a882257b3fc4767a25b7c218b623f0538a3f17846a6379652",
       "executable": false
@@ -6567,7 +6583,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "81a76cf64cbfd2a5c57a5b43981f8f7aba228d3424c30bf7a8ab550a705d35ec",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
@@ -6575,7 +6591,7 @@
       "executable": false
     },
     "vite.config.ts": {
-      "sha256": "a959e9518b587ad915e24ee7e75ba55613b87c2f50064240de2302bbcb8de9b2",
+      "sha256": "b00bc9f4bee6019d66cb170cbfcf4182fecbee0e634dd46de9674f4a2e867d64",
       "executable": false
     },
     "wrangler.jsonc": {

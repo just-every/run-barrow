@@ -161,3 +161,18 @@
 
 /* Validation remains unobscured by the running total while the buyer corrects the cart. */
 .br-pad-has-errors .br-pad-foot,.br-pad-has-errors .br-pad-ref{position:static}
+.br-photo-po summary{font-weight:600}
+.br-po-full{display:block;max-width:100%;max-height:34rem;object-fit:contain}
+.barrow .br-po-line{border-top:1px solid var(--br-rule);padding-top:10px}
+.br-po-line legend{padding-right:8px;font-weight:600}
+.br-po-line-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:14px;align-items:start}
+.br-po-source,.br-po-fields{display:grid;gap:8px;min-width:0}
+.br-po-fields:only-child{grid-column:1/-1}
+.br-po-crop{position:relative;overflow:hidden;outline:2px solid var(--br-amber);outline-offset:-2px;border-radius:4px;isolation:isolate}
+.br-po-crop img{position:absolute;max-width:none;height:auto;z-index:-1}
+.br-po-fields-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:8px}
+.barrow .br-po-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.barrow .br-po-check input{width:18px;height:18px;min-height:0;flex:none}
+@media(max-width:720px){
+ .br-po-line-layout,.br-po-fields-grid{grid-template-columns:minmax(0,1fr)}
+}
