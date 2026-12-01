@@ -363,3 +363,37 @@ MOVE-007 reconciliation. Extra manifest sections refuse this bounded door
 instead of silently discarding those entities. No order, payment, automatic
 provider financing approval or outreach other than the explicitly approved
 ACC-002 invitations is created.
+
+## Pepperi Accounts workbook
+
+In Pepperi Web Admin, open **Accounts → Import** and click the export arrow to
+download your existing Accounts workbook. Use the single-sheet XLS or XLSX
+export for standalone customers. [Pepperi's export instructions](https://support.pepperi.com/hc/en-us/articles/203508333-Upload-Accounts-without-chain-stores-branches)
+
+As a Barrow owner, open **Move in → Source system → Pepperi accounts** and
+upload the workbook. Use the Pepperi organization ID as `tenant` and list each
+exported Account ID with its exact Pier customer ID. Supply a reviewed email
+for any account whose export email is blank.
+
+```json
+{
+  "tenant": "12345",
+  "accounts": {
+    "0007": { "pierCustomerId": "pier-plain-air" },
+    "ST-003": { "pierCustomerId": "pier-ines", "email": "orders@despensaines.example" }
+  }
+}
+```
+
+Preview the import, review the mappings, then enter a reason and apply the
+reviewed fingerprint. Barrow uses `Account ID` (or `ExternalID`), `Name` (or
+`Account Name`), `Email` and optional `City` and `State`. Keep IDs with leading
+zeros as text. The preview names repeated account rows and skipped columns,
+including dates and price-list names. Conflicting duplicates or identities
+already in use block apply. Review chain stores and branches separately.
+[Pepperi's account field reference](https://support.pepperi.com/hc/en-us/articles/201854908-Explanation-of-Account-Fields)
+
+Imported accounts start on hold with empty price lists and zero defaults for
+payment days and order minimums. Set prices and terms in **Accounts** before
+activating and inviting buyers. Replaying the same workbook and mapping returns
+the existing import reference. Use **Accounts** to edit imported profiles.

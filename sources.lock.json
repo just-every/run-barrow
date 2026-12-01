@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "c4d436e6596b30f4b1be92d4d2f48671267073d2bf50d9a3fce3e936277238f6",
+      "sha256": "1d8b4d2c08771afe392fc5bc8181ecebd292ce34e80c2c02f5498cd1a990c1fc",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1847,7 +1847,7 @@
       "executable": false
     },
     "src/barrow/accounts.ts": {
-      "sha256": "495bb871f8cbf90d79f4ac17179c08412fe8a0ef8dfb6e23f302644f3a8f2710",
+      "sha256": "9f24a0b066558a8e00c2025607675b9ac5bcd9fcb49e8661fd0070c84388318e",
       "executable": false
     },
     "src/barrow/agent-door/business.ts": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "200940cc4465b80b196534311e9a4c5847ca032f3b9d2318fde5f8f5ced0b4dc",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2380,6 +2380,10 @@
     },
     "src/barrow/imports/nuorder.ts": {
       "sha256": "d54fbea4aec8a40b0a8e24b7791b4d3c9bf440daa31dab66c4b96ad2ae210e89",
+      "executable": false
+    },
+    "src/barrow/imports/pepperi.ts": {
+      "sha256": "03ffc598a8a8ba99f7fc3af89f2636a620ba3862c165fbb1f1baf9912425de21",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -3211,7 +3215,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "b9417ab5ffcca9cd2a9c6777b880163c016da372c1c850b411dc1e4be2b157da",
+      "sha256": "eff497143ccc0303427fb02a52e7c4a9797f6790ee104be1a8b238fc5b34cd29",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6134,6 +6138,10 @@
       "sha256": "82af43fc8c0632d23ae1c47a88094fc6fe36ac16679f72d30e8e316ee72060b3",
       "executable": false
     },
+    "tests/api/move-pepperi.test.mjs": {
+      "sha256": "dd0cf0d1c4d40d6773b57a06d60e446e81a18c1fed549a4b8ddf07d2f7957a8b",
+      "executable": false
+    },
     "tests/api/move-rehearsal.test.mjs": {
       "sha256": "a9cb69acf81e270e17e7f2a1e93e08094de6df917439cb8b449af9e413835a0f",
       "executable": false
@@ -6368,6 +6376,10 @@
     },
     "tests/fixtures/nuorder/products.xls": {
       "sha256": "0dd08c701ef31f3e43b8a67f2cd4cc05bdcba014b88ec5d8d9c9ee41c99d0e5b",
+      "executable": false
+    },
+    "tests/fixtures/pepperi/Accounts.xlsx": {
+      "sha256": "aacf70323186d4849025e57bc3c308d7db0cab99a97c01c7cda502705c3d3bce",
       "executable": false
     },
     "tests/journeys/agent-proposals.test.mjs": {

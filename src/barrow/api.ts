@@ -33,6 +33,7 @@ import { buyingProfileCommand, readBuyingProfiles, resolveBuyingProfile } from '
 import { accountFollowupCommand } from './account-followup'
 import { refreshCatalogIndex, searchCatalog } from './catalog-search'
 import {inviteWizUser} from './imports/wizcommerce-invitations'
+import {applyPepperi,previewPepperi} from './imports/pepperi'
 import {previewPlatform,applyPlatform,readPlatform} from './imports/platform-history'
 import {createDelta,compareDelta,signoffDelta,readDelta,listDeltas,rollbackDelta} from './imports/delta-session'
 import {runDeltaFeed} from './feeds/session'
@@ -353,6 +354,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(match&&request.method==='POST'&&match[2])return json(await undoCutover(env,actor,match[1]))
   }
   if(path==='/api/barrow/imports/nuorder-companies/preview'&&request.method==='POST')return json(await previewNuorderCompanies(env,actor,await boundedJson(request,5000000)))
+  if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,1500000)))
+  if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,1500000)))
   if(path==='/api/barrow/imports/nuorder-companies/apply'&&request.method==='POST')return json(await applyNuorderCompanies(request,env,actor,await boundedJson(request,5000000)))
   if(path==='/api/barrow/imports/nuorder'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/nuorder/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,18*1024*1024),'nuorder'))
