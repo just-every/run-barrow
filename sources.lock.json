@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8af140acda44105a38514cdf8cd99020fb4290ba3cb501401f7fa67a9d1291a0",
+      "sha256": "529fbb7e1009eab73849274a8507b890edd70384490add93ff94c8864ecb32e9",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "732a2da0183d3080bc05eaac3b765f8598a986bceb028655f638eb099f94b9fc",
+      "sha256": "5bb23803ae8b5a5736b1783fef59d6f29317c48b4639f0b6eb475aead920d504",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "3903ff60cba06c89c57bf5b6af2487dfb35f6d9b4906d62ed7cacebb9c83a81c",
+      "sha256": "051b6cba5097fad59eb251e6d21efe1e4514999a00ea614929a1f90e8365456d",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2491,7 +2491,7 @@
       "executable": false
     },
     "src/barrow/orders.ts": {
-      "sha256": "763f4bed850e1545e1ec571d79926ced359db617c929008bc1b4feb8556f747b",
+      "sha256": "75deabf9cb05bc1ef611e0a7f15f08f0c7cfe3f1017adfbc6c25c488d19b356a",
       "executable": false
     },
     "src/barrow/payment-promises.ts": {
@@ -2711,7 +2711,7 @@
       "executable": false
     },
     "src/barrow/shipping.ts": {
-      "sha256": "8147318e60c3426cb3e895976c8b66541242fec5588d8193b61c3f2859f94a0e",
+      "sha256": "2093b9af32e2c89731011fd22ff2718169b157162ba3856c2ef92983d7c552f9",
       "executable": false
     },
     "src/barrow/staff-access.ts": {
@@ -3043,7 +3043,7 @@
       "executable": false
     },
     "src/barrow/ui/prebooks.tsx": {
-      "sha256": "8e134ac8085adcc000c1a1a8f86bb2196af396f335b714e35210740a6f4b7fb6",
+      "sha256": "83a03f98206408b2911a4bccc6240f4467976edecaa1e84dec7486421e4c24ad",
       "executable": false
     },
     "src/barrow/ui/pricing-settings.tsx": {
@@ -6063,7 +6063,7 @@
       "executable": false
     },
     "tests/api/deposits.test.mjs": {
-      "sha256": "35a9e279dd077a41b5104cac92f60920219edaaef0ce296cff3dccb41ca77c09",
+      "sha256": "3e057bc74adc65491b20074553e6a7826ea148706ab65634cad2bd9d9aff94b3",
       "executable": false
     },
     "tests/api/diagnostics.test.mjs": {
@@ -6179,7 +6179,7 @@
       "executable": false
     },
     "tests/api/prebook-fixture.mjs": {
-      "sha256": "de9250bc020f2bfa030a78d2f79a9a5e0bae9e9f0471044dc4c4c6a635d35185",
+      "sha256": "111558962a6e6b4fc6eeeecbb50940a683e1d851df5877145736454b6c4592c9",
       "executable": false
     },
     "tests/api/pricing.test.mjs": {

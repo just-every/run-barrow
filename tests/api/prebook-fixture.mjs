@@ -68,6 +68,7 @@ export async function paymentScheduleFixture(t,{built=false}={}) {
  const h=await installation({built,https:built,networkEdge,...(built?{clock}:{}),bindings:{PIER_ORIGIN:pierOrigin,PIER_SESSION:'fixture-session',...(!built?{BARROW_TEST_CLOCK:clock}:{}),CARD_WEBHOOK_ORIGIN:'https://barrow-schedule.example.test'}});
  t.after(()=>h.close());
  const account=await h.command('account.save',{id:'cedar',value:{...accountValue('cedar-party'),minimumCents:0,state:'NY',prices:[{sku:'OAT-1',unitCents:6500,minQty:1},{sku:'RYE-1',unitCents:3000,minQty:1}]}});
+ await h.command('shipping.settings',{revision:null,methods:[{id:'parcel',name:'Parcel',kind:'parcel',accountIds:[],states:[],warehouses:[],minCents:0,maxCents:null,baseCents:1500,handlingCents:250,freeOverCents:null,transitMinDays:2,transitMaxDays:5,quoteRequired:false}]});
  const buyer={as:await h.signIn(account.value.email)};
  const publication={id:'spring',name:'Spring',opensAt:'2027-03-01T00:00:00Z',closesAt:'2027-03-06T00:00:00Z',minimumCents:0,depositCents:10001,revision:null,reason:'Publish the seasonal payment terms.',windows:[
   {id:'first',name:'First spring shipment',shipDate:'2027-03-05',cancelAfter:'2027-03-20'},

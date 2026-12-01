@@ -63,7 +63,7 @@ function PaymentSchedule({order}:{order:Order}) {
  const currency=prebook.season.currency
  return <section className="br-stack" aria-label="Payment schedule">
   <h5>Payment schedule</h5>
-  <p>The scheduled balances assume each window receives its listed deposit share. Only verified allocations reduce open principal.</p>
+  <p>The schedule covers merchandise. The scheduled balances assume each window receives its listed deposit share. Only verified payment allocations reduce open principal.</p>
   <ul>{prebook.paymentSchedule?.map(row=>{
    const window=prebook.season.windows.find(window=>window.id===row.windowId)
    const current=balance?.windows.find(window=>window.windowId===row.windowId)
@@ -83,6 +83,7 @@ export function PrebookCommitment({order,canOperate,run,busy}:{order:Order;canOp
  const rows=prebookRows(order as unknown as import('../model').Order),pending=order.prebook?.windows.filter(window=>!window.releaseId)??[]
  return <section className="br-stack" aria-label={`Seasonal commitment ${order.id}`}><h4>{order.prebook?.season.name} commitment</h4><p>Deposit requirement: {money(order.prebook!.depositCents,order.currency??'USD')}.</p>
   {order.prebook?.paymentSchedule&&<PaymentSchedule order={order}/>}
+  <p>Each release has its own stock allocation and shipment status.</p>
   <ul>{rows.map(row=><li key={`${row.windowId}:${row.sku}`}><strong>{row.sku} · {row.window}</strong><p>Committed {row.committed} · released {row.released} · outstanding {row.outstanding} {row.unit}</p><p>Agreed {row.shipDate} to {row.cancelAfter} · estimated {row.estimatedDate}{row.backordered?' · backordered':''}{row.releaseId?` · release ${row.releaseId}`:''}</p>{row.history.map((entry,index)=><p key={index}>{entry.at}: {entry.from} → {entry.to} · {entry.reason}</p>)}</li>)}</ul>
   {canOperate&&order.status==='approved'&&pending.length>0&&<div className="br-stack"><label>Commitment window<select aria-label="Commitment window" value={windowId} onChange={event=>setWindowId(event.target.value)}><option value="">Choose an unreleased window</option>{pending.map(window=><option key={window.id} value={window.id}>{order.prebook!.season.windows.find(row=>row.id===window.id)?.name}</option>)}</select></label><label>Release or delay reason<input value={reason} onChange={event=>setReason(event.target.value)}/></label><div className="br-actions"><button disabled={busy||!windowId||!reason.trim()} onClick={()=>void run('prebook.release',{orderId:order.id,windowId,revision:order.revision,reason})}>Release selected window</button></div><label>New estimated ship date<input type="date" value={estimatedDate} onChange={event=>setDate(event.target.value)}/></label><div className="br-actions"><button className="br-secondary" disabled={busy||!windowId||!reason.trim()||!estimatedDate} onClick={()=>void run('prebook.delay',{orderId:order.id,windowId,revision:order.revision,reason,estimatedDate})}>Record delayed style</button></div></div>}
  </section>

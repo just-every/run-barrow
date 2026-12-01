@@ -14,7 +14,13 @@ test('fixed prebook deposits reconcile two dated balances and only verified allo
  const percentageDraft=await h.command('order.prepare',{...input,prebook:{seasonId:'percentage',windowIds:['first']},lines:[{sku:'OAT-1',quantity:1}]},buyer);
  assert.deepEqual(percentageDraft.prebook.paymentSchedule,[{windowId:'first',dueOn:'2027-03-05',totalCents:6500,depositCents:2167,balanceCents:4333}]);
  assert.equal((await h.command('order.prepare',{...input,lines:[{sku:'OAT-1',quantity:1}]},{...buyer,status:409})).error.code,'PREBOOK_DEPOSIT');
- let order=await h.command('order.prepare',input,buyer);
+ const email=['schedule-purchaser','example.test'].join('@');
+ await h.command('company.invite',{accountId:account.id,email,name:'Seasonal purchaser',policy:{rights:['purchaser'],locations:'all',perOrderLimitCents:20000,approvalLimitCents:null},reason:'Seasonal commitments above the limit require company approval.'},buyer);
+ const purchaser={as:await h.signIn(email,'existing')};
+ const message=h.mail.requests.findLast(row=>row.message.subject==='Your company buyer invitation'&&row.message.to.includes(email)).message;
+ const invitation=new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ await h.command('company.accept',{invitationId:invitation.searchParams.get('companyInvitation'),token:invitation.searchParams.get('companyToken')},purchaser);
+ let order=await h.command('order.prepare',input,purchaser);
  const schedule=[
   {windowId:'first',dueOn:'2027-03-05',totalCents:52000,depositCents:7429,balanceCents:44571},
   {windowId:'second',dueOn:'2027-03-10',totalCents:18000,depositCents:2572,balanceCents:15428},
@@ -25,10 +31,24 @@ test('fixed prebook deposits reconcile two dated balances and only verified allo
  assert.equal(order.prebook.depositCents,10001);
  assert.equal(order.prebook.depositCents+schedule.reduce((sum,row)=>sum+row.balanceCents,0),order.totalCents);
  assert.equal((await h.command('shipping.select',{orderId:order.id},{...buyer,status:409})).error.code,'PREBOOK_IMMUTABLE');
- await h.command('order.submit',{orderId:order.id},buyer);
+ assert.deepEqual(await h.api('/api/barrow/shipping/options?orderId='+order.id,undefined,buyer),{required:false,options:[]});
+ const waiting=await h.command('order.submit',{orderId:order.id},purchaser);
+ assert.equal(waiting.status,'awaiting-company-approval');
+ const submitted=await h.command('order.company-approve',{orderId:order.id,revision:waiting.revision,reason:'Company approved the reviewed seasonal commitment.'},buyer);
+ assert.equal(submitted.status,'submitted');
+ assert.equal(submitted.totalCents,70000);
+ assert.equal(submitted.delivery,undefined);
  order=await h.command('order.approve',{orderId:order.id});
  const confirmations=await h.api(orderPath+'/confirmations',undefined,buyer);
  assert.deepEqual(confirmations.confirmations.map(row=>row.snapshot.paymentSchedule),[schedule,schedule]);
+ const confirmationPath=`${orderPath}/confirmations/${confirmations.confirmations.at(-1).number}`;
+ for(const extension of ['pdf','csv']){
+  const response=await h.request(`${confirmationPath}.${extension}`,buyer);
+  assert.equal(response.status,200);
+  const document=await response.text();
+  assert.match(document,/scheduled balance USD 445\.71[\s\S]*2027-03-05/);
+  assert.match(document,/scheduled balance USD 154\.28[\s\S]*2027-03-10/);
+ }
  const balances=async()=> (await read()).windows.map(row=>[row.status,row.appliedCents,row.remainingCents]);
  assert.deepEqual(await balances(),[['scheduled',0,52000],['scheduled',0,18000]]);
  await h.command('card.connect',{secretKey:'synthetic-barrow-1',consent:true,reason:'Owner reviewed the card merchant.',surchargeBps:200,allowedStates:['NY']});
@@ -67,8 +87,22 @@ test('fixed prebook deposits reconcile two dated balances and only verified allo
  assert.deepEqual((await h.api(orderPath,undefined,buyer)).prebook.paymentSchedule,schedule);
  const exported=await h.api('/api/barrow/export.json',undefined,buyer);
  assert.deepEqual(exported.orders.find(row=>row.id===order.id).prebook.paymentSchedule,schedule);
+ const csv=await h.request('/api/barrow/export/orders.csv',buyer);
+ assert.equal(csv.status,200);
+ const csvText=await csv.text();
+ for(const id of [order.id,first.id,second.id]){
+  const row=exported.orders.find(row=>row.id===id),snapshot=row.prebook??row.prebookRelease;
+  assert.ok(csvText.includes('"'+JSON.stringify(snapshot).replaceAll('"','""')+'"'));
+ }
  const other=await h.command('account.save',{id:'other',value:{...account.value,name:'Other schedule buyer',pierCustomerId:'other-party',email:['other-schedule','example.test'].join('@')}});
  await h.api(schedulePath,undefined,{as:await h.signIn(other.value.email),status:404});
+ const restored=await installation({bindings:{BARROW_TEST_CLOCK:'2027-03-12T15:00:00Z'}});t.after(()=>restored.close());
+ await restore(restored,await archive(h));
+ const restoredOrder=await restored.api(orderPath);
+ assert.deepEqual(restoredOrder.prebook,{...order.prebook,restored:true});
+ assert.deepEqual(await restored.api(orderPath+'/confirmations'),confirmations);
+ assert.deepEqual(await restored.api(schedulePath),await read());
+ assert.deepEqual((await restored.api(`/api/barrow/orders/${second.id}`)).prebookRelease,{...second.prebookRelease,restored:true});
 });
 
 test('finance allocates one verified seasonal deposit across two acknowledged release invoices with exact cash, exposure, commission, exports and inert restore',async t=>{

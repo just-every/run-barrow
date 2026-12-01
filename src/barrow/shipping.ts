@@ -72,7 +72,7 @@ export async function orderShippingContext(env:Bindings,actor:Actor,id:string) {
 export async function shippingResponse(env:Bindings,actor:Actor,id:string) {
  requirePerson(actor)
  const {order,context}=await orderShippingContext(env,actor,id)
- if(order.status!=='draft')return {required:Boolean(order.delivery),options:[],selected:order.delivery}
+ if(order.status!=='draft'||order.prebook?.paymentSchedule)return {required:Boolean(order.delivery),options:[],selected:order.delivery}
  return {...await deliveryOptions(env,context),selected:order.delivery}
 }
 export async function quoteShippingContext(env:Bindings,actor:Actor,id:string) {
