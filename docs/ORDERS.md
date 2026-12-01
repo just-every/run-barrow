@@ -1,6 +1,6 @@
 # Orders and invoice documents
 
-The customer prepares and submits an order. The supplier approves it, Pier reserves the stock, and Barrow makes invoice PDF and CSV downloads available once the reservation is complete.
+The customer prepares an order and submits it for supplier review or places it through self-service net-terms checkout when the supplier has enabled it. Pier reserves the stock. Barrow makes invoice PDF and CSV downloads available once the reservation is complete.
 
 ## Prepare and submit
 
@@ -18,7 +18,13 @@ Under **Delivery dates & instructions** in the order pad, add an optional reques
 
 Submitting a purchase order number already on one of this account's open orders is refused as an accidental repeat. If it is a deliberate further delivery, choose **Submit as a new release of PO …**: the order is recorded as release 2, 3 and so on, with who confirmed it. Pier receives the requested delivery date as its promise date; the other purchase details stay in Barrow.
 
-A draft reserves no stock. Submission also reserves no stock. Barrow snapshots the commercial details on the order, so later account edits do not rewrite that order's agreed prices and terms.
+A draft or a submission for supplier review reserves no stock. Barrow snapshots the commercial details on the order, so later account edits do not rewrite that order's agreed prices and terms.
+
+## Place an order on net terms
+
+In **Data → Credit settings**, the supplier enables self-service checkout for a USD trade account with positive net days and a positive credit limit. In Orders, the buyer selects and accepts priced delivery or pickup, then opens **Review net-terms checkout**. Check the order lines, addresses, delivery window and total before tax. Accept the payment terms and select **Place order on net terms**. Barrow confirms acceptance when Pier has reserved every unit.
+
+If the review asks for company approval, use **Request company approval**. The company approver releases the order to supplier review. If credit blocks checkout, use **Request finance review**, then refresh the checkout review after finance responds. If Pier's response is missing, use **Retry checkout** on the same order.
 
 ## Approve and reserve
 
@@ -84,7 +90,7 @@ Downloads require a currently signed-in person with the account's finance right 
 
 Barrow does not add or compute tax; the documents label it as not calculated. Review tax treatment in your existing accounting system. Downloading either format creates no invoice, accounting issue or void, payment, ledger entry or delivery. A partial or pending reservation blocks both formats until every unit is reserved. Existing reviewed erasure, commercial retention and restore safeguards continue to apply.
 
-An [agent credential](AGENTS-API.md) can read catalogs and prepare drafts. A signed-in person must submit; a supplier must approve.
+An [agent credential](AGENTS-API.md) can read catalogs and prepare drafts. A signed-in person submits or places the order, and any required approvals follow the company's and supplier's policies.
 
 ## Configure and accept delivery
 

@@ -18,7 +18,13 @@ async function checkoutStock(t) {
  // also run the Barrow browser flow when that test dependency is unavailable.
  if (process.env.BARROW_CHECKOUT_PIER_EDGE === '1') {
   const origin = 'https://pier.example.test', cookie = 'pier=synthetic-checkout';
-  const forward = request => pierEdge.fetch(request, { fixture: { cookie } });
+  const forward = async request => {
+   const response = await pierEdge.fetch(request, { fixture: { cookie } });
+   if (response.ok && new URL(request.url).pathname === '/api/pier/state') {
+    return Response.json({ shipments: [], returns: [], ...await response.json() });
+   }
+   return response;
+  };
   return { origin, cookie, forward, otherId: 'custody-review', value: {
    ...accountValue('juniper'), prices: [{ sku: 'LINEN', unitCents: 6500, minQty: 2 }],
   }, state: async () => (await forward(new Request(origin + '/api/pier/state', { headers: { cookie, origin } }))).json() };
@@ -37,16 +43,33 @@ async function checkoutStock(t) {
 test('buyer reviews net terms and recovers one Pier reservation; company approval and a finance hold reserve nothing', async t => {
  const pier = await checkoutStock(t);
  let loseResponse = true;
+ let shortfallCommand, shortfallPierId;
  const reservationCommands = [];
+ const withShortfall = order => ({ ...order, lines: [{ ...order.lines[0], reserved: '1', backorder: '1' }] });
  const h = await installation({ built: true, https: true, bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie }, async networkEdge(request) {
   if (new URL(request.url).origin !== pier.origin) return;
   const body = request.method === 'POST' ? await request.clone().json() : undefined;
   const response = await pier.forward(request);
+  // Observe a one-unit shortage at the Pier boundary until operations refresh.
+  if (response.ok && shortfallCommand && shortfallPierId && new URL(request.url).pathname === '/api/pier/state') {
+   const state = await response.json();
+   const lineId = state.orders.find(order => order.id === shortfallPierId).lines[0].id;
+   return Response.json({
+    ...state,
+    orders: state.orders.map(order => order.id === shortfallPierId ? withShortfall(order) : order),
+    reservations: (state.reservations ?? []).map(row => row.orderLineId === lineId ? { ...row, quantity: '1000000' } : row),
+   });
+  }
   if (body?.type !== 'order.create') return response;
   reservationCommands.push(body.commandId);
   if (loseResponse && response.ok) {
    loseResponse = false;
    return new Response(null, { status: 503 });
+  }
+  if (response.ok && body.commandId === shortfallCommand) {
+   const data = await response.json();
+   shortfallPierId = data.result.id;
+   return Response.json({ ...data, result: withShortfall(data.result) });
   }
   return response;
  } });
@@ -132,6 +155,10 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal((await read(draft)).invoice, undefined);
  const confirmations = () => h.api(`/api/barrow/orders/${draft.id}/confirmations`, undefined, buyer);
  assert.deepEqual((await confirmations()).confirmations, []);
+ const fulfillment = () => h.api('/api/barrow/reports/fulfillment');
+ assert.ok((await fulfillment()).exceptions.some(row => row.orderId === draft.id));
+ const timeline = await h.api(`/api/barrow/orders/${draft.id}/timeline`, undefined, buyer);
+ assert.ok(timeline.entries.some(entry => entry.state === 'Net-terms checkout: reservation pending'));
  const destination = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie }, async networkEdge(request) {
   if (new URL(request.url).origin !== pier.origin) return;
   assert.equal(request.method, 'GET', 'Restored checkout must not send a stock command');
@@ -170,6 +197,9 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal(reserved[0].id, accepted.pierOrderId);
  assert.deepEqual(reserved[0].lines.map(line => line.reserved), ['2']);
  assert.deepEqual((await confirmations()).confirmations.map(record => record.stage), ['accepted']);
+ assert.equal((await fulfillment()).lines.find(row => row.orderId === draft.id).allocated, '2');
+ const returnRequest = await h.command('return.request', { orderId: draft.id, line: 1, quantity: 1, reason: 'Report the damaged item', condition: 'Damaged' }, { ...buyer, status: 409 });
+ assert.equal(returnRequest.error.code, 'RETURN_LIMIT', 'Self-service orders reach the existing dispatched-quantity check');
  const exportedOrders = who => h.api('/api/barrow/export.json', undefined, who);
  assert.deepEqual((await exportedOrders(buyer)).orders.find(row => row.id === draft.id).checkout, accepted.checkout);
  assert.ok(!(await exportedOrders(other)).orders.some(row => row.id === draft.id));
@@ -222,4 +252,22 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal((await read(heldSelected)).totalCents, 14750);
  assert.equal((await pier.state()).orders.length, 2);
  assert.deepEqual(reservationCommands, [`barrow-${draft.id}`, `barrow-${draft.id}`, `barrow-${held.id}`]);
+
+ const short = await prepare('Short checkout');
+ await page.reload();
+ await page.getByRole('button', { name: 'Orders', exact: true }).click();
+ const shortSelected = await chooseDelivery(short);
+ const shortPolicy = await h.api('/api/barrow/account-credit?accountId=cedar');
+ await h.command('credit-policy.release', { accountId: 'cedar', revision: shortPolicy.revision, exposureFingerprint: shortPolicy.fingerprint, orderId: short.id, ceilingCents: 200000, reason: 'Finance approved this exact order for the shortfall review.' });
+ shortfallCommand = `barrow-${short.id}`;
+ const shortOrder = await h.command('order.checkout', checkout(shortSelected), buyer);
+ assert.equal(shortOrder.status, 'shortfall');
+ assert.equal(shortOrder.invoice, undefined);
+ assert.equal((await fulfillment()).lines.find(row => row.orderId === short.id).backordered, '1');
+ assert.deepEqual((await h.api(`/api/barrow/orders/${short.id}/confirmations`, undefined, buyer)).confirmations, []);
+ shortfallCommand = undefined;
+ const replenished = await h.command('order.refresh', { orderId: short.id });
+ assert.equal(replenished.status, 'approved');
+ assert.ok(replenished.invoice);
+ assert.equal(reservationCommands.filter(id => id === `barrow-${short.id}`).length, 1);
 });

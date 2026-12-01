@@ -84,7 +84,8 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
  const all=await returnRecords(env.DB),before=type==='return.request'?undefined:all.find(row=>row.id===p.id)
  if(type!=='return.request'&&!before)fail('NOT_FOUND','Return claim not found.',404)
  const order=await readOrder(env.DB,actor,before?.orderId??text(p.orderId,'Original order'))
- if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !order.approvedBy)fail('RETURN_ORDER','Use an originally approved and invoiced order.',409)
+ const accepted=order.approvedBy||order.checkout&&order.approvedAt&&order.submittedBy
+ if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !accepted)fail('RETURN_ORDER','Use an originally accepted and invoiced order.',409)
  if(before&&before.revision!==p.revision)fail('REVISION','The return request changed. Reload before deciding or reconciling.',409)
  if(before?.restored)fail('RETURN_RESTORED','Restored return records are history only; reconcile their authority with the supplier separately.',409)
  const accountRow=await account(env.DB,actor,order.accountId)
