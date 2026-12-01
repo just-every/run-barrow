@@ -85,6 +85,9 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  } });
  const nativeBuyer = { as: await h.signIn('native@example.test') };
  const preview = await h.api(endpoint + '/preview', source);
+ const missingWorkbook = { ...source, workbook: { name: 'Customers.xls' } };
+ await h.api(endpoint + '/preview', missingWorkbook, { status: 400 });
+ await h.api(endpoint + '/apply', approved(missingWorkbook, preview), { status: 400 });
  const badWorkbook = { ...source, workbook: changeText('PVD', 'BOS') };
  const badCards = await h.api(endpoint + '/preview', badWorkbook);
  assert.ok(badCards.errors.some(error => error.includes('conflicts with row 3')));
@@ -118,7 +121,22 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  const shifted = await h.api(endpoint + '/preview', shiftedTenant);
  assert.ok(shifted.errors.some(error => error.includes('another company')));
  await h.api(endpoint + '/apply', approved(shiftedTenant, shifted), { status: 409 });
- await h.command('account.erase', { accountId: luneId, confirm: 'ERASE' });
+ await h.command('company.invite', {
+  accountId: luneId, email: 'ap@lune.example', name: 'Lune buyer', reason: 'Reviewed buyer authority.',
+  policy: { rights: ['purchaser'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 0 },
+ });
+ const message = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation').message;
+ const invitation = new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ await h.command('company.accept', {
+  invitationId: invitation.searchParams.get('companyInvitation'), token: invitation.searchParams.get('companyToken'),
+ }, foreignEmail);
+ assert.deepEqual((await h.api('/api/barrow/state', undefined, foreignEmail)).accounts.map(account => account.id), [luneId]);
+ assert.equal((await h.api('/api/barrow/locations?accountId=' + luneId, undefined, foreignEmail)).locations.length, 3);
+ await h.api('/api/barrow/locations?accountId=' + existing.id, undefined, { ...foreignEmail, status: 404 });
+
+ const { members } = await h.api('/api/barrow/company/members?accountId=' + luneId);
+ await h.command('company.erase', { memberId: members[0].id, revision: members[0].revision, confirm: 'ERASE', reason: 'Owner reviewed source custody removal.' });
+ assert.ok((await h.api('/api/barrow/export.json')).sourceimports.every(job => job.source_json === '{}'));
  await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
  const retired = await h.api(endpoint + '/preview', source);
  assert.ok(retired.errors.some(error => error.includes('retired')));

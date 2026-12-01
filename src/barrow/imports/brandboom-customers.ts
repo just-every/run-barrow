@@ -47,7 +47,7 @@ export function parseBrandboomCustomers(workbook: BrandboomWorkbook) {
   if (matches.length > 1) fail('BRANDBOOM_COLUMNS', `The workbook has multiple columns for ${field}. Keep one.`, 400)
   return [field, matches[0] ?? -1]
  })) as Record<keyof typeof columns, number>
- if (['type', 'code', 'name', 'email'].some(field => indices[field as keyof typeof columns] < 0))
+ if ((['type', 'code', 'name', 'email'] as const).some(field => indices[field] < 0))
   fail('BRANDBOOM_COLUMNS', 'Expected Brandboom customer columns Type, Customer Code 1, Address Name and Email.', 400)
  const mapped = new Set(Object.values(indices))
  const retainedColumns = headers.filter((header, index) => header && !mapped.has(index))

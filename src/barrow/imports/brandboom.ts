@@ -1,5 +1,5 @@
 import type { Bindings } from '../../auth.server'
-import { canonicalJson, sha256, type Json } from '../../modules/import-kit/src/d1/index'
+import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index'
 import { audit, commit } from '../access'
 import { companyEmail } from '../company-policy'
 import { fail, text, type Actor } from '../model'
@@ -8,7 +8,7 @@ import { platformOwner } from './platform-history'
 import { validateAccountValue } from './validation'
 
 const system = 'brandboom-customers'
-const hash = (value: unknown) => sha256(canonicalJson(value as Json))
+const hash = (value: unknown) => sha256(canonicalJson(value))
 type Mapping = { pierCustomerId?: string; email?: string }
 type Input = { tenant: string; workbook: BrandboomWorkbook; mappings?: Record<string, Mapping> }
 type Approval = Input & { fingerprint: string; reason: string }
@@ -28,7 +28,9 @@ const importsQuery = `SELECT json_group_array(json_object('id',id,'manifestHash'
 
 function readInput(input: Input) {
  const tenant = text(input?.tenant, 'Brandboom source account', 100)
- if (!input.workbook || typeof input.workbook !== 'object') fail('BRANDBOOM_WORKBOOK', 'Upload the Brandboom customer XLS workbook.', 400)
+ if (!input.workbook || typeof input.workbook !== 'object' || typeof input.workbook.base64 !== 'string'
+  || !input.workbook.base64 || input.workbook.base64.length > 1398104)
+  fail('BRANDBOOM_WORKBOOK', 'Upload a Brandboom customer XLS workbook of at most 1 MiB.', 400)
  const workbook = { name: text(input.workbook.name, 'Workbook filename', 200), base64: input.workbook.base64 }
  const mappings = input.mappings ?? {}
  if (typeof mappings !== 'object' || Array.isArray(mappings) || Object.keys(mappings).length > 500)
@@ -164,7 +166,9 @@ export async function applyBrandboom(env: Bindings, actor: Actor, input: Approva
   `INSERT INTO bw_guard(value) SELECT CASE WHEN (${query.sql})=? THEN 1 ELSE 0 END`).bind(...query.params, plan.snapshots[index]))
  const accounts = JSON.stringify(plan.newAccounts)
  const scope = plan.report.accounts.map(account => account.accountId)
- const custody = JSON.stringify({ manifestHash, workbook: source.workbook, identities: Object.fromEntries(plan.identities) })
+ // Native company-user erasure matches email values in source custody, including alternate card emails.
+ const contactEmails = [...new Set(plan.report.accounts.flatMap(({ emails, email }) => [...emails, email]))].sort()
+ const custody = JSON.stringify({ manifestHash, workbook: source.workbook, identities: Object.fromEntries(plan.identities), contactEmails })
  try {
   await commit(db, actor, [
    ...guards,
