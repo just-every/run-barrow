@@ -1,11 +1,14 @@
 import { useRef, useState } from 'react'
 import { errorMessage, request } from './api'
 import { JsonDetail, Notice } from './primitives'
+import { PepperiMoveIn, type PepperiPreview } from './pepperi'
 
 type Counts = { documents: number; lines: number; lists: number; listLines: number }
 type Entities = { customers: number; contacts: number; addresses: number }
 type CurrencyTotal = { currency: string; orders: number; quotes: number; totalCents: number; shippingCents: number; quantity: number; openQuantity?:number }
-type Preview = {
+export type Preview = {
+  pepperi?: PepperiPreview
+  quantityRules?: unknown
   fingerprint: string
   buyers?: Array<{name:string;email:string;accountId:string;status:string}>
   companies?: unknown[]
@@ -46,9 +49,14 @@ function SourceReview({ report, name }: { report: Preview; name:string }) {
     <div className="br-table-wrap"><table>
       <caption>{name} source and planned records</caption>
       <thead><tr><th scope="col">Records</th><th scope="col">Source</th><th scope="col">Planned</th></tr></thead>
-      <tbody>{([['documents', 'Documents'], ['lines', 'Document lines'], ['lists', 'Lists'], ['listLines', 'List lines']] as const).map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{report.source[key]}</td><td>{report.planned[key]}</td></tr>)}</tbody>
+      <tbody>{[['documents', 'Documents'], ['lines', 'Document lines'], ['lists', 'Lists'], ['listLines', 'List lines'], ...(report.pepperi ? [['variants', 'Item variants'], ['parentStyles', 'Parent styles']] : [])].map(([key, label]) => <tr key={key}><th scope="row">{label}</th><td>{report.source[key]}</td><td>{report.planned[key]}</td></tr>)}</tbody>
     </table></div>
     {Boolean(report.priceBooks?.length) && <div className="br-table-wrap"><table><caption>Supplied current price books, in exact currency cents</caption><thead><tr><th scope="col">Account</th><th scope="col">Currency</th><th scope="col">Source rows</th><th scope="col">Planned rows</th><th scope="col">Source unit cents</th><th scope="col">Planned unit cents</th></tr></thead><tbody>{report.priceBooks!.map(book=><tr key={book.accountId}><th scope="row">{book.accountId}</th><td>{book.currency}</td><td>{book.sourceRows}</td><td>{book.plannedRows}</td><td>{book.sourceUnitCents}</td><td>{book.plannedUnitCents}</td></tr>)}</tbody></table></div>}
+    {report.pepperi && <div className="br-table-wrap"><table>
+      <caption>Outbound order files</caption>
+      <thead><tr><th scope="col">File</th><th scope="col">Order</th><th scope="col">Pepperi customer</th><th scope="col">Barrow account</th><th scope="col">Currency</th><th scope="col">Quantity</th><th scope="col">Source total cents</th><th scope="col">Reconciled total cents</th></tr></thead>
+      <tbody>{report.pepperi.orders.map(order => <tr key={order.id}><th scope="row">{order.name}</th><td>{order.id}</td><td>{order.customerId}</td><td>{order.accountId || 'Unmapped'}</td><td>{order.currency}</td><td>{order.quantity}</td><td>{order.totalCents}</td><td>{order.plannedTotalCents}</td></tr>)}</tbody>
+    </table></div>}
     <p>New retained documents: {report.planned.newDocuments}. New lists: {report.planned.newLists}.</p>
     {native && <div className="br-table-wrap"><table>
       <caption>Native customer, contact and address reconciliation</caption>
@@ -64,9 +72,9 @@ function SourceReview({ report, name }: { report: Preview; name:string }) {
     <div><h4>Rejected fields</h4>{report.rejectedFields.length ? <ul>{report.rejectedFields.map((field, index) => <li key={index}>{field}</li>)}</ul> : <p>No rejected fields reported.</p>}</div>
     <div><h4>Missing source entities and limitations</h4>{report.missing.length ? <ul>{report.missing.map((message, index) => <li key={index}>{message}</li>)}</ul> : <p>No missing source entities reported.</p>}</div>
     <div><h4>Errors to resolve</h4>{report.errors.length ? <Notice error><ul>{report.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></Notice> : <p>No unresolved errors reported.</p>}</div>
-    <div><h4>Invitation candidates</h4><p>Website users require a separate explicit native invitation review. Applying this import does not send invitations.</p>
+    {!report.pepperi && <div><h4>Invitation candidates</h4><p>Website users require a separate explicit native invitation review. Applying this import does not send invitations.</p>
       {(report.invitationCandidates??[]).length ? <div className="br-table-wrap"><table><caption>Website users retained for invitation review</caption><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Account</th></tr></thead><tbody>{report.invitationCandidates.map(candidate => <tr key={candidate.email}><th scope="row">{candidate.name}</th><td>{candidate.email}</td><td>{candidate.accountId}</td></tr>)}</tbody></table></div> : <p>No invitation candidates supplied.</p>}
-    </div>
+    </div>}
     <JsonDetail value={report.receivables} label="Review source and native receivable comparison" />
     {Boolean(report.catalog) && <JsonDetail value={report.catalog} label="Review product coverage and image slots" />}
     <JsonDetail value={report} label={`Review complete ${name} preview`} />
@@ -111,9 +119,11 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
     setApplied(result)
     try { await reload() } catch (cause) { throw new Error(`${name} import completed, but the latest records could not be loaded. Refresh records before continuing. ${errorMessage(cause)}`) }
   }
+  const selector = (disabled: boolean) => <label>Source system<select aria-label="Source system" value={system} disabled={disabled} onChange={event=>{setSystem(event.target.value);changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option><option value="pepperi">Pepperi</option></select></label>
+  if (system === 'pepperi') return <PepperiMoveIn selector={selector} reload={reload} renderReview={report => <SourceReview report={report} name="Pepperi" />} />
   return <section className="br-card br-stack" aria-label={`${name} move-in`} aria-busy={busy}>
     <h2>{name} move-in</h2>
-    <label>Source system<select aria-label="Source system" value={system} disabled={busy} onChange={event=>{setSystem(event.target.value);changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option></select></label>
+    {selector(busy)}
     <p>Upload or paste a JSON manifest containing your real CSV exports or a workbook encoded as base64 (NuORDER also accepts binary XLS), source scope and explicit customer and product mappings. Preview and review the exact source before applying.</p>
     <label>Choose {name} manifest<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
       const file = event.target.files?.[0]

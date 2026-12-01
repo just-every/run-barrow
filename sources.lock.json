@@ -703,7 +703,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "e59e1dba620309cac0de8a293928bf7b70b4ca490f97044f5c9680901b293801",
+      "sha256": "163829663abbe3ee874957206d12227d84153e3ffc4ad58ff0e912f0d4b5a3f0",
       "executable": false
     },
     "packaging.json": {
@@ -711,7 +711,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "22b87f7484ec1cfe6220b0e3aa409a1dbcad20426b76dce7f19677aeb99949cd",
+      "sha256": "1d49f3c5d43493baaad04d2ee5bab6f72a47ccea399b86f646589295b4b2a6d3",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "005d4157091bccb2a3c9a4da520fe9881834f847f25c6a3f7b143e71d505000e",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2382,12 +2382,20 @@
       "sha256": "d54fbea4aec8a40b0a8e24b7791b4d3c9bf440daa31dab66c4b96ad2ae210e89",
       "executable": false
     },
+    "src/barrow/imports/pepperi-xml.ts": {
+      "sha256": "5967d54b1a64e2808560ebe8a7c53ef5c686769432d676f211fcfe562865a287",
+      "executable": false
+    },
+    "src/barrow/imports/pepperi.ts": {
+      "sha256": "52d8f24e183995fb75355262d4a7357760be17e41bc1da744d88ce3a7870aea9",
+      "executable": false
+    },
     "src/barrow/imports/platform-csv.ts": {
       "sha256": "09a42651cb583dad1ac9cc05954dba20fff72f6b8cd0f7355b08473b7b194688",
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
-      "sha256": "883ba17134b7085f528e907b582d37a13a70ce1bcfe7cb1f4fe76a0160553c6c",
+      "sha256": "935ced59f7e468109cac25240a41007aaf1dca104e090843baec5bb1fc310d63",
       "executable": false
     },
     "src/barrow/imports/reconcile.ts": {
@@ -2399,7 +2407,7 @@
       "executable": false
     },
     "src/barrow/imports/sparklayer.ts": {
-      "sha256": "5aae65158fd27c61146fbffa7168096d64358cc74d8769c3783de2766e8e2f51",
+      "sha256": "eb0630e9c005e6176e3f0bc8a7cfce2a93c8cf29745627123052069e0b75e525",
       "executable": false
     },
     "src/barrow/imports/targets.ts": {
@@ -3042,6 +3050,10 @@
       "sha256": "72862c975143fd7ab7ababe473481fea43235e719eb127b6733132b91c59ccc6",
       "executable": false
     },
+    "src/barrow/ui/pepperi.tsx": {
+      "sha256": "577605fe07b0e8886c4884b1f5504b7066a7cbd7c7a410e1cd7aa21c1a0e7c84",
+      "executable": false
+    },
     "src/barrow/ui/prebooks.tsx": {
       "sha256": "9f9c1b4b1adf947c7ae05c3bfff8da14a30d435b7115adb56878c3e69846377a",
       "executable": false
@@ -3211,7 +3223,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "b9417ab5ffcca9cd2a9c6777b880163c016da372c1c850b411dc1e4be2b157da",
+      "sha256": "080d6b39841b57681c779079e8c5f87cf738f4953f8057098268741dacc8bcd7",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6134,6 +6146,10 @@
       "sha256": "82af43fc8c0632d23ae1c47a88094fc6fe36ac16679f72d30e8e316ee72060b3",
       "executable": false
     },
+    "tests/api/move-pepperi.test.mjs": {
+      "sha256": "1a7fccdda3a405e63a1d555606e8b697a5ea3b35e13ccffcd9c60e53c1167514",
+      "executable": false
+    },
     "tests/api/move-rehearsal.test.mjs": {
       "sha256": "a9cb69acf81e270e17e7f2a1e93e08094de6df917439cb8b449af9e413835a0f",
       "executable": false
@@ -6176,6 +6192,10 @@
     },
     "tests/api/payment-promises.test.mjs": {
       "sha256": "fbc3e22f859239a3275c725cff8462e53282de6e3d26600a3a2f24ca7710422d",
+      "executable": false
+    },
+    "tests/api/pepperi-fixture.mjs": {
+      "sha256": "032d2cbc32268a8ffd5227cc52ee7e072304c0258164888a44b0ed0193d730b3",
       "executable": false
     },
     "tests/api/prebook-fixture.mjs": {
@@ -6472,6 +6492,10 @@
     },
     "tests/journeys/move-nuorder.test.mjs": {
       "sha256": "af06c24f8aab35fc3ac10c251625d90c533ca8ef487b0573fa3c7ab41c2c3c02",
+      "executable": false
+    },
+    "tests/journeys/move-pepperi.test.mjs": {
+      "sha256": "bcb083d3adb3e79eb2ac417e99f97d0fead38ee92452c9f45b0d39785c3ff975",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {
