@@ -46,6 +46,13 @@ export async function publishedSeason(db:D1Database,id:string) {
  if(!value||value.state!=='published'||at<value.opensAt||at>=value.closesAt)fail('SEASON_CLOSED','This season is not open for new commitments.')
  return value
 }
+/** Unhanded split quantities share dated capacity with both prebook doors. */
+export function unhandedSplitLines(order: Order, acknowledged: ReadonlySet<string>) {
+ if (!order.split || order.split.restored) return []
+ const later = order.split.windows.find(window => window.id === 'later')
+ if (!later || later.releaseId && acknowledged.has(later.releaseId)) return []
+ return later.lines.map(line => ({...line, requestedDate:later.shipDate}))
+}
 /** Serializes native commitments, never allocates or fabricates Pier inventory. */
 export async function prebookEpoch(db:D1Database) {
  const row=await db.prepare("SELECT revision FROM bw_settings WHERE key='prebook-epoch'").first<{revision:string}>()
@@ -56,7 +63,8 @@ export async function prebookCapacity(env:Bindings,selected:Account,lines:Line[]
  const peers=(await env.DB.prepare("SELECT value_json FROM bw_orders WHERE id<>? AND (json_extract(value_json,'$.prebook') IS NOT NULL OR json_extract(value_json,'$.prebookRelease') IS NOT NULL OR json_extract(value_json,'$.split') IS NOT NULL OR json_extract(value_json,'$.splitRelease') IS NOT NULL)").bind(omitId).all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json) as Order)
  const intake=(await env.DB.prepare("SELECT value_json FROM bw_prebooks WHERE json_extract(value_json,'$.state')='committed'").all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json));
  const active=peers.filter(peer=>!['draft','superseded','cancelled'].includes(peer.status))
- const later=active.filter(peer=>peer.split&&!peer.split.restored&&peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>peer.split!.windows.filter(window=>window.id==='later'&&!peers.find(row=>row.id===window.releaseId)?.pierOrderId).flatMap(window=>window.lines.map(line=>({...line,requestedDate:window.shipDate}))))
+ const acknowledged=new Set(peers.filter(peer=>peer.pierOrderId).map(peer=>peer.id))
+ const later=active.filter(peer=>peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>unhandedSplitLines(peer,acknowledged))
  const supply:Prebook['supply']=[]
  for(const sku of new Set(lines.map(line=>line.sku))) {
   const offer=available.items.find(row=>row.sku===sku)
@@ -66,8 +74,7 @@ export async function prebookCapacity(env:Bindings,selected:Account,lines:Line[]
   // Check every dated prefix, so a late PO cannot cover an earlier commitment.
   const demands=[...intake.filter(row=>row.pierOrigin===env.PIER_ORIGIN).flatMap(row=>row.lines.filter((line:Line)=>line.sku===sku).map((line:Line)=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}))),...[...lines,...later].filter(line=>line.sku===sku).map(line=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))})),...active.filter(peer=>peer.prebook&&peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>peer.lines.flatMap((line,index)=>{
    const window=peer.prebook!.windows.find(window=>window.lineIndexes.includes(index))
-   const release=window?.releaseId?peers.find(row=>row.id===window.releaseId):undefined
-   return line.sku===sku&&(!release?.pierOrderId)?[{date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}]:[]
+   return line.sku===sku&&(!window?.releaseId||!acknowledged.has(window.releaseId))?[{date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}]:[]
   }))]
   // Existing Pier backorders also consume source capacity, including released prebooks.
   const external=decimal(offer.incomingDemand)

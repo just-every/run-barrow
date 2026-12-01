@@ -160,6 +160,7 @@ export function splitRows(order: Order, releases: ReadonlyMap<string, Order>) {
 
 export async function splitView(db: D1Database, order: Order) {
  const ids = order.split?.windows.flatMap(window => window.releaseId ? [window.releaseId] : []) ?? []
+ if (!ids.length) return splitRows(order, new Map())
  const records = (await db.prepare('SELECT value_json FROM bw_orders WHERE account_id=? AND id IN (SELECT value FROM json_each(?))').bind(order.accountId, JSON.stringify(ids)).all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json) as Order).filter(row=>row.splitRelease?.orderId===order.id)
  return splitRows(order, new Map(records.map(row => [row.id,row])))
 }

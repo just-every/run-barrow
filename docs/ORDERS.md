@@ -38,6 +38,14 @@ Open **Order history & Pier details** for preparation, submission and approval i
 
 Never create a second order to recover an uncertain reservation response. The retry action reuses the first order's durable Pier command ID. If the Pier session expires, reconnect Pier and recover the same order.
 
+## Ship together or split delivery
+
+In the order pad, choose **Ship complete** when you want all lines sent together. For fixed-price whole selling units, **Split delivery with a dated backorder** lets you choose what goes first and a later ship date for the balance. Barrow checks available stock for the first release and committed, dated Pier supply for the later one. SKU minimums and increments apply to each release. The account order minimum applies to the whole order.
+
+In Orders, the buyer reviews and accepts both releases before submission. Any selected freight and handling is billed once on the first release. Each release has a separate invoice on the original order's terms after Pier confirms its full dispatch and the supplier refreshes its stock status.
+
+The supplier accepts the plan, creates each release on or after its ship date, then approves the linked fulfillment order to reserve its stock in Pier. Use **Cancel later quantity** before creating the later release to reduce the remaining commitment. After creation, use the linked fulfillment order for stock release. Review the scoped release history in Orders, Fulfillment & backorders, or the commercial `releases.csv` export.
+
 ## Negotiate a quote
 
 On the order pad, enter quantities and choose **Request quote** instead of preparing a draft. The quote appears under **Quotes** on the Orders page with today's prices; nothing is reserved.

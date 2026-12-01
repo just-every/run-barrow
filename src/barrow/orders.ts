@@ -60,7 +60,8 @@ async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1
   'order.submitted':'Buyer submitted the prepared commercial snapshot for supplier review.',
   'order.document-attached':'Attached the supporting PO document to the draft.',
   'order.submitted-release':'Submitted as an explicitly authorized numbered release of a PO already on order.',
-  'order.approved':'Supplier approved the submitted revision for stock reservation.',
+  'order.approved':order.split?'Supplier accepted the buyer’s dated delivery plan. Each release needs its own Pier reservation.':'Supplier approved the submitted revision for stock reservation.',
+  'split.dispatched':'Pier confirmed dispatch of the entire release. The release invoice was issued on the agreed terms.',
   'order.reserved':'Pier acknowledged reservation of every requested unit.',
   'order.shortfall':'Pier acknowledged a stock shortfall; invoicing remains blocked.',
   'order.release-requested':'Supplier cancelled the order; its Pier stock release is requested and the units stay unpromised until Pier confirms.',
@@ -90,7 +91,7 @@ async function recordReservation(env:Bindings,actor:Actor,order:Order,result:any
   const issuedAt=supplierDate(await now()),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
   order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:due.toISOString().slice(0,10)}
  }
- return save(env,actor,order,full?'order.reserved':'order.shortfall')
+ return save(env,actor,order,stock?.dispatched?'split.dispatched':full?'order.reserved':'order.shortfall')
 }
 async function recordRelease(env:Bindings,actor:Actor,order:Order,result:any) {
  if(!released(result)) fail('RELEASE_PENDING','Pier has not confirmed the release. The units stay out of promiseable stock; retry the release.',502)
@@ -272,6 +273,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   if(order.status==='approved'||order.status==='shortfall') return order
   if(order.prebookRelease||order.splitRelease)await prebookWarehouseAdmission(env,await account(env.DB,actor,order.accountId))
   if(order.status==='submitted') {
+   if(order.splitRelease&&order.cancelAfter&&supplierDate(await now())>order.cancelAfter)fail('SPLIT_DATE','The release passed its cancel date before approval.')
    const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
    requireActiveAccount(selected)
    if(selected.revision!==order.accountRevision&&!order.prebookRelease&&!order.splitRelease) fail('PRICE_CHANGED','The account changed. Prepare and submit a new draft before approval.')

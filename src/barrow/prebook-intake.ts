@@ -1,4 +1,4 @@
-import { prebookEpoch } from './prebooks'
+import { prebookEpoch, unhandedSplitLines } from './prebooks'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { activeAccountGuard, requireActiveAccount } from './account-profile'
@@ -34,9 +34,9 @@ export async function readPrebook(env:Bindings,actor:Actor,id:string){
 async function capacity(env:Bindings,selected:Awaited<ReturnType<typeof account>>,lines:Line[],exclude?:string){
  const epoch=await prebookEpoch(env.DB)
  const held=(await env.DB.prepare("SELECT value_json,revision FROM bw_prebooks WHERE id<>? AND json_extract(value_json,'$.state')='committed'").bind(exclude??'').all<Row>()).results.map(row=>parse<Prebook>(row))
- const native=(await env.DB.prepare("SELECT o.value_json,a.value_json AS account_json FROM bw_orders o JOIN bw_accounts a ON a.id=o.account_id WHERE json_extract(o.value_json,'$.prebook') IS NOT NULL AND json_extract(o.value_json,'$.status') NOT IN ('draft','superseded','cancelled')").all<{value_json:string;account_json:string}>()).results.map(row=>({...JSON.parse(row.value_json),warehouses:JSON.parse(row.account_json).warehouses}));
- const releases=new Set((await env.DB.prepare("SELECT id FROM bw_orders WHERE json_extract(value_json,'$.prebookRelease') IS NOT NULL AND json_extract(value_json,'$.pierOrderId') IS NOT NULL").all<{id:string}>()).results.map(row=>row.id));
- for(const order of native){const lines=order.lines.filter((_:unknown,index:number)=>{const window=order.prebook.windows.find((window:any)=>window.lineIndexes.includes(index));return !window?.releaseId||!releases.has(window.releaseId)});held.push({...order,lines} as Prebook)}
+ const native=(await env.DB.prepare("SELECT o.value_json,a.value_json AS account_json FROM bw_orders o JOIN bw_accounts a ON a.id=o.account_id WHERE (json_extract(o.value_json,'$.prebook') IS NOT NULL OR json_extract(o.value_json,'$.split') IS NOT NULL) AND json_extract(o.value_json,'$.status') NOT IN ('draft','superseded','cancelled')").all<{value_json:string;account_json:string}>()).results.map(row=>({...JSON.parse(row.value_json),warehouses:JSON.parse(row.account_json).warehouses}));
+ const releases=new Set((await env.DB.prepare("SELECT id FROM bw_orders WHERE (json_extract(value_json,'$.prebookRelease') IS NOT NULL OR json_extract(value_json,'$.splitRelease') IS NOT NULL) AND json_extract(value_json,'$.pierOrderId') IS NOT NULL").all<{id:string}>()).results.map(row=>row.id));
+ for(const order of native){const lines=order.split?unhandedSplitLines(order,releases):order.lines.filter((_:unknown,index:number)=>{const window=order.prebook.windows.find((window:any)=>window.lineIndexes.includes(index));return !window?.releaseId||!releases.has(window.releaseId)});held.push({...order,lines} as Prebook)}
  const state=await pierState(env),warehouses=new Set<string>((state.locations??[]).filter((location:any)=>location.kind==='bin').map((location:any)=>location.warehouse)),allowed=selected.value.warehouses
  const origin=(await pierOrigin(env))!
  // Allocate every earlier obligation first, across accounts and seasons, then this candidate.

@@ -42,6 +42,7 @@ test('ORD-009: a buyer chooses six cases now and four later; Pier dispatches six
  order=await h.command('order.approve',{orderId:order.id});
  assert.equal(order.status,'approved');
  assert.equal((await pier.api('/api/pier/state')).orders.length,0);
+ assert.equal((await h.command('order.prepare',{...input,reference:'COMPETING',split:plan},{...buyer,status:409})).error.code,'PREBOOK_CAPACITY');
  const releasePayload={orderId:order.id,windowId:'now',revision:order.revision,reason:'Release the reviewed first six cases.'};
  assert.equal((await h.command('split.release',releasePayload,{...buyer,status:403})).error.code,'FORBIDDEN');
  assert.equal((await h.command('split.release',{...releasePayload,windowId:'later'},{status:409})).error.code,'SPLIT_DATE');
@@ -79,7 +80,13 @@ test('ORD-009: a buyer chooses six cases now and four later; Pier dispatches six
  const exported=await h.api('/api/barrow/export.json',undefined,buyer);
  assert.deepEqual(exported.releases.map(row=>[row.id,row.sourceOrderId,row.currency,row.outstanding]),[[`${order.id}:now`,release.pierOrderId,'USD','0'],[`${order.id}:later`,null,'USD','3']]);
  assert.equal((await h.api('/api/barrow/export.json',undefined,other)).releases.length,0);
- assert.match(await (await h.request('/api/barrow/export/releases.csv',buyer)).text(),new RegExp(`${order.id}:later`));
+ assert.deepEqual(exported.manifest.totals.map(row=>[row.orderCents,row.invoiceCents]),[[66750,40750]]);
+ const releaseCsv=await (await h.request('/api/barrow/export/releases.csv',buyer)).text();
+ assert.match(releaseCsv,new RegExp(`${order.id}:later`));
+ assert.match(releaseCsv,/""quantity"":3/);
+ assert.match(releaseCsv,/""quantity"":1/);
+ const sales=await h.api('/api/barrow/reports/sales?accountId=cedar');
+ assert.deepEqual(sales.totals.map(row=>[row.bookedCents,row.shippedCents,row.invoicedCents,row.freightCents,row.invoicedFreightCents]),[[65000,39000,39000,1750,1750]]);
  assert.equal(await (await h.request(invoicePath,buyer)).text(),csv);
 
  await pier.command('receipt.create',{poId:po.id,supplierReference:'The four inbound cases arrived',lines:[{poLineId:po.lines[0].id,locationId:product.location.id,quantity:'4',cost:'20.00'}]});

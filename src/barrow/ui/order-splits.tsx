@@ -26,7 +26,7 @@ export function useSplitChoice(draft?: Order, accountId?: string) {
  }, [draft?.id, accountId])
  return {
   fields:{ split, setSplit, choice, setChoice },
-  payload: (lines: BasketLine[]) => split ? { split:{ laterDate:choice.laterDate, nowQuantities:lines.map(line=>Number(choice.early[lineKey(line)] ?? 0)) } } : {},
+  payload: (lines: BasketLine[]) => split ? { split:{ laterDate:choice.laterDate, nowQuantities:lines.map(line=>Number(choice.early[lineKey(line)] ?? 0)) } } : { shipmentPreference:'ship-complete' },
  }
 }
 
@@ -50,21 +50,26 @@ export function SplitChoice({ fields, lines, disabled }: { fields: ReturnType<ty
 }
 
 type Release = ReturnType<typeof splitRows>[number]
-export function SplitReleases({ order, canOperate, finance, busy, run, reload }: { order: Order; canOperate: boolean; finance: boolean; busy: boolean; run: RunCommand; reload: Order[] }) {
- const [rows, setRows] = useState<Release[]>([])
+export function SplitReleases({ order, canOperate, finance, busy, run, reload, acknowledgement }: {
+ order: Order; canOperate: boolean; finance: boolean; busy: boolean; run: RunCommand; reload: Order[]
+ acknowledgement?: { accepted:boolean; change:(accepted:boolean)=>void }
+}) {
+ const [result, setResult] = useState<{revision:string; rows:Release[]}>()
  const [error, setError] = useState('')
- const orderId=order.id
+ const {id:orderId, revision} = order
  useEffect(()=>{
   let active=true
   setError('')
-  void request<{releases:Release[]}>(`/api/barrow/orders/${encodeURIComponent(orderId)}/releases`).then(result=>{if(active)setRows(result.releases)}).catch(error=>{if(active)setError(errorMessage(error))})
+  void request<{releases:Release[]}>(`/api/barrow/orders/${encodeURIComponent(orderId)}/releases`).then(value=>{if(active)setResult({revision,rows:value.releases})}).catch(error=>{if(active)setError(errorMessage(error))})
   return ()=>{ active=false }
- },[orderId,order.revision,reload])
+ },[orderId,revision,reload])
+ const rows = result?.revision===revision ? result.rows : undefined
  return <section className="br-stack" aria-label="Split delivery releases">
   <h3>Split delivery releases</h3>
   <p>Freight and handling are billed once on the first release. Each release is invoiced after Pier confirms dispatch, on {terms(order.termsDays).toLowerCase()} terms.</p>
   {error && <p role="alert">{error}</p>}
-  {rows.map(row=><article className="br-card" key={row.id}>
+  {!rows&&!error&&<p role="status">Loading delivery releases…</p>}
+  {rows?.map(row=><article className="br-card" key={row.id}>
    <h4>{row.windowId==='now'?'First release':'Later release'} · {day(row.shipDate)}</h4>
    <ul>{row.lines.map(line=><li key={line.sourceLine}>{line.sku} · {line.quantity} {line.unit}</li>)}</ul>
    <p>Freight and handling {money(row.freightCents,row.currency)} · Release total {money(row.totalCents,row.currency)}</p>
@@ -80,8 +85,11 @@ export function SplitReleases({ order, canOperate, finance, busy, run, reload }:
      const reason=window.prompt('Why cancel these units?')
      if(reason?.trim())void run('split.cancel',{orderId,windowId:row.windowId,revision:order.revision,line:line.sourceLine+1,quantity:Number(count),reason})
     }}>Cancel later quantity of {line.sku}{line.unit?` (${line.unit})`:''}</button>)}
+    {row.releaseId&&row.releaseStatus==='submitted'&&<button type="button" disabled={busy} onClick={()=>void run('order.approve',{orderId:row.releaseId})}>Approve &amp; reserve {row.windowId==='now'?'first':'later'} release</button>}
+    {row.releaseId&&row.releaseStatus==='reserving'&&!row.sourceOrderId&&<button type="button" disabled={busy} onClick={()=>void run('order.approve',{orderId:row.releaseId})}>Retry {row.windowId==='now'?'first':'later'} release reservation</button>}
     {row.sourceOrderId&&row.releaseStatus!=='cancelled'&&<button className="br-secondary" type="button" disabled={busy} onClick={()=>void run('order.refresh',{orderId:row.releaseId})}>Refresh {row.windowId==='now'?'first':'later'} release status</button>}
    </div>}
   </article>)}
+  {Boolean(rows?.length)&&acknowledgement&&<label><input type="checkbox" checked={acknowledgement.accepted} disabled={busy} onChange={event=>acknowledgement.change(event.target.checked)} />I accept the quantities, dates, freight and billing for these releases.</label>}
  </section>
 }

@@ -111,7 +111,8 @@
         "BARROW_TEST_SHARD=7/16 pnpm run test:api",
         "BARROW_TEST_SHARD=14/16 pnpm run test:api",
         "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs"
+        "node --test tests/site.test.mjs",
+        "node --test --test-concurrency=1 tests/journeys/order-splits.test.mjs"
       ]
     },
     {
