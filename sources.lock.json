@@ -694,6 +694,10 @@
       "sha256": "72e36af689c72df91182561a61dc7dd38fb9c607d1045499ebfeaf89f7e018ce",
       "executable": false
     },
+    "migrations/core/0083_nightly_scan_cursor.sql": {
+      "sha256": "0c3c836633364c63c17358aa225b55c33cda5f85d714c5ca1b1a34b2d599fe08",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "afbad85325b7a2d3c051346fc2b41a3c42dfa758ced0d3ea8ca35ad3d638ea42",
       "executable": false
