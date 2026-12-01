@@ -281,14 +281,14 @@ export function BarrowApp() {
           {activeTab === 'Orders' && <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>}
           {activeTab === 'Orders' && !supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
           {activeTab === 'Settings' && supplier && <OrderNoticePreferences/>}
-          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <ShopifyB2BMoveIn reload={reload} />}
           {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} />}
           {activeTab === 'Orders' && (legacySupplier||staffSelling||!staff&&purchasing) && <Quotes canApproveDiscount={legacySupplier||staff?.role==='sales-manager'} discountLimitCents={staff?.discountLimitCents} canQuoteDelivery={legacySupplier||staff?.role==='sales-manager'} canPurchase={legacySupplier||staffSelling||Boolean(state.actor.company?.rights.includes('purchaser'))} supplier={supplier} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} />}
-          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <BrandboomMoveIn reload={reload} />}
           {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance accounts={state.accounts} />}</>}
+          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <ShopifyB2BMoveIn reload={reload} />}
+          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <BrandboomMoveIn reload={reload} />}
           {activeTab === 'Settings' && state.actor.role==='owner' && <StorefrontSettings value={branding} onSaved={reload}/>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <><QboSettings accounts={state.accounts}/><XeroSettings accounts={state.accounts}/></>}
           {activeTab === 'Settings' && (state.actor.role==='owner'||staff?.entitlements?.includes('catalog-media')) && <CatalogMedia />}

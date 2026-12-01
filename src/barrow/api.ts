@@ -36,7 +36,7 @@ import { buyingProfileCommand, readBuyingProfiles, resolveBuyingProfile } from '
 import { accountFollowupCommand } from './account-followup'
 import { refreshCatalogIndex, searchCatalog } from './catalog-search'
 import {inviteWizUser} from './imports/wizcommerce-invitations'
-import {applyPepperi,previewPepperi} from './imports/pepperi'
+import {applyPepperi,previewPepperi} from './imports/pepperi-account-import'
 import {previewPlatform,applyPlatform,readPlatform} from './imports/platform-history'
 import {createDelta,compareDelta,signoffDelta,readDelta,listDeltas,rollbackDelta} from './imports/delta-session'
 import {runDeltaFeed} from './feeds/session'
@@ -384,8 +384,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/imports/shopify-b2b/preview'&&request.method==='POST')return json(await previewShopifyB2B(env,actor,await boundedJson(request,1700000)))
   if(path==='/api/barrow/imports/shopify-b2b/apply'&&request.method==='POST')return json(await applyShopifyB2B(env,actor,await boundedJson(request,1700000)))
   if(path==='/api/barrow/imports/nuorder-companies/preview'&&request.method==='POST')return json(await previewNuorderCompanies(env,actor,await boundedJson(request,5000000)))
-  if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,2000000)))
-  if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,2000000)))
+  if(path==='/api/barrow/imports/pepperi-accounts/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,2000000)))
+  if(path==='/api/barrow/imports/pepperi-accounts/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/nuorder-companies/apply'&&request.method==='POST')return json(await applyNuorderCompanies(request,env,actor,await boundedJson(request,5000000)))
   if(path==='/api/barrow/imports/brandboom'&&request.method==='GET')return json(await readPlatform(env,actor,'brandboom'))
   if(path==='/api/barrow/imports/brandboom/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,1500000),'brandboom'))
@@ -397,6 +397,9 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/imports/wizcommerce'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/wizcommerce/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2000000),'wizcommerce'))
   if(path==='/api/barrow/imports/wizcommerce/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2000000),'wizcommerce'))
+  if(path==='/api/barrow/imports/pepperi'&&request.method==='GET')return json(await readPlatform(env,actor,'pepperi'))
+  if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2*1024*1024),'pepperi'))
+  if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2*1024*1024),'pepperi'))
   if(path==='/api/barrow/imports/sparklayer'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/sparklayer/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/sparklayer/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2000000)))

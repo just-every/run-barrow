@@ -1,235 +1,191 @@
-import { Buffer } from 'node:buffer'
-import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index'
-import type { Bindings } from '../../auth.server'
-import { audit, commit } from '../access'
-import { companyEmail } from '../company-policy'
-import { fail, text, type Actor } from '../model'
+import { fail, text, type Price } from '../model'
 import { binaryWorkbook } from './nuorder-xls'
-import { platformOwner } from './platform-history'
-import { stableId, validateAccountValue, type AccountValue } from './validation'
+import { sourceQuantity } from './platform-csv'
+import { readPepperiOrder, type PepperiOrderFile } from './pepperi-xml'
+import type { PlatformSource } from './sparklayer'
+import type { AccountValue } from './validation'
 import { workbookSheets } from './wizcommerce'
 
-const system = 'pepperi'
+const columns = { id: 'Item Code', itemCode: 'Item Code', parentCode: 'Parent Code', internalId: 'Pepperi ID', casePack: 'Case Quantity', increment: 'Increment' }
+const maxWorkbookBytes = 512 * 1024
+const maxOrderBytes = 256 * 1024
 
-type PepperiInput = {
+export type PepperiInput = {
   tenant: string
-  workbook: { name: string; base64: string }
-  accounts: Record<string, { pierCustomerId: string; email?: string }>
-  columns?: Partial<Record<Column, string>>
+  items: { name: string; base64: string; sheet?: string; columns?: Partial<typeof columns> }
+  orders: PepperiOrderFile[]
+  currencyForSymbol?: string
+  customers?: Record<string, string>
+  variants?: Record<string, string>
 }
-type Candidate = { code: string; row: number; id: string; value: AccountValue }
-type SkippedField = { column: number; heading: string; populatedRows: number }
-type Reconciliation = {
-  source: { rows: number; accounts: number; totalsByCurrency: Record<string, never> }
-  planned: { accounts: number; totalsByCurrency: Record<string, never> }
-  repeatedRows: number
+type Item = {
+  row: number; id: string; itemCode: string; internalId: string; parentCode: string; parent: boolean; sku: string;
+  casePack?: number; increment?: number
 }
-export type PepperiReport = {
-  fingerprint: string
-  sourceRows: number
-  companies: Candidate[]
-  duplicates: string[]
-  skippedFields: SkippedField[]
-  reconciliation: Reconciliation
-  errors: string[]
+type OrderReport = {
+  name: string; id: string; customerId: string; accountId: string; currency: string; status: string; quantity: number;
+  lineCount: number; totalCents: number; plannedTotalCents: number; shippingCents: number
+}
+export type PepperiSource = {
+  sheet: string; columns: string[]; items: Item[]; orders: OrderReport[]; errors: string[];
+  customers: Array<{ id: string; accountId: string }>
 }
 
-const columnNames = {
-  code: ['Account ID', 'ExternalID'],
-  name: ['Name', 'Account Name'],
-  email: ['Email', 'Email Address', 'E-mail'],
-  city: ['City'],
-  state: ['State'],
-}
-type Column = keyof typeof columnNames
+async function readItems(file: PepperiInput['items']) {
+  const name = text(file?.name, 'Pepperi item workbook filename', 200)
+  if (typeof file.base64 !== 'string' || file.base64.length > 4 * Math.ceil(maxWorkbookBytes / 3) || !/\.xlsx?$/i.test(name))
+    fail('IMPORT_WORKBOOK', 'Supply a Pepperi XLSX or XLS workbook of at most 512 KiB.', 400)
+  const sheets = /\.xls$/i.test(name) ? binaryWorkbook(file) : await workbookSheets(file)
+  const sheetName = file.sheet ? text(file.sheet, 'Pepperi worksheet name', 100) : sheets.length === 1 ? sheets[0].sheet : ''
+  const sheet = sheets.find(candidate => candidate.sheet === sheetName)
+  if (!sheet) fail('IMPORT_SHEET', 'Enter the exact worksheet name from the item export.', 400)
+  const [header, ...data] = sheet.data
+  if (!header?.length || header.length > 100 || header.some(cell => typeof cell !== 'string' || !cell.trim() || cell.length > 100) || new Set(header).size !== header.length)
+    fail('IMPORT_COLUMNS', 'The item export needs distinct, nonempty column headings.', 400)
+  if (data.length > 500) fail('IMPORT_ROWS', 'Supply at most 500 item rows per workbook.', 400)
+  const headings = header as string[]
+  const selection = { ...columns, ...file.columns }
+  for (const [key, heading] of Object.entries(file.columns ?? {}))
+    if (!Object.hasOwn(columns, key) || !headings.includes(heading))
+      fail('IMPORT_COLUMNS', `Item mapping ${key} must name an exact workbook heading.`, 400)
+  if (!headings.includes(selection.id))
+    fail('IMPORT_COLUMNS', `The item key column "${selection.id}" is missing. Select a column from your export.`, 400)
 
-async function readSource(input: PepperiInput) {
-  const tenant = stableId(input?.tenant, 'Pepperi organization ID')
-  const file = input?.workbook
-  if (!file || typeof file.name !== 'string' || file.name.length > 200 || typeof file.base64 !== 'string')
-    fail('IMPORT_WORKBOOK', 'Choose a Pepperi Accounts XLS or XLSX workbook.', 400)
-  const sheets = /\.xls$/i.test(file.name) ? binaryWorkbook(file) : await workbookSheets(file)
-  if (sheets.length !== 1)
-    fail('IMPORT_SHEET', 'Supply the single-sheet Pepperi Accounts export for standalone customers.', 400)
-  const { data } = sheets[0]
-  if (data.length > 501) fail('IMPORT_ROWS', 'Supply at most 500 worksheet rows after the header.', 400)
-  const rows = data.slice(1)
-  const width = Math.max(...data.map(row => row.length), 0)
-  const headers = Array.from({ length: width }, (_, index) => {
-    const cell = data[0]?.[index]
-    return typeof cell === 'string' ? cell.trim() : ''
-  })
-  if (headers.some(header => header.length > 160 || /[\u0000-\u001f\u007f]/u.test(header)))
-    fail('IMPORT_COLUMNS', 'Use workbook headers of at most 160 characters without line breaks or control characters.', 400)
-  const namedHeaders = headers.filter(Boolean)
-  if (new Set(namedHeaders).size !== namedHeaders.length)
-    fail('IMPORT_COLUMNS', 'Pepperi Accounts headers must be unique.', 400)
-  const choices = input.columns ?? {}
-  if (typeof choices !== 'object' || Array.isArray(choices) ||
-      Object.entries(choices).some(([key, name]) => !Object.hasOwn(columnNames, key) || typeof name !== 'string' || !namedHeaders.includes(name)))
-    fail('IMPORT_COLUMNS', 'Custom code, name, email, city and state mappings must name existing workbook headers.', 400)
-  const column = (names: string[], required = false) => {
-    const indexes = names.map(name => headers.indexOf(name)).filter(index => index >= 0)
-    if (indexes.length > 1 || required && !indexes.length)
-      fail('IMPORT_COLUMNS', `Use one Pepperi column named ${names.join(' or ')}.`, 400)
-    return indexes[0] ?? -1
-  }
-  const selected = (key: Column, required = false) => column(choices[key] ? [choices[key]] : columnNames[key], required)
-  const codes = selected('code', true)
-  const names = selected('name', true)
-  const emails = selected('email')
-  const cities = selected('city')
-  const states = selected('state')
-  const parents = column(['Parent ExID', 'ParentExternalID', 'Parent External ID'])
-  const used = [codes, names, emails, cities, states, parents].filter(index => index >= 0)
-  const mapped = new Set(used)
-  if (used.length !== mapped.size) fail('IMPORT_COLUMNS', 'Map each workbook header to only one account field.', 400)
-  const populated = (cell: unknown) => cell != null && cell !== ''
-  const skippedFields = headers.flatMap((heading, index) => {
-    if (mapped.has(index)) return []
-    const populatedRows = rows.filter(cells => populated(cells[index])).length
-    return heading || populatedRows ? [{ column: index + 1, heading, populatedRows }] : []
-  })
-  const mappings = input.accounts
-  if (!mappings || typeof mappings !== 'object' || Array.isArray(mappings))
-    fail('IMPORT_MAPPING', 'Supply the exact Pier customer ID for each Pepperi Account ID.', 400)
-
-  const companies = new Map<string, Candidate>()
-  const emailRows = new Map<string, number>()
-  const pierRows = new Map<string, number>()
-  const duplicates: string[] = []
-  let sourceRows = 0
-  for (const [index, cells] of rows.entries()) {
-    if (!cells.some(populated)) continue
-    sourceRows++
+  const rows = data.flatMap((cells, index) => {
+    if (!cells.some(cell => cell != null && cell !== '')) return []
     const row = index + 2
-    const label = `Pepperi worksheet row ${row}`
-    const get = (column: number) => {
-      const value = cells[column]
+    const field = (key: keyof typeof columns) => {
+      const value = cells[headings.indexOf(selection[key])]
       if (value == null) return ''
-      if (typeof value !== 'string') fail('IMPORT_CELL', `${label}: ${headers[column]} must be text.`, 400)
-      return value.trim()
+      if (typeof value !== 'string' && typeof value !== 'number')
+        fail('IMPORT_CELL', `Item row ${row} ${selection[key]} requires text or a number.`, 400)
+      if (String(value).length > 200) fail('IMPORT_CELL', `Item row ${row} ${selection[key]} exceeds 200 characters.`, 400)
+      return String(value).trim()
     }
-    if (get(parents)) fail('IMPORT_BRANCH', `${label}: parent accounts and branches need separate review.`, 400)
-    const code = text(get(codes), `${label} Account ID`, 100)
-    const mapping = Object.hasOwn(mappings, code) && mappings[code]
-    if (!mapping || typeof mapping !== 'object' || Array.isArray(mapping) ||
-        Object.keys(mapping).some(key => key !== 'pierCustomerId' && key !== 'email'))
-      fail('IMPORT_MAPPING', `${label} (${code}): supply a Pier customer ID in the account mapping.`, 400)
-
-    const exportedEmail = companyEmail(get(emails))
-    const mappedEmail = typeof mapping.email === 'string' ? companyEmail(mapping.email) : ''
-    if ((mapping.email !== undefined && !mappedEmail) || (exportedEmail && mappedEmail && exportedEmail !== mappedEmail))
-      fail('IMPORT_EMAIL', `${label} (${code}): supply an email only for a blank export field or use the same email as the workbook.`, 400)
-    const city = get(cities), state = get(states)
-    let value: AccountValue
-    try {
-      value = validateAccountValue({
-        name: get(names), email: exportedEmail || mappedEmail, pierCustomerId: mapping.pierCustomerId,
-        termsDays: 0, minimumCents: 0, prices: [], lifecycle: 'on-hold',
-        providerReferences: { pepperi: code }, ...(city && { city }), ...(state && { state }),
-      })
-    } catch (error) {
-      fail('IMPORT_ACCOUNT', `${label} (${code}): ${(error as Error).message}`, 400)
+    const id = text(field('id'), `Item row ${row} key`, 200)
+    const rules: Pick<Price, 'casePack' | 'increment'> = {}
+    for (const key of ['casePack', 'increment'] as const) {
+      const value = field(key).replace(/\.0+$/, '')
+      if (!value || value === '0') continue
+      const quantity = sourceQuantity(value, `Item row ${row} ${selection[key]}`)
+      if (quantity > 10000) fail('IMPORT_QUANTITY', `Item row ${row} ${selection[key]} exceeds 10000 units.`, 400)
+      rules[key] = quantity
     }
-    const previous = companies.get(code)
-    if (previous) {
-      if (canonicalJson(previous.value) !== canonicalJson(value))
-        fail('IMPORT_DUPLICATE', `${label} conflicts with row ${previous.row} for Account ID ${code}.`, 400)
-      duplicates.push(`Row ${row} repeats the account data from row ${previous.row} (${code}).`)
-      continue
+    return [{ row, id, itemCode: field('itemCode'), internalId: field('internalId'), parentCode: field('parentCode'), ...rules }]
+  })
+  if (!rows.length) fail('IMPORT_EMPTY', 'Supply at least one Pepperi item row.', 400)
+  const keys = [rows.map(row => row.id), rows.map(row => row.itemCode).filter(Boolean), rows.map(row => row.internalId).filter(Boolean)]
+  if (keys.some(values => new Set(values).size !== values.length))
+    fail('IMPORT_DUPLICATE', 'Pepperi item keys and item codes must be unique in the export.', 400)
+  const selected = new Set(Object.values(selection))
+  const unprojected = headings.filter(heading => !selected.has(heading))
+  return { sheet: sheet.sheet, headings, rows, unprojected, otherSheets: sheets.filter(candidate => candidate !== sheet).map(candidate => candidate.sheet), artifact: { name, base64: file.base64 } }
+}
+
+function mapping(input: unknown, label: string) {
+  if (input === undefined) return new Map<string, string>()
+  if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length > 500)
+    fail('IMPORT_MAPPING', `Supply ${label} mappings as source keys and exact Barrow IDs.`, 400)
+  const pairs = Object.entries(input).map(([key, value]) => [text(key, `${label} source key`, 200), text(value, `${label} target`, 160)] as const)
+  const mappings = new Map(pairs)
+  if (mappings.size !== pairs.length) fail('IMPORT_MAPPING', `The ${label} mappings repeat a source key.`, 400)
+  return mappings
+}
+
+export async function parsePepperi(input: PepperiInput): Promise<PlatformSource> {
+  const tenant = text(input?.tenant, 'Source tenant', 100)
+  const customerMap = mapping(input.customers, 'customer')
+  const variantMap = mapping(input.variants, 'variant')
+  const symbol = input.currencyForSymbol === undefined ? '' : text(input.currencyForSymbol, 'Currency for symbols', 3)
+  if (symbol && !/^[A-Z]{3}$/.test(symbol)) fail('IMPORT_CURRENCY', 'Enter a three-letter ISO currency code.', 400)
+  if (!Array.isArray(input.orders) || !input.orders.length || input.orders.length > 30)
+    fail('IMPORT_SOURCE', 'Supply one to 30 Pepperi outbound order XML files.', 400)
+  const encoder = new TextEncoder()
+  const orderBytes = input.orders.reduce((size, file) => size + (typeof file?.xml === 'string' ? encoder.encode(file.xml).length : 0), 0)
+  if (orderBytes > maxOrderBytes) fail('IMPORT_SIZE', 'The order XML files exceed 256 KiB in total.', 400)
+
+  const workbook = await readItems(input.items)
+  const parentCodes = new Set(workbook.rows.map(row => row.parentCode).filter(Boolean))
+  const errors: string[] = []
+  const usedSkus = new Set<string>()
+  const items = workbook.rows.map((row): Item => {
+    const parent = parentCodes.has(row.itemCode || row.id)
+    const sku = parent ? '' : variantMap.get(row.id) ?? ''
+    if (row.parentCode && parent) errors.push(`Item ${row.id} is both a parent style and a child variant.`)
+    if (!parent && !sku) errors.push(`Map Pepperi variant ${row.id} to a Barrow SKU.`)
+    if (sku && usedSkus.has(sku)) errors.push(`Barrow SKU ${sku} is mapped to more than one Pepperi variant.`)
+    if (sku) usedSkus.add(sku)
+    return { ...row, parent, sku }
+  })
+  const itemCodes = new Map(items.filter(item => item.itemCode).map(item => [item.itemCode, item]))
+  const itemIds = new Map(items.map(item => [item.id, item]))
+  const internalIds = new Map(items.filter(item => item.internalId).map(item => [item.internalId, item]))
+  const files = input.orders.map(file => readPepperiOrder(file, symbol))
+  const symbols = new Set(files.map(file => file.sourceFacts.sourceCurrency).filter(value => value && !/^[A-Za-z]{3}$/.test(value)))
+  if (symbols.size > 1) fail('IMPORT_CURRENCY', 'Split files with different currency symbols into separate Pepperi batches.', 400)
+  if (files.reduce((count, file) => count + file.lines.length, 0) > 500)
+    fail('IMPORT_ROWS', 'Supply at most 500 combined Pepperi order lines.', 400)
+  const docIds = new Set<string>()
+  const customers = new Map<string, string>()
+  const documents: PlatformSource['documents'] = []
+  const orders = files.map(file => {
+    const { id, customerId, currency, sourceQuantity, totalCents, plannedTotalCents, shippingCents, status, date, sourceFacts } = file
+    for (const [kind, key] of [['display', id], ['external', sourceFacts.externalId], ['internal', sourceFacts.internalId]]) {
+      if (key && docIds.has(`${kind}:${key}`)) fail('IMPORT_DUPLICATE', `The batch repeats Pepperi order ${id}.`, 400)
+      if (key) docIds.add(`${kind}:${key}`)
     }
-    const emailRow = emailRows.get(value.email), pierRow = pierRows.get(value.pierCustomerId)
-    if (emailRow || pierRow)
-      fail('IMPORT_DUPLICATE', `${label} shares an email or Pier customer ID with row ${emailRow || pierRow}.`, 400)
-    emailRows.set(value.email, row)
-    pierRows.set(value.pierCustomerId, row)
-    const id = `pepperi-${sha256(canonicalJson([tenant, code]))}`
-    companies.set(code, { code, row, id, value })
+    const accountId = customerMap.get(customerId) ?? ''
+    customers.set(customerId, accountId)
+    const lines = file.lines.flatMap(line => {
+      const byCode = itemCodes.get(line.itemCode)
+      const byId = internalIds.get(line.itemInternalId)
+      const item = byCode ?? byId
+      if (item && ((item.itemCode && line.itemCode && item.itemCode !== line.itemCode) ||
+          (item.internalId && line.itemInternalId && item.internalId !== line.itemInternalId))) {
+        errors.push(`Order ${id} has conflicting Pepperi item references on line ${line.row}.`)
+        return []
+      }
+      if (!item || item.parent) {
+        errors.push(`Order ${id} line ${line.row} references ${line.itemCode || line.itemInternalId}, which has no sellable item row.`)
+        return []
+      }
+      return item.sku ? [{
+        sku: item.sku, quantity: line.quantity, unitCents: line.unitCents, row: line.row, original: line.original,
+      }] : []
+    })
+    errors.push(...file.errors)
+    if (accountId && lines.length === file.lines.length && !file.errors.length)
+      documents.push({ id, accountId, type: 'order', currency, totalCents: plannedTotalCents, shippingCents, status, date, tracking: '', sourceFacts, lines, originals: [] })
+    return { name: file.artifact.name, id, customerId, accountId, currency, status, quantity: sourceQuantity, lineCount: file.lines.length, totalCents, plannedTotalCents, shippingCents }
+  })
+  for (const [id, accountId] of customers) if (!accountId) errors.push(`Map Pepperi customer ${id} to a Barrow account.`)
+  for (const [id] of customerMap) if (!customers.has(id)) errors.push(`Customer mapping ${id} has no corresponding order in this batch.`)
+  for (const [id] of variantMap) if (!itemIds.has(id) || itemIds.get(id)?.parent) errors.push(`Variant mapping ${id} has no sellable workbook row.`)
+
+  const retainedFields = [...new Set(files.flatMap(file => [...file.retainedFields]))].sort()
+  const reportedFields = retainedFields.slice(0, 30).map(path => `Order field “${path}” is retained in the XML only.`)
+  if (retainedFields.length > reportedFields.length)
+    reportedFields.push(`${retainedFields.length - reportedFields.length} additional field paths are retained in the original XML only.`)
+  return {
+    system: 'pepperi', tenant, documents, lists: [], artifacts: [workbook.artifact, ...files.map(file => file.artifact)],
+    pepperi: { sheet: workbook.sheet, columns: workbook.headings, items, orders, errors, customers: [...customers].map(([id, accountId]) => ({ id, accountId })) },
+    rejectedFields: [...workbook.unprojected.map(heading => `Item column “${heading}” is retained in the workbook only.`),
+      ...workbook.otherSheets.map(sheet => `Worksheet “${sheet}” is retained in the workbook only.`), ...reportedFields],
+    scope: { from: null, to: null, filters: [], fullTenant: false }, incomplete: true,
+    missing: ['Only the uploaded items and orders are included. Set up customer accounts and current price books separately in Accounts or with the Move in trade-account CSV.',
+      'These exports supply no saved lists.'],
   }
-  if (!companies.size || companies.size > 200) fail('IMPORT_ROWS', 'Supply between 1 and 200 distinct Pepperi accounts.', 400)
-  for (const code of Object.keys(mappings))
-    if (!companies.has(code)) fail('IMPORT_MAPPING', `The account mapping includes ${code}, which is absent from the workbook.`, 400)
+}
 
-  const candidates = [...companies.values()]
-  const workbook = { name: file.name, base64: file.base64, sha256: sha256(Buffer.from(file.base64, 'base64')) }
-  const fingerprint = sha256(canonicalJson([system, 1, tenant, workbook.sha256, used, candidates]))
-  const reconciliation = {
-    source: { rows: sourceRows, accounts: companies.size, totalsByCurrency: {} },
-    planned: { accounts: candidates.length, totalsByCurrency: {} },
-    repeatedRows: duplicates.length,
+export function checkPepperiTargets(source: PepperiSource, accounts: Map<string, AccountValue>, errors: string[]) {
+  errors.push(...source.errors)
+  const targets = new Set([...accounts.values()].flatMap(account => account.prices.map(price => price.sku)))
+  const mapped = source.items.filter(item => item.sku && targets.has(item.sku))
+  for (const item of source.items)
+    if (item.sku && !targets.has(item.sku)) errors.push(`Mapped SKU ${item.sku} for Pepperi item ${item.id} has no current Barrow account price.`)
+  return {
+    accounts: [...accounts].map(([id, account]) => ({ id, name: account.name })),
+    skus: [...targets].sort(),
+    mapped,
   }
-  const report: PepperiReport = { fingerprint, sourceRows, companies: candidates, duplicates, skippedFields, reconciliation, errors: [] }
-  const sourceJson = JSON.stringify({ workbook, accounts: candidates.map(({ id, value }) => ({ accountId: id, email: value.email })) })
-  const reportJson = JSON.stringify(report)
-  if (Buffer.byteLength(sourceJson) + Buffer.byteLength(reportJson) > 1_900_000)
-    fail('IMPORT_SIZE', 'Split the workbook into smaller batches to retain the source and review together.', 400)
-  return { tenant, report, sourceJson, reportJson }
-}
-
-// Use the same identity checks for the read-only preview and the apply transaction.
-const conflicts = `SELECT json_extract(c.value,'$.row') AS row FROM json_each(?) c WHERE
-  EXISTS(SELECT 1 FROM bw_accounts a WHERE a.id=json_extract(c.value,'$.id')
-    OR json_extract(a.value_json,'$.email')=json_extract(c.value,'$.value.email')
-    OR json_extract(a.value_json,'$.pierCustomerId')=json_extract(c.value,'$.value.pierCustomerId'))
-  OR EXISTS(SELECT 1 FROM bw_company_members m WHERE m.state IN ('invited','active')
-    AND m.email_key=json_extract(c.value,'$.value.email'))
-  OR EXISTS(SELECT 1 FROM bw_platform_imports p, json_each(p.scope_json) scope
-    WHERE p.system='pepperi' AND scope.value=json_extract(c.value,'$.id'))`
-
-type Receipt = { id: string; actor_id: string; retired: number }
-function receipt(db: D1Database, fingerprint: string) {
-  return db.prepare("SELECT id,actor_id,report_json='{}' AS retired FROM bw_platform_imports WHERE system=? AND fingerprint=?")
-    .bind(system, fingerprint).first<Receipt>()
-}
-
-function replay(saved: Receipt, actor: Actor, report: PepperiReport) {
-  if (saved.retired) fail('IMPORT_RETIRED', 'This Pepperi import was retired after erasure.')
-  if (saved.actor_id !== actor.id) fail('IMPORT_RESTORED', 'This Pepperi import approval belongs to a previous owner identity.')
-  return { ...report, id: saved.id, replayed: true }
-}
-
-export async function previewPepperi(env: Bindings, actor: Actor, input: PepperiInput) {
-  platformOwner(actor)
-  const { report } = await readSource(input)
-  const saved = await receipt(env.DB, report.fingerprint)
-  if (saved) return replay(saved, actor, report)
-  const { results } = await env.DB.prepare(conflicts).bind(JSON.stringify(report.companies)).all<{ row: number }>()
-  return { ...report, errors: results.map(({ row }) =>
-    `Row ${row} matches an existing or retired account ID, email, or Pier customer ID. Manage that account in Accounts.`) }
-}
-
-export async function applyPepperi(env: Bindings, actor: Actor, input: PepperiInput & { fingerprint: string; reason: string }) {
-  platformOwner(actor)
-  const { tenant, report, sourceJson, reportJson } = await readSource(input)
-  const reason = text(input.reason, 'Approval reason', 1000)
-  if (report.fingerprint !== input.fingerprint) fail('IMPORT_CHANGED', 'Source or mappings changed. Review a new Pepperi preview.')
-  const db = env.DB
-  const saved = await receipt(db, report.fingerprint)
-  if (saved) return replay(saved, actor, report)
-  const id = crypto.randomUUID()
-  const rows = JSON.stringify(report.companies)
-  try {
-    await commit(db, actor, [
-      db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN NOT EXISTS(${conflicts}) THEN 1 ELSE 0 END`).bind(rows),
-      db.prepare(`INSERT INTO bw_accounts(id,value_json,revision)
-        SELECT json_extract(value,'$.id'),json_extract(value,'$.value'),? FROM json_each(?)`).bind(report.fingerprint, rows),
-      // Only explicit native company invitations may grant access to imported accounts.
-      db.prepare(`INSERT INTO bw_company_legacy_accounts(account_id)
-        SELECT json_extract(value,'$.id') FROM json_each(?)`).bind(rows),
-      db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)')
-        .bind(id, report.fingerprint, system, tenant, JSON.stringify(report.companies.map(company => company.id)),
-          sourceJson, reportJson, actor.id, new Date().toISOString()),
-      audit(db, actor, id, 'import.approved', {
-        source: system, revision: report.fingerprint, reason: JSON.stringify({ reason, ...report.reconciliation }),
-      }),
-    ])
-  } catch (error) {
-    const winner = await receipt(db, report.fingerprint)
-    if (winner) return replay(winner, actor, report)
-    if (/CHECK constraint|UNIQUE constraint/.test((error as Error).message))
-      fail('IMPORT_CHANGED', 'An account ID, email or Pier customer ID is already in use, or your access changed. Preview again.')
-    throw error
-  }
-  return { ...report, id, replayed: false }
 }
