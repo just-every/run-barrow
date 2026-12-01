@@ -143,7 +143,7 @@ export function ShopifyB2BMoveIn({ reload }: { reload: () => Promise<void> }) {
         onClick={() => void run(preview)}>Preview Shopify B2B import</button></div>
     </>}
     {error && <Notice error>{error}</Notice>}
-    {review && <div className="br-stack" role="region" aria-label="Shopify B2B preview">
+    {review && <div className="br-stack" role="region" aria-label="Shopify B2B preview" style={{ overflowWrap: 'anywhere' }}>
       <h3>Review Shopify B2B import</h3>
       <p>{review.source.selected} selected, {review.source.skipped} skipped. {review.planned.accounts} accounts to create on hold,
         {' '}{review.planned.preserved} to preserve, {review.planned.shipTos} ship-to locations to create.</p>
