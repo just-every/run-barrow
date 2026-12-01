@@ -54,6 +54,7 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  if(method==='GET'&&(relative==='order-notice-preferences'||relative==='order-notices'||/^order-notices\/[-a-zA-Z0-9_]+\/source$/.test(relative))&&role!=='analyst')return
  if(role==='analyst')return denied(env,actor,path)
  if(method==='GET'&&(['accounts','orders/history','orders/search','followups'].includes(relative)||/^accounts\/by-id\/[^/]+$/.test(relative)))return
+ if(method==='GET'&&/^order-release-groups\/[a-f0-9]{64}$/.test(relative))return
  if(method==='GET'&&/^orders\/[-A-Za-z0-9_]+(?:\/(tracking|followthrough|timeline|document|terms-signature|confirmations(?:\/[1-9]\d*\.(csv|pdf))?))?$/.test(relative))return
  if(method==='POST'&&['confirmations/selection','confirmations/export.csv'].includes(relative))return
  if(method==='GET'&&/^payments(?:\/[-a-zA-Z0-9_]+)?$/.test(relative)&&(role==='finance'||selling.includes(role)))return
@@ -98,6 +99,10 @@ const commandRoles:Record<string,string[]>={
 export async function staffCommandGate(env:Bindings,actor:Actor,type:string,p:any) {
  if(!actor.staff)return
  const grant=actor.staff
+ if(type==='order.release-approve') {
+  if(commandRoles['order.approve'].includes(grant.role)&&grant.warehouses==='all')return
+  return denied(env,actor,type)
+ }
  if(type.startsWith('application.')) {
   if(applicationAccess(actor)==='review' && ['application.request-information','application.approve','application.decline'].includes(type)) return
   return denied(env,actor,type)

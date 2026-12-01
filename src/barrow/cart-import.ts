@@ -1,12 +1,12 @@
 import { resolveBuyingProfile } from './buying-profiles'
-import { requireCompanyRight } from './company-policy'
+import { companyLocationAllowed, requireCompanyRight } from './company-policy'
 // ORD-001: quick add, pasted lines, CSV uploads and filled order forms all pass through this one server preview.
 // It never writes a record: the buyer resolves every problem, chooses merge or replace, and the pad prepares the
 // resulting cart through order.prepare, which re-checks prices, rules and stock.
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { catalogue, decimal } from './pier'
-import { fail, supplierDate, text, type Account } from './model'
+import { fail, Problem, supplierDate, text, type Account, type Actor } from './model'
 import { now } from './clock'
 import { priceLine } from './pricing'
 import { convertQuantity, formatMicro, quantityMicro, sellingUnits } from './units'
@@ -15,12 +15,15 @@ import { prepareLines } from './unit-lines'
 import { groupStyles, oneSize } from './ui/styles'
 import { cellValue, csvText, parseCsv, parsePaste } from './cart-csv'
 import { listCsv, readList } from './lists'
+import { readLocations } from './locations'
+import { purchaseDetails } from './purchase'
 
 type Offer = Awaited<ReturnType<typeof catalogue>>['items'][number]
 type Entry = { ref: string; code?: string; quantity: string; unit?: string; buyerSku?: string; error?: string }
 type Line = { key: string; sku: string; unit: string; quantity: bigint; cart: bigint; refs: string[]; parts: string[]; buyerSku?: string }
 const maxLines = 100
 const hidden = (code: string) => `${code} is not on this account’s price list.`
+const deliveryColumns = ['shipToId', 'requestedDate', 'cancelAfter', 'po'] as const
 
 /** A SKU matches exactly, then ignoring case when that is unambiguous; otherwise a Pier barcode matches exactly. */
 export function resolveCode(offers: Offer[], code: string) {
@@ -34,6 +37,7 @@ function entries(offers: Offer[], p: any): { layout: 'paste' | 'vertical' | 'mat
  if (typeof p.paste === 'string') return { layout: 'paste', rows: parsePaste(p.paste).map((cells, index) => ({ ref: String(index + 1), code: cells[0], quantity: cells[1] ?? '', unit: cells[2], ...(cells.length > 3 ? { error: 'Use "code quantity [unit]" on each line.' } : {}) })) }
  if (typeof p.csv !== 'string') fail('INPUT', 'Paste lines or upload a CSV.', 400)
  const [header = [], ...data] = parseCsv(p.csv), names = header.map(name => name.trim().toLowerCase())
+ if (names.includes('shiptoid')) fail('CART_CSV', 'Upload the multi-delivery form from the release pad to keep each ship-to, window and PO.', 400)
  const at = (name: string) => names.indexOf(name), get = (row: string[], name: string) => at(name) < 0 ? '' : cellValue(row[at(name)] ?? '')
  if (at('quantity') >= 0 && (at('sku') >= 0 || at('barcode') >= 0)) return { layout: 'vertical', rows: data.map((row, index) => {
   const sku = get(row, 'sku'), barcode = get(row, 'barcode'), entry: Entry = { ref: String(index + 2), quantity: get(row, 'quantity'), unit: get(row, 'unit') || undefined, buyerSku: get(row, 'buyersku') || undefined }
@@ -121,7 +125,7 @@ export async function previewCart(selected: Account, offered: Awaited<ReturnType
 
 /** The working cart as a fillable order form: one row per variant, or one row per style with a column per size. */
 export function orderForm(selected: Account, offers: Offer[], p: any) {
- const layout = p.layout === 'matrix' ? 'matrix' : p.layout === 'vertical' ? 'vertical' : fail('INPUT', 'Choose the vertical or matrix order form.', 400)
+ const layout = p.layout === 'matrix' || p.layout === 'deliveries' || p.layout === 'vertical' ? p.layout : fail('INPUT', 'Choose an order form layout.', 400)
  const cart = new Map<string, string>((Array.isArray(p.cart) ? p.cart : []).filter((line: any) => line && typeof line.sku === 'string').map((line: any) => [`${line.sku}|${line.unit ?? offers.find(offer => offer.sku === line.sku)?.unit}`, String(line.quantity)]))
  const price = (cents: number) => `${Math.trunc(cents/100)}.${String(cents%100).padStart(2,'0')}`
  const currency=selected.value.currency??'USD'
@@ -131,8 +135,83 @@ export function orderForm(selected: Account, offers: Offer[], p: any) {
   if ([...cart.keys()].some(key => { const [sku, unit] = key.split('|'); return offers.find(offer => offer.sku === sku)?.unit !== unit })) fail('UNIT', 'The matrix form holds base units only. Download the vertical form for selling-unit lines.', 400)
   const { rows: styles, columns } = groupStyles(offers)
   rows = [['style', 'name', ...columns], ...styles.map(style => [style.key, style.name, ...columns.map(size => style.cells[size] ? cart.get(`${style.cells[size].sku}|${style.cells[size].unit}`) ?? '' : '')])]
+  if (layout === 'deliveries') {
+   if (rows.length > 501) fail('CART_CSV', 'This assortment exceeds the 500-row form limit. Use the release pad to allocate the cart.', 400)
+   rows[0].unshift(...deliveryColumns)
+   for (const row of rows.slice(1)) row.unshift('', '', '', '')
+  }
  }
  return { filename: `barrow-order-form-${selected.id}-${layout}.csv`, currency, csv: csvText(rows) }
+}
+
+async function previewDeliveryForm(env: Bindings, actor: Actor, selected: Account, offered: Awaited<ReturnType<typeof catalogue>>, p: any) {
+ if (typeof p.csv !== 'string') fail('CART_CSV', 'Upload a multi-delivery matrix order form.', 400)
+ if (p.mode !== undefined && p.mode !== 'merge' && p.mode !== 'replace') fail('INPUT', 'Choose merge or replace.', 400)
+ const [header = [], ...data] = parseCsv(p.csv)
+ const names = header.map(name => name.trim().toLowerCase())
+ const metadata = deliveryColumns.map(name => names.indexOf(name.toLowerCase()))
+ const matrixColumns = header.map((_, index) => index).filter(index => !metadata.includes(index))
+ const { columns: sizes } = groupStyles(offered.items)
+ const supported = new Set(['style', 'name', ...sizes.map(size => size.toLowerCase())])
+ const rejected = matrixColumns.filter(index => !supported.has(names[index])).map(index => header[index])
+ if (rejected.length) fail('CART_CSV', `Unrecognized matrix columns: ${rejected.join(', ')}. Download the current form.`, 400)
+ if (metadata.includes(-1) || !names.includes('style') || !names.some(name => sizes.some(size => size.toLowerCase() === name)) || new Set(names).size !== names.length)
+  fail('CART_CSV', 'Use one column each for shipToId, requestedDate, cancelAfter, PO and style, and include the size columns.', 400)
+ const locations = new Map((await readLocations(env.DB, actor, selected.id))
+  .filter(location => location.kind === 'ship-to' && !location.archived).map(location => [location.id, location]))
+ const member = await requireCompanyRight(env.DB, actor, selected.id, 'purchaser')
+ const today = supplierDate(await now()), problems: string[] = []
+ const grouped = new Map<string, { shipToId: string; reference: string; requestedDate: string; cancelAfter: string; rows: string[][]; rowNumbers: number[] }>()
+ for (const [index, row] of data.entries()) {
+  const rowNumber = index + 2
+  if (row.slice(header.length).some(cell => cell.trim())) { problems.push(`Row ${rowNumber}: values appear outside the header columns.`); continue }
+  const cells = matrixColumns.map(column => row[column] ?? '')
+  if (!matrixColumns.some(column => !['style', 'name'].includes(names[column]) && !/^0*(?:\.0+)?$/.test(cellValue(row[column] ?? '')))) continue
+  try {
+   const [shipToId, requestedDate, cancelAfter, reference] = metadata.map(column => cellValue(row[column] ?? ''))
+   if (!locations.has(shipToId) || (member && !companyLocationAllowed(member, shipToId))) fail('LOCATION', 'Use a current ship-to ID permitted for your account.', 400)
+   purchaseDetails({ requestedDate: text(requestedDate, 'Requested delivery date', 10), cancelAfter: text(cancelAfter, 'Cancel-after date', 10) }, today)
+   text(reference, 'Purchase order reference', 100)
+   const key = JSON.stringify([shipToId, requestedDate, cancelAfter, reference])
+   const group = grouped.get(key) ?? { shipToId, reference, requestedDate, cancelAfter, rows: [], rowNumbers: [] }
+   group.rows.push(cells); group.rowNumbers.push(rowNumber); grouped.set(key, group)
+  } catch (error) {
+   if (!(error instanceof Problem)) throw error
+   problems.push(`Row ${rowNumber}: ${error.message}`)
+  }
+ }
+ if (grouped.size < 2 || grouped.size > 8) problems.push('Fill quantities for two to eight releases with distinct ship-to, window or PO values.')
+ const releases = []
+ for (const { rows, rowNumbers, ...release } of [...grouped.values()].slice(0, 8)) {
+  const preview = await previewCart(selected, offered, { mode: 'replace', csv: csvText([matrixColumns.map(index => header[index]), ...rows]) })
+  for (const row of preview.rows.filter(row => row.status === 'error')) {
+   const [line, size] = row.ref.split(':')
+   problems.push(`Row ${rowNumbers[Number(line) - 2]}, size ${size}: ${row.message}`)
+  }
+  for (const line of preview.lines) if (line.problem) problems.push(`PO ${release.reference}: ${line.problem}`)
+  if (preview.blocked) problems.push(`PO ${release.reference}: ${preview.blocked}`)
+  releases.push({ ...release, shipToName: locations.get(release.shipToId)!.value.name, lines: preview.lines,
+   merchandiseCents: preview.totalCents, minimumCents: preview.minimumCents })
+ }
+ const totals = new Map<string, { sku: string; unit: string; quantity: bigint; buyerSku?: string }>()
+ for (const line of [...releases.flatMap(release => release.lines), ...(p.mode === 'merge' && Array.isArray(p.cart) ? p.cart : [])]) {
+  try {
+   const sku = text(line?.sku, 'SKU', 100), unit = line.unit ?? offered.items.find(item => item.sku === sku)?.unit
+   if (!unit) fail('PRICE', hidden(sku), 400)
+   const key = JSON.stringify([sku, unit]), quantity = quantityMicro(line.quantity), previous = totals.get(key)
+   totals.set(key, { sku, unit, quantity: quantity + (previous?.quantity ?? 0n), buyerSku: line.buyerSku ?? previous?.buyerSku })
+  } catch (error) {
+   if (!(error instanceof Problem)) throw error
+   problems.push(error.message)
+  }
+ }
+ const cart = [...totals.values()].map(line => ({ ...line, quantity: Number(formatMicro(line.quantity)) }))
+ if (releases.reduce((sum, release) => sum + release.lines.length, 0) > maxLines || cart.length > maxLines) problems.push(`Use at most ${maxLines} allocated lines.`)
+ if (!problems.length) {
+  try { prepareLines(cart, offered.items, today) }
+  catch (error) { if (!(error instanceof Problem)) throw error; problems.push(error.message) }
+ }
+ return { releases, problems, currency: offered.currency, ...(p.mode && !problems.length ? { cart } : {}) }
 }
 
 export async function cartCommand(env: Bindings, actor: Parameters<typeof account>[1], type: string, p: any) {
@@ -141,6 +220,11 @@ export async function cartCommand(env: Bindings, actor: Parameters<typeof accoun
  const selected = (await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,list?list.accountId:text(p.accountId,'Account')),p.profileId)).selected
  await requireCompanyRight(env.DB,actor,selected.id,'purchasing',p.shipToId)
  const offered = await catalogue(env, selected)
+ if (p.layout === 'deliveries') {
+  await requireCompanyRight(env.DB, actor, selected.id, 'purchaser')
+  if (type === 'cart.preview') return previewDeliveryForm(env, actor, selected, offered, p)
+  return orderForm(selected, offered.items, { layout: 'deliveries' })
+ }
  if (type === 'cart.form') return orderForm(selected, offered.items, p)
  return list ? { ...await previewCart(selected, offered, { ...p, paste: undefined, csv: listCsv(list) }), list: { id: list.id, name: list.name, revision: list.revision } } : previewCart(selected, offered, p)
 }

@@ -5,9 +5,10 @@ import { Dialog } from './dialog'
 import { Notice } from './primitives'
 import { convertQuantity, priceQuantity, sellingUnits, type UnitDefinition } from '../units'
 import { priceLabels } from '../price-display'
+import type { CartLine } from './cart-import'
 import { money as formatMoney, type Catalogue, type RunCommand, type Order } from './types'
 
-export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrepared}:{catalogue:Catalogue;draft?:Order;initial?:{sku:string;unit?:string;quantity:number;buyerSku?:string}[];run:RunCommand;busy:boolean;error:string;onClose:()=>void;onPrepared:()=>void}) {
+export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrepared,onSplit}:{catalogue:Catalogue;draft?:Order;initial?:CartLine[];run:RunCommand;busy:boolean;error:string;onClose:()=>void;onPrepared:()=>void;onSplit?:(lines:CartLine[])=>void}) {
  const money=(cents:number)=>formatMoney(cents,catalogue.currency)
  const priceDisplay=catalogue.storefront?.priceDisplay ?? 'wholesale'
  const first=catalogue.items.find(item=>item.units?.length) ?? catalogue.items[0]
@@ -25,9 +26,10 @@ export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrep
    return `${line.quantity} ${unit.code} = ${base} ${item.unit} · ${money(cents)}${priced.pricing ? ` · ${priced.pricing.reason}` : ''}`
   } catch(error) {problem=error instanceof Error?error.message:'Check quantities.';return 'Enter a valid quantity.'}
  })
+ const cart = () => lines.map(line => ({ ...line, quantity: Number(line.quantity) }))
  async function prepare() {
   if(problem || !lines.length) return
-  const result=await run('order.prepare',{accountId:catalogue.account.id,...(catalogue.account.buyingProfile?{profileId:catalogue.account.buyingProfile.id}:{}),...(draft?{replaces:draft.id}:{}),reference,deliveryLocation:location,lines:lines.map(line=>({...line,quantity:Number(line.quantity)}))})
+  const result=await run('order.prepare',{accountId:catalogue.account.id,...(catalogue.account.buyingProfile?{profileId:catalogue.account.buyingProfile.id}:{}),...(draft?{replaces:draft.id}:{}),reference,deliveryLocation:location,lines:cart()})
   if(result){onClose();onPrepared()}
  }
  return <Dialog title="Order by selling unit" busy={busy} onClose={onClose}>
@@ -52,6 +54,6 @@ export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrep
   <label>Delivery location label<input value={location} maxLength={240} disabled={busy} onChange={event=>setLocation(event.target.value)} /></label>
   <p>Total: <strong>{money(total)}</strong>. Measured line prices round to the nearest cent, half cents up. Case and pallet quantities are whole units.</p>
   {problem && <p role="status">{problem}</p>}
-  <div className="br-actions"><button type="button" disabled={busy || Boolean(problem) || !lines.length} onClick={()=>void prepare()}>Prepare unit draft</button><button type="button" className="br-secondary" disabled={busy} onClick={onClose}>Cancel</button></div>
+  <div className="br-actions"><button type="button" disabled={busy || Boolean(problem) || !lines.length} onClick={()=>void prepare()}>Prepare unit draft</button>{onSplit && <button type="button" className="br-secondary" disabled={busy || Boolean(problem)} onClick={() => onSplit(cart())}>Split cart into releases</button>}<button type="button" className="br-secondary" disabled={busy} onClick={onClose}>Cancel</button></div>
  </Dialog>
 }

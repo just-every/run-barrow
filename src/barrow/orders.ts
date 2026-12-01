@@ -31,7 +31,7 @@ import { sellingUnits } from './units'
 import { prepareLines } from './unit-lines'
 import { purchaseDetails, buyerSku, purchaseRelease, lineWindow, promiseDate } from './purchase'
 import { readDocument, documentStatement, carryDocument } from './documents'
-import { locationSnapshot } from './locations'
+import { locationSnapshot, locationGuard } from './locations'
 import { acceptDelivery, deliveryTotal, freightQuote, selectDelivery, shippingGuard } from './shipping'
 import { freshnessLimit, staleStock } from './freshness'
 import { termsAtSubmission, termsAtCompanyRelease } from './sales-terms'
@@ -98,6 +98,12 @@ async function recordRelease(env:Bindings,actor:Actor,order:Order,result:any) {
 function backToDraft(order:Order):Order {
  const {companyPreparedBy,companyRequestedAt,approvalRoute,submittedBy,termsAcceptance,poRelease,...rest}=order
  return {...rest,status:'draft'}
+}
+/** Editing or submitting a release ends automatic submission of its original review. */
+function reviewedRelease(order: Order) {
+ if (!order.releaseGroup?.pendingSubmission) return order
+ const { pendingSubmission, ...releaseGroup } = order.releaseGroup
+ return { ...order, releaseGroup }
 }
 async function voidApproval(env:Bindings,actor:Actor,order:Order,reason:string) {
  await save(env,actor,{...backToDraft(order),approvalVoided:{at:(await now()).toISOString(),reason}},'order.company-approval-voided',[],`A material change voided the approvals on this request: ${reason}`)
@@ -214,12 +220,13 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected,context={currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes}
   if(type==='shipping.quote') {
    const quoted=await freightQuote(env,actor,context,p)
-   return save(env,actor,{...order,delivery:undefined,totalCents:deliveryTotal(order.lines),freightQuotes:[...(order.freightQuotes??[]),quoted]},'shipping.quoted',[],`Merchant freight quote: ${quoted.cents} USD cents; ${quoted.reason}`)
+   return save(env,actor,{...reviewedRelease(order),delivery:undefined,totalCents:deliveryTotal(order.lines),freightQuotes:[...(order.freightQuotes??[]),quoted]},'shipping.quoted',[],`Merchant freight quote: ${quoted.cents} USD cents; ${quoted.reason}`)
   }
   const delivery=await selectDelivery(env,context,p)
-  return save(env,actor,{...order,delivery,totalCents:deliveryTotal(order.lines,delivery)},'shipping.selected',[],'Selected delivery for review; buyer acceptance is still required at submission.')
+  return save(env,actor,{...reviewedRelease(order),delivery,totalCents:deliveryTotal(order.lines,delivery)},'shipping.selected',[],'Selected delivery for review; buyer acceptance is still required at submission.')
  }
  if(type==='order.submit') {
+  if(order.releaseGroup&&p.revision!==undefined&&p.revision!==order.revision)fail('CHANGED','This release changed. Check its current status and retry.')
   if(order.campaign)await (await import('./campaigns')).campaignRecipient(env,actor,order.campaign.deliveryId)
   if(order.status!=='draft') return order
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
@@ -234,9 +241,10 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   // REP-001: a rep prepares for the buyer's approval. Where the account has a signed-in buyer, that buyer submits, so the company's own limits and approvers apply and a rep cannot stand in for them.
   if(actor.staff&&await activeBuyerExists(env.DB,order.accountId))fail('BUYER_REQUIRED','This account has a buyer. Your prepared order waits for the buyer to review and submit it under the company’s own approval policy.',403)
   const delivery=await acceptDelivery(env,actor,{currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes},order.delivery,p.deliveryAcknowledged)
+  if(order.releaseGroup)await assertSameAddress(env.DB,order)
   const at=(await now()).toISOString(),release=await purchaseRelease(env.DB,actor,order,p.release,at),terms=await termsAtSubmission(env,actor,selected,order.id,p.termsAcceptance,at)
-  const submission=await companySubmission(env,actor,{...order,delivery,totalCents:deliveryTotal(order.lines,delivery),status:'submitted',submittedBy:actor.id,...(release.poRelease?{poRelease:release.poRelease}:{}),...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})})
-  return save(env,actor,submission.order,submission.waiting?'order.company-approval-requested':release.poRelease?'order.submitted-release':'order.submitted',[...prebookGuards,submission.guard,activeAccountGuard(env.DB,selected),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements],terms.acceptance?`Buyer submitted the prepared commercial snapshot for supplier review, with sales terms "${terms.acceptance.series}" version ${terms.acceptance.version} accepted (${terms.acceptance.how==='buyer'?'buyer acceptance in the portal':'on-device signature captured by supplier staff'}).`:undefined)
+  const submission=await companySubmission(env,actor,{...reviewedRelease(order),delivery,totalCents:deliveryTotal(order.lines,delivery),status:'submitted',submittedBy:actor.id,...(release.poRelease?{poRelease:release.poRelease}:{}),...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})})
+  return save(env,actor,submission.order,submission.waiting?'order.company-approval-requested':release.poRelease?'order.submitted-release':'order.submitted',[...prebookGuards,submission.guard,activeAccountGuard(env.DB,selected),...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements],terms.acceptance?`Buyer submitted the prepared commercial snapshot for supplier review, with sales terms "${terms.acceptance.series}" version ${terms.acceptance.version} accepted (${terms.acceptance.how==='buyer'?'buyer acceptance in the portal':'on-device signature captured by supplier staff'}).`:undefined)
  }
  if(type==='order.revise') {
   if(order.prebook||order.prebookRelease)fail('PREBOOK_IMMUTABLE','Seasonal commitments and their fixed release lines cannot be revised through the immediate-order door.')
@@ -354,7 +362,21 @@ async function syncDraft(env:Bindings,actor:Actor,p:OfflineDraft) {
  }
 }
 
-async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<ReturnType<typeof reviewReorder>>,plan?:SellThroughAcceptance,basis?:{accountRevision:string;currency:string},offline?:{draft:OfflineDraft;receipt:{key:string;requestHash:string}}) {
+async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<ReturnType<typeof reviewReorder>>,plan?:SellThroughAcceptance,basis?:{accountRevision:string;currency:string},offline?:DraftPreparation['offline']) {
+ const draft=await buildOrderDraft(env,actor,p,{context,plan,basis,offline})
+ await commit(env.DB,actor,orderDraftStatements(env,actor,draft))
+ return draft.order
+}
+
+type DraftPreparation = {
+ context?: Awaited<ReturnType<typeof reviewReorder>>
+ plan?: SellThroughAcceptance
+ basis?: {accountRevision:string;currency:string}
+ offline?: {draft:OfflineDraft;receipt:{key:string;requestHash:string}}
+ release?: {id:string;available:Awaited<ReturnType<typeof catalogue>>}
+}
+
+export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,plan,basis,release,offline}:DraftPreparation) {
   const base=context?.selected ?? await account(env.DB,actor,text(p.accountId,'Account'))
   const profile=await resolveBuyingProfile(env.DB,actor,base,p.profileId??base.buyingProfile?.id),selected=profile.selected
   requireActiveAccount(selected)
@@ -367,7 +389,7 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
   const member=await requireCompanyRight(env.DB,actor,selected.id,'purchaser')
   if(!Array.isArray(p.lines)||!p.lines.length||p.lines.length>100) fail('LINES','Choose between one and 100 lines.',400)
   if(p.lines.some((line:any)=>line.profileId!==undefined&&line.profileId!==(selected.buyingProfile?.id??'')||line.brandId!==undefined&&line.brandId!==selected.buyingProfile?.brandId))fail('SELLER_MIX','Every cart line must belong to its selected buying profile.')
-  const available=context?.available ?? await catalogue(env,selected)
+  const available=release?.available ?? context?.available ?? await catalogue(env,selected)
   const today=supplierDate(await now()),details=purchaseDetails(p,today)
   if(offline) {
    for(const [index,line] of offline.draft.lines.entries()) {
@@ -390,7 +412,7 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
   if(!Number.isSafeInteger(totalCents)) fail('MONEY','Order total is outside the supported exact-cent range.',400)
   const prebook=await preparePrebook(env,selected,p.prebook,lines,totalCents)
   if(plan&&totalCents!==plan.totalCents)fail('SELLTHROUGH_CHANGED','Current pricing changed; review the plan again.')
-  if(totalCents<selected.value.minimumCents) fail('MINIMUM','The order is below this customer’s minimum order value.')
+  if(!release&&totalCents<selected.value.minimumCents) fail('MINIMUM','The order is below this customer’s minimum order value.')
   // Preparing from a draft replaces it: the old draft is marked superseded by this one, so it leaves Drafts and is never offered again.
   const replaced=p.replaces===undefined?undefined:await readOrder(env.DB,actor,text(p.replaces,'Replaced draft',100))
   if(replaced) {
@@ -403,7 +425,7 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
   const billTo=await locationSnapshot(env.DB,selected,'bill-to',p.billToId),shipTo=await locationSnapshot(env.DB,selected,'ship-to',p.shipToId)
   await requireCompanyRight(env.DB,actor,selected.id,'purchaser',shipTo?.id)
   if(member&&member.locations!=='all'&&!shipTo)fail('FORBIDDEN','Choose one of your permitted ship-to locations.',403)
-  const id=await nextNumber(env.DB),revision=crypto.randomUUID()
+  const id=release?.id ?? await nextNumber(env.DB),revision=crypto.randomUUID()
   const policy=await creditPolicy(env.DB,selected.id)
   const termsDays=policy?.termsDays??selected.value.termsDays
   if(offline) {
@@ -417,9 +439,15 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
    env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(`credit-policy:${selected.id}`,offline.draft.creditRevision??''),
    env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key='promotions'),'')=? THEN 1 ELSE 0 END").bind(promotions.revision??''),
   ]:[]
+  return {order,selected,replaced,member,entryGuard,profile,sheet,context,plan,offline,offlineGuards}
+}
+
+export function orderDraftStatements(env:Bindings,actor:Actor,draft:Awaited<ReturnType<typeof buildOrderDraft>>) {
+  const {order,selected,replaced,member,entryGuard,profile,sheet,context,plan,offline,offlineGuards}=draft
+  const {id,revision}=order
   const retired=crypto.randomUUID()
+  if(replaced?.releaseGroup)order.releaseGroup=reviewedRelease(replaced).releaseGroup
   const supersede=replaced?[env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify({...replaced,status:'superseded',supersededBy:id,revision:retired}),retired,replaced.id,replaced.revision),changed(env.DB),audit(env.DB,actor,replaced.id,'order.superseded',{accountId:selected.id,orderId:replaced.id,revision:retired,source:'order.prepare',reason:`Replaced by newly reviewed draft ${id}.`}),env.DB.prepare('UPDATE bw_approval_notices SET closed_at=?,closed_reason=? WHERE order_id=? AND closed_at IS NULL').bind(new Date().toISOString(),`Superseded by revised request ${id}; it needs fresh approval at every step.`,replaced.id)]:[]
   const record=offline?{...order,offlineDraft:offline.receipt}:order
-  await commit(env.DB,actor,[...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),...(sheet?[env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_line_sheets WHERE id=? AND revision=? AND json_extract(value_json,'$.state')='published') THEN 1 ELSE 0 END").bind(sheet.id,sheet.revision)]:[]),env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),audit(env.DB,actor,id,'order.prepared',{accountId:selected.id,orderId:id,revision,source:offline?'order.sync-draft':context?'order.reorder':'order.prepare',reason:context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'}),...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[]),...supersede])
-  return order
+  return [...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...(sheet?[env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_line_sheets WHERE id=? AND revision=? AND json_extract(value_json,'$.state')='published') THEN 1 ELSE 0 END").bind(sheet.id,sheet.revision)]:[]),...supersede,env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),audit(env.DB,actor,id,'order.prepared',{accountId:selected.id,orderId:id,revision,source:offline?'order.sync-draft':order.releaseGroup?'order.release-confirm':context?'order.reorder':'order.prepare',reason:context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'}),...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[])]
 }

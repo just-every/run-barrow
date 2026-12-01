@@ -6,6 +6,7 @@ import { prepareLines } from '../unit-lines'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
+import { OrderReleasePad } from './order-release-pad'
 import { UnitDraft } from './unit-draft'
 import { UnitOrder } from './unit-order'
 import { CartImport, type CartLine } from './cart-import'
@@ -31,6 +32,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const currency=account.value.currency??'USD'
   const money=(cents:number,code=currency as 'USD'|'AUD'|'CAD'|'EUR'|'GBP')=>formatMoney(cents,code)
   const unitDraft=Boolean(draft?.lines.some(line=>line.unit && line.unit!==line.baseUnit))
+  const [splitCart, setSplitCart] = useState<CartLine[]>()
   const [unitOrder,setUnitOrder] = useState(false)
   const [importing,setImporting] = useState(false)
   const [listing,setListing] = useState(false)
@@ -74,6 +76,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   useEffect(() => {
     if (review) return
     setValidationAttempt(0)
+    setSplitCart(undefined)
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
   }, [draft?.id, account.id])
@@ -204,6 +207,10 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
 
   if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
 
+  if (splitCart && !offlineCart) return <OrderReleasePad account={account} cart={splitCart} shipTos={shipTos} today={today} busy={busy} run={run}
+    onBack={cart => { setSplitCart(undefined); if (cart !== splitCart) { setUnitOrder(false); apply(cart) } }}
+    onConfirmed={() => { setSplitCart(undefined); setUnitOrder(false); setUnitLines(undefined); setQuantities({}); setAliases({}); onPrepared() }} />
+
   return <>
   {canPurchase && (queued.length > 0 || !online || offlineDrafts.error) && <section className="br-card br-stack" aria-label="Offline drafts">
     <h2>Offline drafts</h2>
@@ -249,6 +256,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
       {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
       {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
+      {!offlineCart && !supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
       <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
         {review ? 'Sync reviewed draft' : !online ? 'Save offline draft' : busy ? 'Preparing…' : 'Prepare draft'}
       </button>
@@ -301,7 +309,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         {draftTotal !== 0 && <span className="br-hand">{`${draftTotal > 0 ? '+' : '−'}${money(Math.abs(draftTotal))} since draft`}</span>}
       </div>
     </>}
-    {unitOrder && catalogue && catalogue.items.length>0 && <UnitOrder key={unitLines?'import':draft?.id??"new"} catalogue={catalogue} draft={unitDraft?draft:undefined} initial={unitLines} run={run} busy={busy} error={commandError} onClose={()=>setUnitOrder(false)} onPrepared={onPrepared} />}
+    {unitOrder && catalogue && catalogue.items.length>0 && <UnitOrder key={unitLines?'import':draft?.id??"new"} catalogue={catalogue} draft={unitDraft?draft:undefined} initial={unitLines} run={run} busy={busy} error={commandError} onClose={()=>setUnitOrder(false)} onPrepared={onPrepared} onSplit={!supplier && !draft && shipTos.length > 0 ? lines => { setUnitLines(lines); setSplitCart(lines) } : undefined} />}
     {(importing || fromList) && catalogue && <CartImport profileId={account.buyingProfile?.id} accountId={account.id} cart={padCart} list={fromList} onApply={apply} onClose={() => { setImporting(false); setFromList(undefined) }} />}
     {listing && catalogue && <SavedLists accountId={account.id} cart={padCart} onAdd={list => { setListing(false); setFromList(list) }} onClose={() => setListing(false)} />}
   </form>

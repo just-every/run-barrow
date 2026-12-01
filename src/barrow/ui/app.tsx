@@ -118,23 +118,30 @@ export function BarrowApp() {
     void load()
   }, [load])
 
-  async function run(type: string, payload: Record<string, unknown>) {
+  async function run(type: string, payload: Record<string, unknown>, onPartial?: () => void) {
     if (lock.current) return false
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setFocusOrderId('')
     const orderAction = ['order.prepare', 'order.submit', 'order.company-approve', 'order.approve', 'order.refresh'].includes(type)
     lock.current = true; setBusy(true); setError(''); setNotice('')
     try {
-      const response=await request<{result?:{id?:string;status?:string;order?:{id?:string;status?:string}}}>('/api/barrow/commands', { type, payload })
+      const response=await request<{result?:{id?:string;status?:string;order?:{id?:string;status?:string};problems?:{orderId:string;message:string}[]}}>('/api/barrow/commands', { type, payload })
+      if (response.result?.problems?.length) onPartial?.()
       if(type==='account.erase'&&payload.accountId===accountId)setAccountId('')
       try { await reload() } catch (error) {
         setError(`The action completed, but the latest records could not be loaded. Refresh before taking another action. ${errorMessage(error)}`)
-        return !['order.prepare', 'order.reorder'].includes(type)
+        return !onPartial && !['order.prepare', 'order.reorder'].includes(type)
+      }
+      if (response.result?.problems?.length) {
+        setError(response.result.problems.map(problem => `${problem.orderId}. ${problem.message}`).join(' '))
+        return !onPartial
       }
       if (orderAction) setFocusOrderId(response.result?.order?.id ?? response.result?.id ?? String(payload.orderId ?? ''))
       const messages: Record<string, string> = {
         'account.save': 'Trade account saved.', 'account.invite': 'Invitation requested. Check the account email for the sign-in message.',
         'account.erase': 'Account erasure completed.', 'order.prepare': 'Draft prepared. Review it in Orders before submitting.',
+        'order.release-confirm': 'Release group recorded. Check each release in Orders for its current status.',
+        'order.release-approve': 'Release group updated. Check each release for its current stock status.',
         'order.submit': 'Order submitted for supplier review.', 'terms.publish': 'Sales terms version published.', 'terms.assign': 'Sales terms assignment saved.', 'order.approve': 'Reservation requested. See the order for its current stock status.',
         'order.refresh': 'Order stock status refreshed.', 'order.cancel': 'Order cancelled. Pier confirmed the stock release.', 'order.attach': 'PO document attached to the draft.', 'order.reorder': 'Reorder draft prepared. Review it in Orders before submitting.',
         'quote.request': 'Quote requested. Your supplier will propose prices and terms in Orders.', 'quote.propose': 'Quote revision saved.', 'quote.approve': 'Discount approved. The buyer can now accept this revision.', 'quote.accept': 'Quote accepted. The order is submitted for supplier review.',

@@ -502,6 +502,12 @@
       "name": "0082_offline_drafts.sql",
       "sha256": "51b6f9eb9318b90da68cf041a59be25a71f0f9de52a2f07d4f038497e78717c2",
       "sql": "-- A draft is its own receipt. The unique key and the order/audit batch commit together.\nCREATE UNIQUE INDEX bw_orders_offline_draft_key\nON bw_orders(account_id, json_extract(value_json,'$.offlineDraft.key'))\nWHERE json_extract(value_json,'$.offlineDraft.key') IS NOT NULL;\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0083_order_release_groups.sql",
+      "sha256": "77dfb27975386fa5b710fdf11c58cad5260a2128a667f18c184dc84dcd5aef12",
+      "sql": "-- Every release position has at most one current order, including after a draft is replaced.\nCREATE UNIQUE INDEX IF NOT EXISTS bw_orders_release_position\nON bw_orders(json_extract(value_json,'$.releaseGroup.id'), json_extract(value_json,'$.releaseGroup.position'))\nWHERE json_extract(value_json,'$.releaseGroup.id') IS NOT NULL\n  AND json_extract(value_json,'$.status') <> 'superseded';\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
