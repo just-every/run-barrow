@@ -350,6 +350,10 @@
       "sha256": "295f44a54c6c99a69975c67566c1bb729fb5037466b420d24a32d82d1975bdda",
       "executable": false
     },
+    "fixtures/shopify-b2b-customers.csv": {
+      "sha256": "92df0f1d01959629694f9fc450ed910f4b323450bf05b41c3cebb1f74e933390",
+      "executable": false
+    },
     "fixtures/trade-accounts.csv": {
       "sha256": "17434e1f9154e030376a5d6eb2b742fdf85acb70effd3ed321c6cb007bc2a21e",
       "executable": false
@@ -1903,7 +1907,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "55d51bb232cc816efd104c0e91b64dc1cfa1624ac340e8eb977c0e89114074ec",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2396,6 +2400,10 @@
     },
     "src/barrow/imports/service.ts": {
       "sha256": "3cb4ae09db398bea18aab0bf952108b9999a78703b2f1a73365139aeca8c15bd",
+      "executable": false
+    },
+    "src/barrow/imports/shopify-b2b.ts": {
+      "sha256": "c4f92ee55c1706805d4f3242a05c556c3b855a07647e99566d7877cb481fe6ac",
       "executable": false
     },
     "src/barrow/imports/sparklayer.ts": {
@@ -6136,6 +6144,10 @@
     },
     "tests/api/move-rehearsal.test.mjs": {
       "sha256": "a9cb69acf81e270e17e7f2a1e93e08094de6df917439cb8b449af9e413835a0f",
+      "executable": false
+    },
+    "tests/api/move-shopify-b2b.test.mjs": {
+      "sha256": "6598d18c91cffbd536785f373bee29479e917116fbe5812d554d28e0e8597071",
       "executable": false
     },
     "tests/api/move-sparklayer.test.mjs": {

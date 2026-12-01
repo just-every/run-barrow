@@ -1,0 +1,17 @@
+First Name,Last Name,Email,Accepts Email Marketing,Default Address Company,Default Address Address1,Default Address Address2,Default Address City,Default Address Province Code,Default Address Country Code,Default Address Zip,Default Address Phone,Phone,Accepts SMS Marketing,Total Spent,Total Orders,Note,Tax Exempt,Tags,customer.metafields.wholesale.approved_on
+Léa,Nguyễn,Orders@maisoncedre.example,no,"Maison « Cèdre », Inc.",15 Québec Way,"Suite ""B""",Boston,MA,US,02108,,,no,176.25,3,"Prefers ""Dock B"", before 2 pm.
+Ask for receiving.",yes,"B2B, Northeast",2026-08-19
+Emery,Cole,buyer@fieldnotes.example,no,"Field Notes ""Mercantile""",7 River Road,,Portland,ME,US,04101,,,no,0.00,0,,no,B2B,2026-09-05
+Jules,Vega,jules@cascadewares.example,no,Cascade Wares,2 Cedar Street,,Seattle,WA,US,98101,,,no,0.00,0,,no,B2B,
+Sam,Rao,,no,Wicker & Loom,8 Willow Lane,,Madison,WI,US,53703,,,no,0.00,0,,no,B2B,2025-12-31
+Amara,Díaz,buyer@sunroom.example,no,Sunroom Cooperative,72 Ocean View,,Santa Cruz,CA,US,95060,,,no,0.00,0,,no,B2B,2024-02-29
+Ivy,Blake,ivy@foxmill.example,no,Fox Mill Supply,9 Lake Avenue,,Burlington,VT,US,05401,,,no,0.00,0,,no,B2B,2026-07-11
+Milo,Bell,buyer@harborandheath.example,no,Harbor & Heath,45 Main Street,,Providence,RI,US,02903,,,no,0.00,0,,no,B2B,2026-05-02
+Kaya,Martín,buyer@brassfinch.example,no,Brass Finch,12 Orchard Road,,Bend,OR,US,97701,,,no,0.00,0,,no,B2B,
+Noor,Haddad,noor@northspruce.example,no,North Spruce,83 rue de l’Église,,Montréal,QC,CA,H2Y 1C6,,,no,0.00,0,,no,B2B,2026-06-01
+Jun,Park,purchasing@wildglass.example,no,,,,,,,,,,no,0.00,0,,no,B2B,2026-04-12
+Inez,Stone,orders@redclay.example,no,Red Clay Pantry,5 Elm Street,,Raleigh,NC,US,27601,,,no,0.00,0,,no,B2B,2026-02-12
+Anaïs,Reed,orders@studiolinden.example,no,Studio Linden,105 State Street,,Albany,NY,US,12207,,,no,0.00,0,,no,B2B,2026-09-14
+Jo,Hill,orders@redclay.example,no,Other Red Clay,4 Elm Street,,Raleigh,NC,US,27601,,,no,0.00,0,,no,B2B,2026-07-22
+Maya,Méndez,buyer@palmetto.example,no,Palmetto House,44 Pine Street,,Charleston,SC,US,29401,,,no,0.00,0,,no,B2B,
+Emery,Cole,buyer@fieldnotes.example,no,"Field Notes ""Mercantile""",7 River Road,,Portland,ME,US,04101,,,no,0.00,0,,no,B2B,2026-09-05
