@@ -3223,7 +3223,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "5d1ea57d9c0cc3885ee20471ce7905208fb13a355cae515d35f1a2f39d908a8f",
+      "sha256": "7a739faedbc58aeba719ef00530705aced702fa35528f1c90d54a37609a18e10",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6495,7 +6495,7 @@
       "executable": false
     },
     "tests/journeys/move-pepperi.test.mjs": {
-      "sha256": "d4139bc4ea03b7c8aa45ce4c7226da01599d1056b27e74fd19a97bc020ac9dc7",
+      "sha256": "8d43b0c74bb6897e574003e9270346716f6cafd5f186fb36a70b299dc5816e0f",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {

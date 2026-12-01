@@ -60,7 +60,7 @@ test('owner uploads and maps Pepperi exports, reviews reconciliation and applies
   await expect(report).toContainText('Source and planned totals match.')
   await expect(report.getByRole('row', {name: /pp-order-12\.txt/})).toContainText('8235')
   await expect(report.getByRole('row', {name: /pp-order-12\.txt/})).toContainText('Submitted')
-  await expect(report.getByText(/AccountName.+is retained in the XML only/)).toBeVisible()
+  await expect(report.getByRole('listitem').filter({ hasText: /AccountName.+is retained in the XML only/ })).toBeVisible()
   await expect(region.getByRole('row', {name: /202 PP-OATS-B/})).toContainText('6')
   await expect(region.getByLabel('Pepperi reviewed fingerprint')).toHaveValue(/^[a-f0-9]{64}$/)
   await captureRegionWidths(page, region, 'pepperi-reviewed')
