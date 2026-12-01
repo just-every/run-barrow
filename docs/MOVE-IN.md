@@ -149,15 +149,26 @@ the source store’s `myshopify.com` domain, upload the CSV and select **Read
 customer CSV**. Choose one primary profile per company. Confirm its company
 name and enter the numeric company ID from Shopify’s company page and the exact
 customer ID from Pier. Select the US default address as a ship-to if you have
-confirmed its purpose. Preview the account mappings and skipped rows, enter a
-reason, then apply the reviewed fingerprint.
+confirmed its purpose. Preview the mappings, possible duplicate companies,
+skipped rows and **Fields not imported**. Enter a reason and apply the reviewed
+fingerprint.
 
-New accounts are on hold in USD for review of terms, prices and invitations.
-The store and Shopify company ID identify each account, and reapplying preserves
+New accounts are on hold in USD for terms and price review. In **Accounts**,
+use **Send invitation** when the primary buyer is ready to accept access. The
+store and Shopify company ID identify each account. Reapplying preserves
 existing records. Resolve duplicate or missing email rows in Shopify or leave
-them unselected. The owner’s audit and source-import record retain the approved
-plan and file digest. Files can contain up to 500 rows and 256 KiB, with up to 25
-selected profiles per review.
+them unselected.
+
+The CSV supplies the account email and company name and can supply one US
+ship-to. The review lists populated fields left out by row, including contact
+names, phones, marketing consent, lifetime totals, tax flags, notes, tags and
+metafields. Skipped rows are omitted entirely. Shopify’s export does not include
+the company IDs, other company locations, catalogs, terms or individual orders.
+The owner’s audit and source-import record retain the approved plan, omitted
+column names and file digest. Keep the original CSV for your records.
+
+Files can contain up to 500 rows and 256 KiB, with up to 25 selected profiles
+per review. For larger exports, split the CSV into files with the same header.
 
 ## NuORDER reviewed source batch
 

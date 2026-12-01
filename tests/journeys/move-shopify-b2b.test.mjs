@@ -40,10 +40,13 @@ test('owner uses the Shopify B2B move-in door to upload, review and apply the cu
   await expect(review).toContainText('1 selected, 14 skipped');
   await expect(review).toContainText('Maison « Cèdre », Inc.');
   await expect(review).toContainText('02108');
+  await review.getByText('Fields not imported', { exact: false }).click();
+  await expect(review.getByText(/Total Spent.*Note.*Tax Exempt/)).toBeVisible();
+  await expect(review).not.toContainText('Dock B');
   const apply = review.getByRole('button', { name: 'Apply reviewed Shopify B2B import' });
   await expect(apply).toBeDisabled();
   await review.getByLabel('Shopify B2B approval reason').fill('Company and ship-to confirmed against source records.');
-  await review.getByRole('checkbox', { name: 'I reviewed the company mappings, ship-to choices and skipped rows.' }).check();
+  await review.getByRole('checkbox', { name: 'I reviewed the mappings, possible duplicates, ship-to choices and omitted data.' }).check();
   await apply.click();
 
   await expect(importer).toContainText('Shopify B2B import completed.');

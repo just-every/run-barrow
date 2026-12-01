@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { installation } from './harness.mjs';
 
@@ -43,6 +44,13 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   assert.equal(cedre.shipTo.zip, '02108');
   assert.equal(fieldNotes.name, 'Field Notes "Mercantile"');
   assert.equal(wildglass.name, 'Wildglass Studio');
+  const omitted = new Map(preview.unimportedFields.map(row => [row.row, row.fields]));
+  for (const field of ['First Name', 'Last Name', 'Total Spent', 'Total Orders', 'Note', 'Tax Exempt',
+    'Accepts Email Marketing', 'Accepts SMS Marketing', 'Tags', 'customer.metafields.wholesale.approved_on'])
+    assert.ok(omitted.get(2).includes(field), field);
+  assert.ok(!omitted.get(2).some(field => ['Email', 'Default Address Company', 'Default Address Zip'].includes(field)));
+  assert.ok(omitted.get(3).includes('Default Address Address1'));
+  assert.ok(!omitted.get(3).includes('Default Address Address2'));
   assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 0);
 
   const approval = approve(input, preview);
@@ -57,6 +65,7 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   const revisedExport = { ...input, file: { ...file, name: 'customers_export_2.csv' } };
   const revisedPreview = await h.api(door + '/preview', revisedExport);
   assert.deepEqual(revisedPreview.planned, { accounts: 0, preserved: 3, shipTos: 0 });
+  assert.ok(revisedPreview.unimportedFields.find(row => row.row === 2).fields.includes('Default Address Zip'));
   await h.api(door + '/apply', approve(revisedExport, revisedPreview));
 
   const exported = await h.api('/api/barrow/export.json');
@@ -77,6 +86,9 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   assert.equal(exported.orders.length, 0);
   assert.equal(h.mail.deliveries.length, 0);
   assert.equal(exported.sourceimports.length, 2);
+  const receipt = exported.sourceimports.find(row => row.id === responses[0].id);
+  assert.deepEqual(JSON.parse(receipt.report_json).unimportedFields, preview.unimportedFields);
+  assert.equal(JSON.parse(receipt.source_json).fileSha256, createHash('sha256').update(file.csv).digest('hex'));
   assert.doesNotMatch(JSON.stringify(exported.sourceimports), /jules@|2026-08-19|Dock B/);
 
   const unrelated = await h.command('account.save', {
@@ -89,6 +101,19 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   await h.api('/api/barrow/accounts/by-id/' + cedre.id, undefined, { ...buyer, status: 404 });
   await h.api('/api/barrow/locations?accountId=' + cedre.id, undefined, { ...buyer, status: 404 });
   assert.equal((await h.request('/api/barrow/export/sourceimports.csv', buyer)).status, 403);
+
+  assert.equal((await h.command('account.invite', { accountId: fieldNotes.id })).status, 'invitation requested');
+  const invitation = h.mail.requests.find(row => row.message.to.includes(fieldNotes.email)
+    && row.message.subject === 'Your company buyer invitation');
+  assert.ok(invitation, 'The native invite action sends a company invitation');
+  const link = new URL(invitation.message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+  const accept = { invitationId: link.searchParams.get('companyInvitation'), token: link.searchParams.get('companyToken') };
+  const invited = { as: await h.signIn(fieldNotes.email, 'existing') };
+  await h.api('/api/barrow/accounts/by-id/' + fieldNotes.id, undefined, { ...invited, status: 404 });
+  await h.command('company.accept', accept, { ...buyer, status: 404 });
+  await h.command('company.accept', accept, invited);
+  assert.deepEqual((await h.api('/api/barrow/state', undefined, invited)).accounts.map(row => row.id), [fieldNotes.id]);
+  await h.api('/api/barrow/accounts/by-id/' + cedre.id, undefined, { ...invited, status: 404 });
 
   await h.command('account.erase', { accountId: cedre.id, confirm: 'ERASE' });
   const refused = await h.api(door + '/apply', approval, { status: 409 });
@@ -121,6 +146,7 @@ test('Shopify B2B move-in refuses ambiguous rows, other companies’ identities 
 
   const good = await h.api(door + '/preview', input);
   const approval = approve(input, good);
+  await h.api(door + '/apply', approval, { headers: { origin: 'https://other.example.test' }, status: 403 });
   await other.api(door + '/apply', approval, { status: 409 });
   await h.api(door + '/apply', { ...approval, shop: 'other-store.myshopify.com' }, { status: 409 });
 
@@ -141,4 +167,29 @@ test('Shopify B2B move-in refuses ambiguous rows, other companies’ identities 
   await h.api(door + '/preview', input, { ...buyer, status: 403 });
   await h.api(door + '/apply', approval, { ...buyer, status: 403 });
   await h.api('/api/barrow/accounts/by-id/' + good.accounts[0].id, undefined, { ...buyer, status: 404 });
+});
+
+test('Shopify B2B approvals bind normalized duplicate names and their current account revisions', async t => {
+  const h = await installation();
+  t.after(() => h.close());
+  const value = { name: 'Ｍaison   « CÈDRE », Inc.', email: 'native@example.test',
+    pierCustomerId: 'pier-native', termsDays: 30, minimumCents: 0, prices: [] };
+  const incumbent = await h.command('account.save', { value });
+  const combined = { ...input, selections: [input.selections[0],
+    { ...input.selections[1], companyName: 'Maison « Cèdre », Inc.' }] };
+  const preview = await h.api(door + '/preview', combined);
+  assert.equal(preview.matches, true);
+  assert.deepEqual(preview.duplicateCompanies, [
+    { row: 2, native: [{ id: incumbent.id, revision: incumbent.revision }], sourceRows: [3] },
+    { row: 3, native: [{ id: incumbent.id, revision: incumbent.revision }], sourceRows: [2] },
+  ]);
+  assert.ok(preview.unimportedFields.find(row => row.row === 3).fields.includes('Default Address Company'));
+
+  const changed = await h.command('account.save', { ...incumbent, value: { ...value, termsDays: 45 } });
+  await h.api(door + '/apply', approve(combined, preview), { status: 409 });
+  const updated = await h.api(door + '/preview', combined);
+  assert.equal(updated.duplicateCompanies[0].native[0].revision, changed.revision);
+  await h.api(door + '/apply', approve(combined, updated));
+  assert.deepEqual(await h.api('/api/barrow/accounts/by-id/' + incumbent.id), changed);
+  assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 3);
 });

@@ -153,11 +153,24 @@ export function ShopifyB2BMoveIn({ reload }: { reload: () => Promise<void> }) {
         {' '}· {account.action === 'create' ? 'Create on hold' : 'Preserve existing account'}
         {account.shipTo && <> · Ship to {[account.shipTo.line1, account.shipTo.line2, account.shipTo.city, account.shipTo.state, account.shipTo.zip].filter(Boolean).join(', ')}</>}
       </li>)}</ul>}
+      {review.duplicateCompanies.length > 0 && <div className="br-stack">
+        <h4>Possible duplicate companies</h4>
+        <p>Confirm these matches represent separate accounts.</p>
+        <ul>{review.duplicateCompanies.map(({ row, native, sourceRows }) => <li key={row}>
+          Row {row}{native.length > 0 && <> · Barrow accounts {native.map(account => account.id).join(', ')}</>}
+          {sourceRows.length > 0 && <> · Shopify rows {sourceRows.join(', ')}</>}
+        </li>)}</ul>
+      </div>}
+      {review.unimportedFields.length > 0 && <details className="br-details">
+        <summary>Fields not imported ({review.unimportedFields.length} selected rows)</summary>
+        <p>Skipped and unresolved rows are omitted entirely. Existing accounts keep their current values.</p>
+        <ul>{review.unimportedFields.map(({ row, fields }) => <li key={row}>Row {row} · {fields.join(', ')}</li>)}</ul>
+      </details>}
       <label>Reviewed fingerprint<input value={review.fingerprint} readOnly className="br-mono" /></label>
       <label>Shopify B2B approval reason<textarea value={reason} rows={2} maxLength={1000} disabled={busy || !review.matches || !!applied}
         onChange={event => { setReason(event.target.value); setConfirmed(false) }} /></label>
       <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={confirmed} disabled={busy || !review.matches || !!applied}
-        onChange={event => setConfirmed(event.target.checked)} />I reviewed the company mappings, ship-to choices and skipped rows.</label>
+        onChange={event => setConfirmed(event.target.checked)} />I reviewed the mappings, possible duplicates, ship-to choices and omitted data.</label>
       <p>Review terms, prices and buyer invitations in Accounts after applying.</p>
       <div className="br-actions"><button type="button" disabled={busy || !review.matches || !confirmed || !reason.trim()}
         onClick={() => void run(apply)}>{applied ? 'Replay reviewed Shopify B2B import' : 'Apply reviewed Shopify B2B import'}</button></div>

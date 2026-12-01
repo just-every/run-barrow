@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "ea0c755543035986d1387ec5d36d9dcb77485a694f6485647d8fd4643b441221",
+      "sha256": "08dc61dcae015fa0b48a7ed6107337827a4a9f8987765823ba104cc7af1e97c0",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1851,7 +1851,7 @@
       "executable": false
     },
     "src/barrow/accounts.ts": {
-      "sha256": "495bb871f8cbf90d79f4ac17179c08412fe8a0ef8dfb6e23f302644f3a8f2710",
+      "sha256": "487b6745c8d0cec3f7a53005567438f1dbcc633151de8da0efd2b18ed1c6db93",
       "executable": false
     },
     "src/barrow/agent-door/business.ts": {
@@ -2403,7 +2403,7 @@
       "executable": false
     },
     "src/barrow/imports/shopify-b2b.ts": {
-      "sha256": "f654c4b43f01d53c1178c3a0ad61105c6099beb71eab052deb3f9c4ebc4e8a57",
+      "sha256": "5003570ed43b9d16b4254ae0749c6f1d7b2e43a1cbefae47b7fd02692b441c59",
       "executable": false
     },
     "src/barrow/imports/sparklayer.ts": {
@@ -3151,7 +3151,7 @@
       "executable": false
     },
     "src/barrow/ui/shopify-b2b.tsx": {
-      "sha256": "1f7d7e50d91fdd392440ec068d880814095293c63ecf5bc53365eb4022ff149c",
+      "sha256": "7fb7a19c1600900a2204138456b687ca65ee88c768a83b3d4106b0c318eef01e",
       "executable": false
     },
     "src/barrow/ui/staff-members.tsx": {
@@ -6151,7 +6151,7 @@
       "executable": false
     },
     "tests/api/move-shopify-b2b.test.mjs": {
-      "sha256": "b530199e43d965c9bf52b075f659da494f555b854175ef0322732888ce2b9d0b",
+      "sha256": "6187370d6d65a59c293dd1583d603702c667f3e92730105df9ebbe911aa3efb5",
       "executable": false
     },
     "tests/api/move-sparklayer.test.mjs": {
@@ -6491,7 +6491,7 @@
       "executable": false
     },
     "tests/journeys/move-shopify-b2b.test.mjs": {
-      "sha256": "b84f3342bec6577cb103c28cbc9e2499595ae33975d406cc7305f543969a26c9",
+      "sha256": "029f445800ab6081f819e48c99d023a4d2dcd57f919456ba69fd1c3bd940536d",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {

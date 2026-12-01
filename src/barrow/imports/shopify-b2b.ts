@@ -1,6 +1,7 @@
 import type { Bindings } from '../../auth.server'
 import { canonicalJson, sha256, type Json } from '../../modules/import-kit/src/d1/index'
 import { audit, commit } from '../access'
+import { normalizedCompanyName } from '../account-profile'
 import { companyEmail } from '../company-policy'
 import { locationValue, type LocationValue } from '../locations'
 import { fail, text, type Actor } from '../model'
@@ -10,6 +11,8 @@ import { stableId, validateAccountValue, type AccountValue } from './validation'
 
 const system = 'shopify-b2b'
 const requiredHeaders = ['First Name', 'Last Name', 'Email', 'Default Address Company']
+const shipToHeaders = ['Default Address Address1', 'Default Address Address2', 'Default Address City',
+  'Default Address Province Code', 'Default Address Zip', 'Default Address Country Code']
 const maxMappings = 25
 
 type Selection = { row: number; companyId: string; pierCustomerId: string; shipTo: boolean; companyName?: string }
@@ -17,6 +20,7 @@ export type ShopifyB2BInput = { shop: string; file: { name: string; csv: string 
 type PlannedAccount = { row: number; id: string; value: AccountValue; shipTo?: LocationValue }
 type Target = { id: string; value_json: string; revision: string }
 type Receipt = { id: string; fingerprint: string; actor_id: string; source_json: string; report_json: string }
+type DirectoryEntry = { id: string; revision: string; name: string; email: string }
 
 const hash = (value: Json) => sha256(canonicalJson(value))
 const importedAccountId = (shop: string, companyId: string) => `shopify-${hash([shop, companyId]).slice(0, 40)}`
@@ -44,6 +48,7 @@ function readSource(input: ShopifyB2BInput) {
     if (email && !previous) firstByEmail.set(email, { row, digest })
     return {
       row, email, company: fields['Default Address Company'].trim(),
+      populatedFields: Object.keys(fields).filter(header => fields[header].trim()),
       contact: [fields['First Name'].trim(), fields['Last Name'].trim()].filter(Boolean).join(' '),
       address: {
         line1: fields['Default Address Address1']?.trim() ?? '',
@@ -67,8 +72,9 @@ function readSource(input: ShopifyB2BInput) {
     selected.set(row, { row, companyId: companyId.trim(), pierCustomerId: pierCustomerId.trim(), shipTo, companyName: companyName?.trim() ?? '' })
   }
   const selections = [...selected.values()].sort((a, b) => a.row - b.row)
-  const manifestHash = hash({ shop, file: { name: input.file.name, csv: sha256(input.file.csv) }, selections })
-  return { shop, rows, selected, conflicting, manifestHash }
+  const fileSha256 = sha256(input.file.csv)
+  const manifestHash = hash({ shop, file: { name: input.file.name, csv: fileSha256 }, selections })
+  return { shop, rows, selected, conflicting, manifestHash, fileSha256 }
 }
 
 // New accounts must have independent email and Pier identities. Use the same
@@ -90,6 +96,8 @@ const identities = `incoming AS (
 )`
 const identityJson = (accounts: Array<PlannedAccount & { previous?: Target | null }>) =>
   JSON.stringify(accounts.map(({ id, value, previous }) => ({ id, email: value.email, pier: value.pierCustomerId, previous })))
+const directoryQuery = `SELECT id,revision,json_extract(value_json,'$.name') AS name,
+  json_extract(value_json,'$.email') AS email FROM bw_accounts ORDER BY id`
 
 async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof readSource>) {
   const { shop, rows, selected, conflicting, manifestHash } = source
@@ -97,7 +105,7 @@ async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof r
   const candidates: PlannedAccount[] = []
   const companies = new Set<string>()
   const pierIds = new Set<string>()
-  const reviewedRows = rows.map(row => ({
+  const reviewedRows = rows.map(({ populatedFields: _, ...row }) => ({
     ...row,
     issue: row.duplicateOf ? `Duplicate of row ${row.duplicateOf}.`
       : conflicting.has(row.row) ? 'Conflicting profiles share this email.'
@@ -138,17 +146,18 @@ async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof r
   }
 
   const plan: Array<PlannedAccount & { previous: Target | null }> = []
+  let directory: DirectoryEntry[] = []
   if (candidates.length) {
-    const [targets, nativeEmails] = await Promise.all([
+    const [targets, native] = await Promise.all([
       db.prepare(`WITH ${identities}
         SELECT incoming.id, target.value_json, target.revision, (${occupied}) AS occupied, (${retired}) AS retired
         FROM incoming LEFT JOIN bw_accounts target ON target.id=incoming.id`)
         .bind(identityJson(candidates)).all<{ id: string; value_json: string | null; revision: string | null; occupied: number; retired: number }>(),
-      // Older native account emails can predate the company email normalization.
-      db.prepare("SELECT id, json_extract(value_json,'$.email') AS email FROM bw_accounts").all<{ id: string; email: string }>(),
+      db.prepare(directoryQuery).all<DirectoryEntry>(),
     ])
+    directory = native.results
     const byId = new Map(targets.results.map(target => [target.id, target]))
-    const nativeKeys = new Set(nativeEmails.results.map(native => companyEmail(native.email)))
+    const nativeKeys = new Set(directory.map(native => companyEmail(native.email)))
     for (const candidate of candidates) {
       const { id, value, row } = candidate
       const target = byId.get(id)!
@@ -176,14 +185,35 @@ async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof r
     reference: value.providerReferences![system], action: previous ? 'preserve' as const : 'create' as const,
     ...(!previous && shipTo ? { shipTo } : {}),
   }))
+  const sourceRows = new Map(rows.map(row => [row.row, row]))
+  const unimportedFields = accounts.flatMap(account => {
+    const source = sourceRows.get(account.row)!
+    const mapped = new Set<string>()
+    if (account.action === 'create') {
+      mapped.add('Email')
+      if (account.name === source.company) mapped.add('Default Address Company')
+      if (account.shipTo) for (const header of shipToHeaders) mapped.add(header)
+    }
+    const fields = source.populatedFields.filter(header => !mapped.has(header))
+    return fields.length ? [{ row: account.row, fields }] : []
+  })
+  const creates = accounts.filter(account => account.action === 'create')
+  const duplicateCompanies = creates.flatMap(account => {
+    const name = normalizedCompanyName(account.name)
+    const native = directory.filter(existing => normalizedCompanyName(existing.name) === name)
+      .map(({ id, revision }) => ({ id, revision }))
+    const sourceRows = creates.filter(other => other.row !== account.row && normalizedCompanyName(other.name) === name)
+      .map(other => other.row)
+    return native.length || sourceRows.length ? [{ row: account.row, native, sourceRows }] : []
+  })
   const report = {
     source: { rows: rows.length, selected: selected.size, skipped: rows.length - selected.size },
     planned: { accounts: accounts.filter(row => row.action === 'create').length,
       preserved: accounts.filter(row => row.action === 'preserve').length, shipTos: accounts.filter(row => row.shipTo).length },
-    accounts, errors, matches: selected.size > 0 && !errors.length && plan.length === selected.size,
+    accounts, unimportedFields, duplicateCompanies, errors, matches: selected.size > 0 && !errors.length && plan.length === selected.size,
   }
-  const fingerprint = hash({ system, version: 1, actor: actor.id, manifestHash, targets: plan.map(row => row.previous) })
-  return { rows: reviewedRows, plan, report, fingerprint }
+  const fingerprint = hash({ system, version: 2, actor: actor.id, manifestHash, plan, unimportedFields, duplicateCompanies })
+  return { rows: reviewedRows, plan, report, fingerprint, directory }
 }
 
 export type ShopifyB2BPreview = Awaited<ReturnType<typeof previewShopifyB2B>>
@@ -230,6 +260,10 @@ export async function applyShopifyB2B(env: Bindings, actor: Actor, input: Shopif
   if (newAccounts.length) {
     const values = JSON.stringify(newAccounts.map(({ id, value }) => ({ id, value })))
     statements.push(
+      // Fence the normalized name and email checks that SQLite cannot reproduce.
+      db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN
+        (SELECT json_group_array(json_array(id,revision,name,email)) FROM (${directoryQuery}))=? THEN 1 ELSE 0 END`)
+        .bind(JSON.stringify(result.directory.map(({ id, revision, name, email }) => [id, revision, name, email]))),
       db.prepare("INSERT INTO bw_accounts SELECT json_extract(value,'$.id'),json_extract(value,'$.value'),? FROM json_each(?)")
         .bind(fingerprint, values),
       // Only an explicit native invitation may grant access to this account.
@@ -242,19 +276,24 @@ export async function applyShopifyB2B(env: Bindings, actor: Actor, input: Shopif
         SELECT json_extract(value,'$.id'),json_extract(value,'$.accountId'),'ship-to',json_extract(value,'$.value'),?,1 FROM json_each(?)`)
         .bind(fingerprint, JSON.stringify(locations)))
     }
+    for (const { id } of newAccounts)
+      statements.push(audit(db, actor, id, 'account.saved', { accountId: id, revision: fingerprint, source: system, reason }))
+    for (const { id, accountId } of locations)
+      statements.push(audit(db, actor, id, 'location.added', { accountId, revision: fingerprint, source: system, reason }))
   }
   statements.push(
     db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)')
       .bind(id, fingerprint, system, source.shop, JSON.stringify(result.plan.map(row => row.id)),
-        JSON.stringify({ manifestHash: source.manifestHash }), JSON.stringify(result.report), actor.id, new Date().toISOString()),
+        JSON.stringify({ manifestHash: source.manifestHash, fileSha256: source.fileSha256 }), JSON.stringify(result.report), actor.id, new Date().toISOString()),
     audit(db, actor, id, 'import.approved', { source: system, revision: fingerprint,
-      reason: JSON.stringify({ reason, source: result.report.source, planned: result.report.planned }) }),
+      reason: JSON.stringify({ reason, source: result.report.source, planned: result.report.planned,
+        duplicateCompanies: result.report.duplicateCompanies }) }),
   )
   try {
     await commit(db, actor, statements)
   } catch (error) {
     const winner = await findReceipt()
-    if (winner) return replay(winner)
+    if (winner?.fingerprint === fingerprint) return replay(winner)
     if (error instanceof Error && /(?:CHECK|UNIQUE) constraint/.test(error.message))
       fail('IMPORT_CHANGED', 'Native state changed during apply. Review the import again.')
     throw error
