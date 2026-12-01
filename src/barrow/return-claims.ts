@@ -34,10 +34,10 @@ const buyerCanAct = (actor: Actor) => !!actor.company?.rights.some(right=>right=
 const reviewer = (actor: Actor) => !actor.agent && !actor.staff && ['owner','admin'].includes(actor.role)
 function review(actor: Actor) { if (!reviewer(actor)) fail('FORBIDDEN','A signed-in owner or admin must review returns. Functional return authority is not enabled.',403) }
 export async function returnRecords(db: D1Database, orderId?: string): Promise<ReturnClaim[]> {
- const query='SELECT value_json,revision FROM bw_return_claims'
+ const query='SELECT id,account_id,order_id,value_json,revision FROM bw_return_claims'
  const statement=orderId===undefined?db.prepare(query+' ORDER BY id'):db.prepare(query+' WHERE order_id=? ORDER BY id').bind(orderId)
- const rows=await statement.all<{value_json:string;revision:string}>()
- return rows.results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}))
+ const rows=await statement.all<{id:string;account_id:string;order_id:string;value_json:string;revision:string}>()
+ return rows.results.map(row=>({...JSON.parse(row.value_json),id:row.id,accountId:row.account_id,orderId:row.order_id,revision:row.revision}))
 }
 async function returnEpoch(db: D1Database) {
  return (await db.prepare('SELECT revision FROM bw_return_claim_epoch WHERE id=1').first<{revision:number}>())!.revision
@@ -54,6 +54,7 @@ export async function returnCreditGuard(db: D1Database, order: Order, receiptId:
   fail('RETURN_REPLACED','An accepted replacement covers this return or is still awaiting receipt matching for the same item.',409)
  return db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT revision FROM bw_return_claim_epoch WHERE id=1)=? THEN 1 ELSE 0 END').bind(epoch)
 }
+const erasedAccount = (db:D1Database,accountId:string) => db.prepare("SELECT 1 FROM bw_account_erasure_journal WHERE account_id=? AND json_extract(receipt_json,'$.mode')='erase' LIMIT 1").bind(accountId).first()
 const units = (claim: Pick<ReturnClaim,'basis'>, quantity: number) => {
  const base=decimal(claim.basis.baseQuantity??String(claim.basis.quantity))*BigInt(quantity)
  if(base%BigInt(claim.basis.quantity))fail('RETURN_UNITS','Choose selling units that map exactly to the accepted physical units.',400)
@@ -103,11 +104,12 @@ export async function readReturnClaims(env: Bindings, actor: Actor, orderId: str
  const shown=await Promise.all(claims.map(async claim=>{
   const evidence=await observation(env,order,claim),creditProposal=await proposal(env,order,claim,evidence,claims)
   const disputedQuantity=claim.decision?claim.quantity-claim.decision.quantity:0
-  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?,?) ORDER BY id").bind(`return:${claim.id}`,`return-dispute:${claim.id}`,`return-replacement:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
+  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE account_id=? AND id IN (?,?,?) ORDER BY id").bind(order.accountId,`return:${claim.id}`,`return-dispute:${claim.id}`,`return-replacement:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
   const visible=reviewer(actor)?claim:{...claim,history:claim.history.map(event=>({...event,by:event.by===actor.id?actor.id:event.action==='return.accept-replacement'?'company buyer':'supplier'})),createdBy:claim.createdBy===actor.id?actor.id:'company buyer',decision:claim.decision?{...claim.decision,by:'supplier'}:undefined,receipts:claim.receipts.map(receipt=>({...receipt,by:'supplier'}))}
   return {...visible,replacement:visibleReplacement(claim.replacement,actor),evidence,creditProposal,disputedQuantity,tasks}
  }))
- return {orderId,shipTo:order.shipTo,deliveryLocation:order.deliveryLocation,canReview:reviewer(actor),canRequest:reviewer(actor)||buyerCanAct(actor),canAcceptReplacement:buyerCanAct(actor),claims:shown,people}
+ const active=!(await erasedAccount(env.DB,order.accountId))
+ return {orderId,shipTo:order.shipTo,deliveryLocation:order.deliveryLocation,canReview:reviewer(actor),canRequest:active&&(reviewer(actor)||buyerCanAct(actor)),canAcceptReplacement:active&&buyerCanAct(actor),claims:shown,people}
 }
 
 async function replacementOrder(db: D1Database, claim: ReturnClaim, original: Order, accountRevision: string, buyer: Actor): Promise<Order> {
@@ -136,6 +138,7 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
  if(before&&before.accountId!==order.accountId)fail('NOT_FOUND','Return claim not found.',404)
  if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !order.approvedBy)fail('RETURN_ORDER','Use an originally approved and invoiced order.',409)
  if(before?.restored)fail('RETURN_RESTORED','Restored return records are history only; reconcile their authority with the supplier separately.',409)
+ if(await erasedAccount(env.DB,order.accountId))fail('RETURN_ERASED','Erased account return records are history only.',409)
  const readClaim=async(id:string)=>(await readReturnClaims(env,actor,order.id)).claims.find(row=>row.id===id)
  const accepting=type==='return.accept-replacement'
  const membership=accepting?await requireCompanyRight(env.DB,actor,order.accountId,'purchasing',order.shipTo?.id):null

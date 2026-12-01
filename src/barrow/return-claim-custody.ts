@@ -8,6 +8,17 @@ export function eraseReturnNarrative(value:any,userId?:string) {
   history:value.history.map((event:any)=>!userId||event.by===userId?{...event,reason:'[Erased return text]'}:event)}
 }
 
+/** Apply to order, confirmation and converted quote snapshots, including nested delivery options. */
+export function eraseServiceSnapshot(value:unknown,redactText:(value:string)=>string):unknown {
+ if(Array.isArray(value))return value.map(item=>eraseServiceSnapshot(item,redactText))
+ if(!value||typeof value!=='object')return value
+ return Object.fromEntries(Object.entries(value).filter(([key])=>key!=='ownCarrierAccount'&&key!=='deliveryLocation').map(([key,item])=>{
+  if(key==='document'&&item&&typeof item==='object')return [key,{...item,name:undefined}]
+  if(key==='customerName'&&typeof item==='string')return [key,redactText(item)]
+  return [key,eraseServiceSnapshot(item,redactText)]
+ }))
+}
+
 /** Erasure removes intake and decision text while retaining opaque audit attribution. */
 export function eraseReturnAudit(context:any,action:string) {
  return ['return.request','return.revise','return.decide','return.offer-replacement'].includes(action)

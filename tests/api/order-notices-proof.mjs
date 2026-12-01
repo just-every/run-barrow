@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {unstable_splitSqlQuery} from 'wrangler';
-import {returnClaimsFixture} from './return-claims-fixture.mjs';
+import {expireServiceOrder,returnClaimsFixture} from './return-claims-fixture.mjs';
 import {activateStaff,archive,installation,restore} from './harness.mjs';
 
 // Part of the existing native return sanity journey: notices follow the same original order and decisions.
@@ -87,6 +87,7 @@ export async function proveOrderNotices(t) {
  member=(await h.api('/api/barrow/company/members?accountId=cedar')).members.find(row=>row.id===member.id);
  await h.command('company.update',{accountId:'cedar',memberId:member.id,revision:member.revision,policy:{...policy,locations:'all'},reason:'Restore reviewed locations.'});
  // Restore preserves history but cannot deliver old notices or recapture retained order sources.
+ await expireServiceOrder(h,order.id);
  const saved=await archive(h),restored=await installation();t.after(()=>restored.close());await restore(restored,saved);
  assert.deepEqual((await restored.api('/api/barrow/order-notices')).notices,[]);
  assert.ok((await restored.api('/api/barrow/export.json')).ordernotices.every(row=>row.restored));

@@ -2,7 +2,7 @@ import { runScenarios } from './scenarios.mjs'
 import {proveOrderNotices} from './order-notices-proof.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {returnClaimsFixture} from './return-claims-fixture.mjs';
+import {expireServiceOrder,returnClaimsFixture} from './return-claims-fixture.mjs';
 import {activateStaff,archive,installation,restore} from './harness.mjs';
 const stockFacts=state=>Object.fromEntries(['orders','movements','returns','shipments','commands','positions','stockPositions','warehouseStocks','companyStocks'].map(key=>[key,state[key]]));
 
@@ -199,6 +199,7 @@ async function verifyPartialReturn(t) {
  const personalNotice=(await h.api('/api/barrow/order-notices',undefined,buyer)).notices.find(row=>row.kind==='accepted');
  await h.command('order-notice.read',{id:personalNotice.id},buyer);
  await h.command('order-notice.preferences',{accountId:'cedar',kind:'shipment',enabled:false},buyer);
+ await expireServiceOrder(h,order.id);
  const saved=await archive(h),restored=await installation();t.after(()=>restored.close());await restore(restored,saved);
  const restoredExport=await restored.api('/api/barrow/export.json');assert.equal(restoredExport.returnclaims.find(row=>row.id===claim.id).restored,true);
  await restored.command('return.decide',{id:second.id,revision:second.revision,orderRevision:order.revision,quantity:2,instructions:'No restored action.',reason:'No restored action.'},{status:409});
@@ -254,6 +255,7 @@ async function returnNarrativeErasure(t) {
  const audit=()=>h.api('/api/barrow/audit?orderId='+order.id+'&limit=200');
  const originalAudit=(await audit()).events.filter(row=>row.subjectId===claim.id);
  assert.ok(originalAudit.some(row=>row.reason===originalReason));assert.ok(originalAudit.some(row=>row.reason===revisedReason));assert.ok(originalAudit.some(row=>row.reason===decisionReason));
+ await expireServiceOrder(h,order.id);
  const saved=await archive(h);
  const members=()=>h.api('/api/barrow/company/members?accountId=cedar');
  const erase=async userId=>{
