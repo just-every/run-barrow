@@ -755,7 +755,7 @@
       "executable": false
     },
     "public/barrow/shell.css": {
-      "sha256": "1308a67fa9d36e7fff7e4d4682ac22e5c616d06cfabe19bd79ac6d3430cdd3da",
+      "sha256": "4ff83b52ab97f92ca96424efbcc62dfeb2ec0db6e00ee5494b4ef4421f0a4e90",
       "executable": false
     },
     "public/barrow/storefront.css": {
@@ -2803,7 +2803,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "64fd17e7d978834ca86cab2e5d11aa66439e6369c881575342e59230b5553b4a",
+      "sha256": "10b0a5f8c54ae0863054aad84490bbc66628078e32a638f45e0d4a1461d8e312",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -6455,7 +6455,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "c8d199915c0a71302822d6b822dcd015f7d8f21d57313a681cc20c59c4302174",
+      "sha256": "5dfb82c15157c3228a617a9165cf24bc23a7c748e1e4540777fea82708829102",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {

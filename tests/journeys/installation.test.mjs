@@ -2,7 +2,7 @@
 // Run: node --test tests/journeys/installation.test.mjs
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { readFile, readdir, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
 import { workspace, removeWorkspace, freshCheckout, rer, start, signIn, api, capture } from './install-harness.mjs';
@@ -16,15 +16,16 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
  });
  const root = await freshCheckout(directory, 'first');
  const setupName = 'Ashgrove Foodservice and Hospitality Supply Company';
- const answers = join(directory, 'branding-answers.json');
- await writeFile(answers, JSON.stringify({ APP_NAME: setupName, OWNER_EMAIL: 'owner@example.test', MAIL_PROVIDER: 'none' }), { mode: 0o600 });
+ const answers = 'branding-answers.json';
  await rer(root, ['install']);
- await rer(root, ['setup', '--answers', answers, '--non-interactive']);
+ await writeFile(join(root, answers), JSON.stringify({ APP_NAME: setupName, OWNER_EMAIL: 'owner@example.test', MAIL_PROVIDER: 'none' }), { mode: 0o600 });
+ try { await rer(root, ['setup', '--answers', answers, '--non-interactive']); }
+ finally { await unlink(join(root, answers)); }
  const declared = await Promise.all(['edition.json', 'rer-project.json', 'deploy.json', 'wrangler.jsonc'].map(async file => [file, await readFile(join(root, file), 'utf8')]));
  running = await start(root);
  browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
  const first = await signIn(browser, running);
- assert.deepEqual([await first.page.locator('.br-brand').innerText(), await first.page.title()], [setupName, setupName]);
+ assert.deepEqual([await first.page.locator('.br-brand').innerText(), await first.page.title()], [setupName, setupName + ' Dev']);
  const native = await api(first.context, running, '/api/barrow/state');
  assert.equal(native.actor.role, 'owner'); assert.equal(native.connection.configured, false);
  const saved = await api(first.context, running, '/api/barrow/commands', { type: 'account.save', payload: { id: 'cedar', value: { name: 'Cedar Street Pantry', email: 'cedar@example.test', pierCustomerId: 'source-customer', termsDays: 30, minimumCents: 10000, prices: [{ sku: 'OAT-1', unitCents: 6501, minQty: 2 }] } } });

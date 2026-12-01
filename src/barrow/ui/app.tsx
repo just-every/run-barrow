@@ -197,7 +197,7 @@ export function BarrowApp() {
 
   return <div className="barrow br-storefront" style={brandStyle}>
     <HydrationUnit><header className="br-top">
-      <a href="/app" className="br-brand"><img className={`br-mark${branding.logoSrc?' br-merchant-logo':''}`} src={branding.logoSrc ?? '/brand/mark.svg'} alt="" width="26" height="26" /><span>{branding.displayName}</span></a>
+      <a href="/app" className="br-brand"><img className={`br-mark${branding.logoSrc?' br-merchant-logo':''}`} src={branding.logoSrc ?? '/brand/mark.svg'} alt="" width="26" height="26" /><span data-rer-name>{branding.displayName}</span></a>
       <nav className="br-nav" aria-label="Storefront pages">{state && navigation.map(item => <button key={item.page} aria-current={activeTab === item.page ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>)}</nav>
       <div className="br-session">{state && <><span className="br-email">{state.actor.email}</span><span className="br-badge">{supplier ? 'Supplier' : 'Trade customer'}</span></>}
         <form method="post" action="/auth/signout" onSubmit={event => { event.preventDefault(); void signOut() }}><button className="br-quiet" disabled={signingOut || busy}>{signingOut ? 'Signing out…' : 'Sign out'}</button></form>
