@@ -115,6 +115,12 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   assert.deepEqual((await h.api('/api/barrow/state', undefined, invited)).accounts.map(row => row.id), [fieldNotes.id]);
   await h.api('/api/barrow/accounts/by-id/' + cedre.id, undefined, { ...invited, status: 404 });
 
+  const closing = await h.api('/api/barrow/accounts/by-id/' + wildglass.id);
+  await h.command('account.save', { ...closing, value: { ...closing.value, lifecycle: 'closed' } });
+  const closed = await h.command('account.invite', { accountId: wildglass.id }, { status: 409 });
+  assert.equal(closed.error.code, 'ACCOUNT_CLOSED');
+  assert.ok(!h.mail.requests.some(row => row.message.to.includes(wildglass.email)));
+
   await h.command('account.erase', { accountId: cedre.id, confirm: 'ERASE' });
   const refused = await h.api(door + '/apply', approval, { status: 409 });
   assert.match(refused.error.message, /custody was erased/);
