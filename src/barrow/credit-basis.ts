@@ -40,7 +40,11 @@ export async function creditBasis(env:Bindings,order:Order,p:any,previous:Credit
   const amountCents=kind==='price-correction'?integer(entry.amountCents,'Price correction cents',1,proportional):proportional
   return {line:number,sku:basis.sku,quantity,amountCents,basis,...(basis.substitutedFrom?{original:basis.substitutedFrom}:{})}
  })
- if(kind==='return'&&used>decimal(source.received.quantity))fail('CREDIT_LIMIT','Credit units exceed the verified physical return receipt.',409)
+ if(kind==='return') {
+  const previouslyCredited=previous.filter(note=>note.orderId===order.id&&(note.kind??'return')==='return'&&note.returnId===source.sourceId)
+   .flatMap(note=>note.lines).reduce((sum,line)=>sum+decimal(line.basis.baseQuantity??String(line.basis.quantity))*BigInt(line.quantity)/BigInt(line.basis.quantity),0n)
+  if(used+previouslyCredited>decimal(source.received.quantity))fail('CREDIT_LIMIT','Total credit units exceed the verified physical return receipt.',409)
+ }
  const freightCents=integer(p.freightCents??0,'Freight credit cents'),taxCents=integer(p.taxCents??0,'Tax credit cents')
  if(taxCents!==0)fail('TAX_UNVERIFIED','The original invoice has no verified tax amount; tax corrections require its tax-provider transaction.',409)
  const priorFreight=previous.filter(note=>note.orderId===order.id).reduce((sum,note)=>sum+(note.freightCents??0),0)

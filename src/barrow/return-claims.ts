@@ -26,8 +26,10 @@ export type ReturnClaim = {
 }
 const reviewer = (actor: Actor) => !actor.agent && !actor.staff && ['owner','admin'].includes(actor.role)
 function review(actor: Actor) { if (!reviewer(actor)) fail('FORBIDDEN','A signed-in owner or admin must review returns. Functional return authority is not enabled.',403) }
-export async function returnRecords(db: D1Database): Promise<ReturnClaim[]> {
- const rows=await db.prepare('SELECT value_json,revision FROM bw_return_claims ORDER BY id').all<{value_json:string;revision:string}>()
+export async function returnRecords(db: D1Database, orderId?: string): Promise<ReturnClaim[]> {
+ const query='SELECT value_json,revision FROM bw_return_claims'
+ const statement=orderId===undefined?db.prepare(query+' ORDER BY id'):db.prepare(query+' WHERE order_id=? ORDER BY id').bind(orderId)
+ const rows=await statement.all<{value_json:string;revision:string}>()
  return rows.results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}))
 }
 export async function returnClaimForOrder(db: D1Database, orderId: string, id: string): Promise<ReturnClaim> {
@@ -45,6 +47,12 @@ export const legacyReturnCredit = (credit: CreditNote, returnId: string) =>
 
 export const matchedReturnQuery = `SELECT 1 FROM bw_return_claims AS claim, json_each(claim.value_json,'$.receipts') AS receipt
  WHERE claim.order_id=? AND json_extract(receipt.value,'$.returnId')=?`
+
+export function returnInvoiceMatches(order: Order, claim: ReturnClaim) {
+ return !!order.invoice && ['approved','cancelled'].includes(order.status)
+  && claim.accountId===order.accountId && claim.currency===(order.currency??'AUD')
+  && JSON.stringify(claim.basis)===JSON.stringify(order.lines[claim.line-1])
+}
 
 const units = (claim: Pick<ReturnClaim,'basis'>, quantity: number) => {
  const base=decimal(claim.basis.baseQuantity??String(claim.basis.quantity))*BigInt(quantity)
@@ -87,7 +95,7 @@ async function receiptCredit(env: Bindings, actor: Actor, order: Order, claim: R
  const credit=note?{id:note.id,amountCents:note.amountCents,quantity:note.lines[0].quantity,currency:note.currency,createdAt:note.createdAt}:null
  const creditedSeparately=credits.some(row=>legacyReturnCredit(row,receipt.returnId))
  let proposedCents:number|null=null,canIssue=false
- if(!credit&&!creditedSeparately&&!claim.restored&&available&&receipt.inspection?.acceptedQuantity) {
+ if(!credit&&!creditedSeparately&&!claim.restored&&available&&receipt.inspection?.acceptedQuantity&&returnInvoiceMatches(order,claim)) {
   try {
    const basis=await creditBasis(env,order,{returnId:receipt.returnId,lines:[{line:claim.line,quantity:receipt.inspection.acceptedQuantity}]},credits)
    proposedCents=basis.amountCents
@@ -101,17 +109,19 @@ async function receiptCredit(env: Bindings, actor: Actor, order: Order, claim: R
 export async function readReturnClaims(env: Bindings, actor: Actor, orderId: string) {
  requirePerson(actor)
  if(actor.staff&&actor.staff.role!=='finance')review(actor)
- const order=await readOrder(env.DB,actor,orderId),claims=(await returnRecords(env.DB)).filter(row=>row.orderId===order.id)
+ const order=await readOrder(env.DB,actor,orderId),claims=await returnRecords(env.DB,order.id)
  const credits=claims.length?(await creditRecords(env.DB)).credits:[]
  const people=reviewer(actor)?Object.fromEntries((await env.DB.prepare('SELECT id,display_name FROM oa_operators').all<{id:string;display_name:string}>()).results.map(row=>[row.id,row.display_name])):{}
  const shown=await Promise.all(claims.map(async claim=>{
   const evidence=await returnObservation(env,order,claim),creditProposal=await proposal(env,order,claim,evidence,credits)
   const receipts=await Promise.all(claim.receipts.map(receipt=>receiptCredit(env,actor,order,claim,receipt,evidence.available,credits)))
   const disputedQuantity=claim.decision?claim.quantity-claim.decision.quantity:0
+  const inspectionRejectedQuantity=claim.receipts.reduce((sum,row)=>sum+(row.inspection?row.quantity-row.inspection.acceptedQuantity:0),0)
   const tasks=(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?) ORDER BY id").bind(`return:${claim.id}`,`return-dispute:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}))
   const disputeOpen=tasks.some(row=>row.id===`return-dispute:${claim.id}`&&row.status==='open')
+  const inspectionReviewOpen=inspectionRejectedQuantity>0&&tasks.some(row=>row.id===`return:${claim.id}`&&row.status==='open')
   const visible=reviewer(actor)?claim:{...claim,history:claim.history.map(event=>({...event,by:event.by===actor.id?actor.id:'supplier'})),createdBy:claim.createdBy===actor.id?actor.id:'company buyer',decision:claim.decision?{...claim.decision,by:'supplier'}:undefined}
-  return {...visible,receipts,evidence,creditProposal,disputedQuantity,disputeOpen,tasks:reviewer(actor)?tasks:[]}
+  return {...visible,receipts,evidence,creditProposal,disputedQuantity,disputeOpen,inspectionRejectedQuantity,inspectionReviewOpen,tasks:reviewer(actor)?tasks:[]}
  }))
  return {orderId,canReview:reviewer(actor),canRequest:reviewer(actor)||!!actor.company?.rights.some(right=>right==='purchaser'||right==='approver'),claims:shown,people}
 }
@@ -153,6 +163,7 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
    if(receipt.inspection)fail('RETURN_INSPECTED','This matched receipt already has a recorded inspection.',409)
    if(!(await returnObservation(env,order,claim)).available)fail('RETURN_SOURCE','The matched Pier receipt must still reconcile before recording an inspection.',409)
    const acceptedQuantity=integer(p.acceptedQuantity,'Units accepted for credit',0,receipt.quantity)
+   units(claim,acceptedQuantity)
    const inspection={acceptedQuantity,reason:text(p.reason,'Inspection finding',2000),by:actor.id,at,revision}
    claim.receipts=claim.receipts.map(row=>row===receipt?{...row,inspection}:row)
   } else {

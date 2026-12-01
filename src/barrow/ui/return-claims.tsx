@@ -38,6 +38,7 @@ function ClaimReview({claim,report,busy,act}:ReviewProps) {
   <p>{claim.evidence.reason}</p>
   {claim.decision?<><p>Approved {claim.decision.quantity} of {claim.quantity} · disputed {claim.disputedQuantity}</p><p>Instructions: {claim.decision.instructions}</p><p>Decision: {claim.decision.reason} · {report.people[claim.decision.by]??'Supplier reviewer'} · {claim.decision.at}</p></>:<p>Awaiting supplier authorization. The request changes no stock or money.</p>}
   {claim.disputeOpen&&<p>Disputed remainder stays open for supplier review.</p>}
+  {claim.inspectionRejectedQuantity>0&&<p>Units declined for credit at inspection: {claim.inspectionRejectedQuantity}.{claim.inspectionReviewOpen&&' These units remain open for supplier review.'}</p>}
   {claim.receipts.map(row=><ReceiptReview key={row.returnId} row={row} claim={claim} report={report} busy={busy} act={act}/>)}
   {claim.creditProposal&&<p>Original-priced credit proposal: {money(claim.creditProposal.amountCents,claim.creditProposal.currency??'AUD')}. {claim.creditProposal.note}</p>}
   {claim.restored&&<p>Restored history only. No return authority is restored.</p>}

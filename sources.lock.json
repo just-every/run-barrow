@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "048455c5e38abeb482160e3a8f999efcf3f2fc5f971304ae2ad169994e8eebdb",
+      "sha256": "8e2a469fa76d38e87ae7322093afdc77a947f587d22d3817b5dc415c7ccbacfc",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5a44b702609bef6f54680546ef4126601b45bda137323db2fe0154455d52932c",
+      "sha256": "33b028129a10e85c6ba89cea65e5fbd91071c5ecf7667ef412fd48ffb89434e3",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "ed8d436e15d317c3083177694343ea663493e62da9f637a72e6a2276bdefc6b9",
+      "sha256": "699005945368f6c34f0f490ae59582b185eea6796d9105721e740b166a1e4d64",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2147,7 +2147,7 @@
       "executable": false
     },
     "src/barrow/credit-basis.ts": {
-      "sha256": "80de6e3651d13f488106f4d367e7a12d3cdb4da8e202af96c41535aa99bce506",
+      "sha256": "5cd1ffd21a92928af9c9d7d97c1c983baac740e6b339f21fdef5cff40c496819",
       "executable": false
     },
     "src/barrow/credit-ledger.ts": {
@@ -2159,7 +2159,7 @@
       "executable": false
     },
     "src/barrow/credit-notes.ts": {
-      "sha256": "8184273f2dc914c2d9241131e13dee980c12039f5c0c39e9ad827d9308ae27d8",
+      "sha256": "6d7eda20d0ba99c8c3e045debfb61a43617a36febe2015fb6a46c9d59a771ccb",
       "executable": false
     },
     "src/barrow/credit-policy.ts": {
@@ -2679,7 +2679,7 @@
       "executable": false
     },
     "src/barrow/return-claims.ts": {
-      "sha256": "e62be397c83e5373b5cd8ef2fcf0343bef9d1b910f90f4acaa5692d1d07c2357",
+      "sha256": "44c2c35678cc3e5c259543f41af93a2d0b9aabc164c46934703576588c21c29e",
       "executable": false
     },
     "src/barrow/sales-report.ts": {
@@ -3107,7 +3107,7 @@
       "executable": false
     },
     "src/barrow/ui/return-claims.tsx": {
-      "sha256": "5e6a6abb555c017a9208c79d9c2cff0528c079888af16eb93278b3055febeb17",
+      "sha256": "6b29381d1d5cb19eb95c9248aa4f275eb2e6033a068f8ce896aa56b0cc8aa174",
       "executable": false
     },
     "src/barrow/ui/sales-report.tsx": {
@@ -6247,7 +6247,7 @@
       "executable": false
     },
     "tests/api/return-claims.test.mjs": {
-      "sha256": "a5a7e8dc5efbd0ea7ac8315c8b438c2bac136ab26244a5dd86901bd7ba1574a9",
+      "sha256": "40584a4aa12a706b15bc42a7a8e98a4fc974aebe572406cede7063696b4ff2b2",
       "executable": false
     },
     "tests/api/sales-report.test.mjs": {

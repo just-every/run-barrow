@@ -12,7 +12,7 @@ import { provider } from './card-provider'
 import { creditAvailable,creditRecords,financialGuard,invoiceOutstanding,publicCredit,storedCredit } from './credit-ledger'
 import { fail,integer,requirePerson,text,type Actor,type Order } from './model'
 import { readOrder } from './orders'
-import { legacyReturnCredit, matchedReturnQuery, returnClaimForOrder, returnClaimReceipt, returnObservation } from './return-claims'
+import { legacyReturnCredit, matchedReturnQuery, returnClaimForOrder, returnClaimReceipt, returnInvoiceMatches, returnObservation } from './return-claims'
 import type { CreditApplication,CreditNote,PaymentAllocation } from './credit-model'
 
 export async function creditAccess(env:Bindings,actor:Actor,accountId:string,orderId?:string) {
@@ -55,6 +55,7 @@ export async function issueCredit(env:Bindings,actor:Actor,p:any) {
  creditAuthority(actor,order.accountId,1,currency)
  if(p.claimId!==undefined&&!isReturn)fail('CREDIT_KIND','A return claim can only issue a physical return credit.',400)
  const claim=p.claimId===undefined?undefined:await returnClaimForOrder(env.DB,order.id,text(p.claimId,'Return claim'))
+ if(claim&&(p.lines!==undefined||p.freightCents!==undefined||p.taxCents!==undefined))fail('CREDIT_LINES','A claim credit uses the inspected quantities and original invoice line.',400)
  const receiptId=isReturn?text(p.returnId,'Physical return receipt'):undefined
  const receipt=claim?returnClaimReceipt(claim,receiptId!):undefined
  const inspection=receipt?.inspection
@@ -69,12 +70,11 @@ export async function issueCredit(env:Bindings,actor:Actor,p:any) {
  }
  let input=p
  if(claim) {
-  if(p.lines!==undefined||p.freightCents!==undefined||p.taxCents!==undefined)fail('CREDIT_LINES','A claim credit uses the inspected quantities and original invoice line.',400)
   if(claim.restored)fail('RETURN_RESTORED','Restored return records cannot issue new credit.',409)
   if(claim.revision!==p.claimRevision)fail('REVISION','Reload the current return claim before issuing credit.',409)
   if(!inspection?.acceptedQuantity)fail('RETURN_INSPECTION','Record an inspection accepting units for credit first.',409)
   if(records.credits.some(row=>legacyReturnCredit(row,receiptId!)))fail('RETURN_CREDITED','This receipt already has a separate invoice credit.',409)
-  if(claim.currency!==currency||JSON.stringify(claim.basis)!==JSON.stringify(order.lines[claim.line-1])||!(await returnObservation(env,order,claim)).available)fail('RETURN_SOURCE','The original invoice and the matched Pier receipt must still reconcile.',409)
+  if(!returnInvoiceMatches(order,claim)||!(await returnObservation(env,order,claim)).available)fail('RETURN_SOURCE','The original invoice and the matched Pier receipt must still reconcile.',409)
   input={returnId:receiptId,lines:[{line:claim.line,quantity:inspection.acceptedQuantity}]}
   guards.push(env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_return_claims WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(claim.id,claim.revision),
    env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_orders WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(order.id,order.revision))
