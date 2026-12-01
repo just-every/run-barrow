@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { accountValue, installation } from './harness.mjs'
@@ -24,7 +25,7 @@ async function fixture(t) {
   return { h, pierRequests }
 }
 
-test('Pepperi Excel and outbound XML named .txt reconcile units and cents and replay without another order or stock request', async t => {
+async function verifyPepperiHistory(t) {
   const { h, pierRequests } = await fixture(t)
   const input = pepperiInput()
   const before = await h.api('/api/barrow/accounts/by-id/cedar')
@@ -86,9 +87,9 @@ test('Pepperi Excel and outbound XML named .txt reconcile units and cents and re
     reason: approved.reason, source: report.source, planned: report.planned, totals: report.totals, plannedTotals: report.plannedTotals,
   })
   assert.deepEqual(pierRequests, [])
-})
+}
 
-test('Pepperi reports mismatches and refuses unmapped, changed, malformed and unauthorized batches', async t => {
+async function verifyPepperiReviewRefusals(t) {
   const { h } = await fixture(t)
   const input = pepperiInput()
   const unresolved = await h.api(base + '/preview', { ...input, customers: {}, variants: {} })
@@ -149,9 +150,9 @@ test('Pepperi reports mismatches and refuses unmapped, changed, malformed and un
   assert.equal((await h.request(base, buyer)).status, 403)
   assert.equal((await h.request(base + '/preview', { ...buyer, method: 'POST', body: input })).status, 403)
   assert.equal((await h.request(base + '/apply', { ...buyer, method: 'POST', body: approved })).status, 403)
-})
+}
 
-test('Pepperi stops conflicting customer mappings within a batch and across later batches', async t => {
+async function verifyPepperiMappingOwnership(t) {
   const { h } = await fixture(t)
   const input = pepperiInput()
   const second = {
@@ -192,4 +193,12 @@ test('Pepperi stops conflicting customer mappings within a batch and across late
     customers: { '1199': 'west' } }
   const separateCustomer = await h.api(base + '/preview', distinct)
   assert.equal(separateCustomer.matches, true, JSON.stringify(separateCustomer.errors))
+}
+
+test("Pepperi history reconciles Excel and XML and fences invalid or conflicting mappings", async t => {
+ await runScenarios(t, [
+  ["Pepperi Excel and outbound XML named .txt reconcile units and cents and replay without another order or stock request", verifyPepperiHistory],
+  ["Pepperi reports mismatches and refuses unmapped, changed, malformed and unauthorized batches", verifyPepperiReviewRefusals],
+  ["Pepperi stops conflicting customer mappings within a batch and across later batches", verifyPepperiMappingOwnership],
+ ])
 })

@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cardFixture,cardEdge,assertFinancialFloor} from './card-fixture.mjs';
@@ -70,7 +71,7 @@ test('two installations under one Stripe merchant keep customer, checkout, idemp
 });
 
 
-test('saved company card needs separate exact-amount authorization, withdrawal fences later charges and keeps receipts without exposing reusable tokens',async t=>{
+async function verifySavedCardCharge(t) {
  const {h,pier,buyer,other,edge,prepared,order}=await cardFixture(t);
  const initial=await prepared(),source=initial.payment;
  await h.command('saved-card.save',{paymentId:source.id,reason:'Save for this company location.'},{...buyer,status:400});
@@ -105,9 +106,9 @@ test('saved company card needs separate exact-amount authorization, withdrawal f
  const target=await installation({networkEdge:edge.networkEdge});t.after(()=>target.close());await restore(target,snapshotArchive);
  assert.equal((await target.db.prepare('SELECT COUNT(*) AS n FROM bw_saved_cards').first()).n,0);
  assert.equal((await target.api('/api/barrow/payments/'+payment.id)).state,'captured');
-});
+}
 
-test('saved consent is bound to company delivery location and current company finance authority',async t=>{
+async function verifySavedCardAuthority(t) {
  const {h,buyer,edge,prepared,order}=await cardFixture(t);
  const first=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:{name:'New York shop',line1:'101 Main Street',city:'New York',state:'NY',zip:'10001'}});
  const {payment}=await prepared(),saved=await h.command('saved-card.save',{paymentId:payment.id,consent:true,reason:'Company finance permits later charges for the New York shop.'},buyer);
@@ -120,4 +121,11 @@ test('saved consent is bound to company delivery location and current company fi
  assert.equal((await h.request('/api/barrow/saved-cards?orderId='+payment.orderId,buyer)).status,403);
  await h.command('saved-card.revoke',{methodId:saved.id,revision:saved.revision,reason:'No current finance authority.'},{...buyer,status:403});
  assert.equal(edge.intents.size,0);assert.equal(saved.locationId,first.id);
-});
+}
+
+test("Saved card authorization binds the exact charge, location, and current company authority", async t => {
+ await runScenarios(t, [
+  ["saved company card needs separate exact-amount authorization, withdrawal fences later charges and keeps receipts without exposing reusable tokens", verifySavedCardCharge],
+  ["saved consent is bound to company delivery location and current company finance authority", verifySavedCardAuthority],
+ ])
+})

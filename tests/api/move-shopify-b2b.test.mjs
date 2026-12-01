@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -22,7 +23,7 @@ const approve = (source, preview) => ({
   ...source, fingerprint: preview.fingerprint, reason: 'Reviewed primary contacts and exact Pier customer IDs.',
 });
 
-test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves access and commercial authority untouched', async t => {
+async function verifyShopifyProfileImport(t) {
   const h = await installation();
   t.after(() => h.close());
   const inspection = await h.api(door + '/preview', { ...input, selections: [] });
@@ -129,9 +130,9 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   const otherCompany = await h.api(door + '/preview', { ...input, selections: [input.selections[1]] });
   assert.equal(otherCompany.matches, true);
   assert.deepEqual(otherCompany.planned, { accounts: 0, preserved: 1, shipTos: 0 });
-});
+}
 
-test('Shopify B2B move-in refuses ambiguous rows, other companies’ identities and approvals from a different installation', async t => {
+async function verifyShopifyScope(t) {
   const h = await installation();
   t.after(() => h.close());
   const other = await installation();
@@ -173,9 +174,9 @@ test('Shopify B2B move-in refuses ambiguous rows, other companies’ identities 
   await h.api(door + '/preview', input, { ...buyer, status: 403 });
   await h.api(door + '/apply', approval, { ...buyer, status: 403 });
   await h.api('/api/barrow/accounts/by-id/' + good.accounts[0].id, undefined, { ...buyer, status: 404 });
-});
+}
 
-test('Shopify B2B approvals bind normalized duplicate names and their current account revisions', async t => {
+async function verifyShopifyDuplicateReview(t) {
   const h = await installation();
   t.after(() => h.close());
   const value = { name: 'Ｍaison   « CÈDRE », Inc.', email: 'native@example.test',
@@ -198,4 +199,12 @@ test('Shopify B2B approvals bind normalized duplicate names and their current ac
   await h.api(door + '/apply', approve(combined, updated));
   assert.deepEqual(await h.api('/api/barrow/accounts/by-id/' + incumbent.id), changed);
   assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 3);
-});
+}
+
+test("Shopify B2B move-in applies reviewed profiles and refuses ambiguous or stale approvals", async t => {
+ await runScenarios(t, [
+  ["Shopify B2B CSV reviews profiles, creates held accounts once and leaves access and commercial authority untouched", verifyShopifyProfileImport],
+  ["Shopify B2B move-in refuses ambiguous rows, other companies’ identities and approvals from a different installation", verifyShopifyScope],
+  ["Shopify B2B approvals bind normalized duplicate names and their current account revisions", verifyShopifyDuplicateReview],
+ ])
+})

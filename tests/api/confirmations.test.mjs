@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
@@ -6,7 +7,7 @@ import { installation, stock, accountValue, archive, restore, activateStaff, sup
 import { sheetFixture, csvRows } from './line-sheet-fixture.mjs';
 const rows = text => text.trim().split('\r\n').map(line=>line.slice(1,-1).split('","'));
 
-test('ORD-014: numbered submitted and accepted confirmations retain exact commercial snapshots through edits, retry and cancellation', async t => {
+async function verifyConfirmationHistory(t) {
  const pier=await installation({pier:true}); t.after(()=>pier.close());
  const products=await stock(pier);
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});t.after(()=>h.close());
@@ -65,9 +66,9 @@ test('ORD-014: numbered submitted and accepted confirmations retain exact commer
  for(const suffix of ['', '/1.csv','/2.pdf'])assert.equal((await h.request(path+suffix,{as:other})).status,404);
  const {token}=await h.api('/api/barrow/agent-token',{});
  assert.equal((await h.request(path,{as:'',headers:{authorization:`Bearer ${token}`}})).status,403);
-});
+}
 
-test('ORD-014: named per-line export layouts set default and selected column ordering without rewriting immutable confirmation values, and survive archive restore',async t=>{
+async function verifyNamedLayouts(t) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const inventory=await stock(pier);
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});t.after(()=>h.close());
  let account=await h.command('account.save',{id:'cedar',value:{...accountValue(inventory.customer.id),minimumCents:0}});
@@ -101,9 +102,9 @@ test('ORD-014: named per-line export layouts set default and selected column ord
  const target=await installation();t.after(()=>target.close());await restore(target,await archive(h));
  assert.deepEqual(await target.api('/api/barrow/confirmation-layouts'),{...settings,availableColumns:initial.availableColumns});
  assert.equal(await(await target.request(path)).text(),await(await h.request(path)).text());
-});
+}
 
-test('ORD-014: bulk CSV combines 50 explicitly selected immutable revisions with named layouts, source identities and unchanged selling-unit bases',async t=>{
+async function verifyBulkRevisions(t) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const inventory=await stock(pier,'10000');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});t.after(()=>h.close());
  let account=await h.command('account.save',{id:'cedar',value:{...accountValue(inventory.customer.id),minimumCents:0,prices:[{sku:'OAT-1',unitCents:6500,minQty:1,units:[{code:'pallet',baseQuantity:'12',unitCents:74000,packContents:'12 cases'}]}]}});
@@ -157,12 +158,12 @@ test('ORD-014: bulk CSV combines 50 explicitly selected immutable revisions with
  await h.api(exportPath,body,{as:'',status:401});
  const target=await installation();t.after(()=>target.close());await restore(target,await archive(h));
  assert.equal(await(await target.request(exportPath,{method:'POST',body:{...body,layout}})).text(),csv);
-});
+}
 
 const sized=skus=>skus.map(sku=>({sku,style:'TEE-BLUE',color:'Blue',size:sku.split('-').at(-1)}));
 // A 4x6 RGB JPEG; the test adds an EXIF segment that Barrow must strip before hashing and embedding.
 
-test('ORD-014: a seasonal matrix order with two ship windows is confirmed with seller identity and variants, revised once by its buyer, emailed per exact revision and kept for buyer and rep',async t=>{
+async function verifySeasonalConfirmation(t) {
  const f=await sheetFixture(t),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,w1=[`${year}-03-02`,`${year}-03-14`],w2=[`${year}-03-16`,`${year}-03-30`];
  await h.command('seller.identity',{revision:null,legalName:'Wrong buyer edit',address:'Nowhere'},{...buyers.cedar,status:403});
  const identity=await h.command('seller.identity',{revision:null,legalName:'Mill House Apparel LLC',address:'12 Spring St, New York, NY',registration:'synthetic-barrow-7'});
@@ -239,9 +240,9 @@ test('ORD-014: a seasonal matrix order with two ship windows is confirmed with s
  for(const number of [1,2])assert.equal(await(await target.request(`${path}/${number}.csv`)).text(),await(await h.request(`${path}/${number}.csv`)).text());
  assert.equal(Buffer.from(await(await target.request(`${path}/1.pdf`)).arrayBuffer()).toString('latin1'),c1.pdf);
  assert.equal(target.mail.requests.length,0);
-});
+}
 
-test('ORD-014: fifty recorded orders of one season export per line and as style, color and size production totals equal to their lines',async t=>{
+async function verifyProductionTotals(t) {
  const f=await sheetFixture(t),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,season=`Spring ${year}`;
  await h.command('variant.attributes',{revision:null,variants:sized(skus)});
  const summer=await h.command('sheet.publish',{accountId:'cedar',name:'Summer collection',season:`Summer ${year}`,display:'both',shipStart:`${year}-06-01`,shipEnd:`${year}-06-30`,skus});
@@ -264,7 +265,7 @@ test('ORD-014: fifty recorded orders of one season export per line and as style,
  assert.ok(totals.rows.every(r=>r.order_count==='50'&&r.line_count==='50'&&r.sources.split(' ').length===50&&r.base_unit==='each'));
  assert.deepEqual(new Set(totals.rows[0].sources.split(' ')),new Set(lines.rows.map(r=>r.confirmation)));
  await h.api('/api/barrow/confirmations/export.csv',{confirmations,shape:'pivot'},{status:400});
-});
+}
 
 async function prebookFixture(t,networkEdge) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const inventory=await stock(pier,'2');
@@ -279,7 +280,7 @@ async function prebookFixture(t,networkEdge) {
  return {h,pier,inventory,account,buyer,season,prepare,line,submit};
 }
 
-test('seasonal prebook intake holds competing future demand atomically without reserving available stock or recording a payment',async t=>{
+async function verifyCompetingIntake(t) {
  let synchronize=false,arrivals=0,releasePricing,releaseCapacity;
  const pricingBarrier=new Promise(resolve=>releasePricing=resolve),capacityBarrier=new Promise(resolve=>releaseCapacity=resolve);
  const f=await prebookFixture(t,pier=>async request=>{
@@ -316,9 +317,9 @@ test('seasonal prebook intake holds competing future demand atomically without r
  assert.deepEqual(await target.api('/api/barrow/prebooks/'+a.id),first);
  await target.command('prebook.prepare',{accountId:'cedar',seasonId:'spring-2035',lines:[line(1)]},{status:409});
  assert.equal((await target.api('/api/barrow/export.json')).prebooks.length,4);
-});
+}
 
-test('seasonal prebook preparation enforces published opening and closing instants, required future windows, exact deposits and attributed closure',async t=>{
+async function verifyPrebookWindows(t) {
  const f=await prebookFixture(t),{h,pier,inventory,account,buyer,season,prepare,line,submit}=f;
  for(const invalid of [{...line(),requestedDate:undefined},{...line(),cancelAfter:undefined},line(1,'case','2020-01-01'),line(1,'case','2035-03-02','2035-03-01'),line(1,'undefined'),line(1,'pair','2035-02-28')])await h.command('prebook.prepare',{accountId:'cedar',seasonId:season.id,lines:[invalid]},{...buyer,status:invalid.requestedDate==='2035-02-28'?409:400});
  const exact=await prepare([line(1)]);assert.deepEqual(exact.deposit,{requiredCents:51,currency:'USD',collectedCents:null});
@@ -336,9 +337,9 @@ test('seasonal prebook preparation enforces published opening and closing instan
  await submit(exact).then(()=>assert.fail('Closed intake must refuse commitment'),error=>assert.match(error.message,/PREBOOK_CLOSED/));
  await h.command('prebook.prepare',{accountId:'cedar',seasonId:season.id,lines:[line()]},{...buyer,status:409});
  assert.equal((await pier.api('/api/pier/state')).orders.length,0);
-});
+}
 
-test('seasonal prebook admission rechecks live commercial authority and preserves the accepted snapshot after later configuration changes',async t=>{
+async function verifyLivePrebookAuthority(t) {
  const {h,pier,inventory,account,buyer,prepare,line,submit}=await prebookFixture(t);
  const original=await prepare([line(2)]);
  const brand=await h.command('brand.save',{id:'spring-brand',value:{name:'Spring Brand',currency:'CAD',seller:{legalName:'Synthetic supplier',address:'12 Spring St'}}});
@@ -366,9 +367,9 @@ test('seasonal prebook admission rechecks live commercial authority and preserve
  await pier.command('po.approve',{poId:unknown.id,version:unknown.version});await pier.command('po.commit',{poId:unknown.id,version:unknown.version});
  await h.command('prebook.prepare',{accountId:'cedar',seasonId:'spring-2035',lines:[line(31)]},{...buyer,status:409});
  assert.equal((await pier.api('/api/pier/state')).orders.length,0);
-});
+}
 
-test('seasonal prebook commitment refuses stale observations and company purchasing limits without losing the reviewed draft',async t=>{
+async function verifyPrebookLimits(t) {
  const {h,buyer,prepare,line,submit}=await prebookFixture(t);
  const book=await prepare([line(4)]);
  const members=(await h.api('/api/barrow/company/members?accountId=cedar',undefined,buyer)).members,member=members.find(m=>m.email==='buyer@example.test');
@@ -383,10 +384,10 @@ test('seasonal prebook commitment refuses stale observations and company purchas
  const refreshed=await prepare([line(4)]),accepted=await submit(refreshed);assert.equal(accepted.state,'committed');assert.equal(accepted.totalCents,404);
  const supplier={};await h.command('prebook.commit',{prebookId:book.id,revision:book.revision},{...supplier,status:403});
  const {token}=await h.api('/api/barrow/agent-token',{});await h.command('prebook.prepare',{accountId:'cedar',seasonId:'spring-2035',lines:[line(1)]},{as:'',headers:{authorization:`Bearer ${token}`},status:403});
-});
+}
 
 
-test('native seasonal orders and command-only intake share incoming capacity and preserve both closing doors',async t=>{
+async function verifySharedCapacity(t) {
  const {h,pier,buyer,season,prepare,line,submit}=await prebookFixture(t);
  const intake=await submit(await prepare([line(20)]));
  const native=await h.command('prebook.publish',{id:season.id,name:'Native seasonal order',revision:null,opensAt:season.opensAt,closesAt:season.closesAt,minimumCents:0,depositBps:5000,windows:[{id:'march',name:'March',shipDate:'2035-03-02',cancelAfter:'2035-03-20'}],reason:'Native and intake seasons may have the same public ID.'});
@@ -408,7 +409,7 @@ test('native seasonal orders and command-only intake share incoming capacity and
  const intakeClosed=await h.command('prebook.close',{id:season.id,revision:season.revision,reason:'Close the separate intake season.'});
  assert.equal(intakeClosed.closed.reason,'Close the separate intake season.');
  assert.equal((await h.api('/api/barrow/orders/'+nativeOrder.id,undefined,buyer)).status,'submitted');
-});
+}
 
 
 test('command-only intake participates in owner erasure review and independent restore fencing without losing commercial commitments',async t=>{
@@ -434,3 +435,33 @@ test('command-only intake participates in owner erasure review and independent r
  const restored=JSON.parse((await target.db.prepare('SELECT value_json FROM bw_prebooks WHERE id=?').bind(draft.id).first()).value_json);
  assert.equal(restored.termsAcceptance.printedName,'[Erased personal details]');assert.notEqual(restored.termsAcceptance.email,'buyer@example.test');
 });
+
+test("Order confirmations retain revisions and exact accepted snapshots", async t => {
+ await runScenarios(t, [
+  ["ORD-014: numbered submitted and accepted confirmations retain exact commercial snapshots through edits, retry and cancellation", verifyConfirmationHistory],
+  ["ORD-014: a seasonal matrix order with two ship windows is confirmed with seller identity and variants, revised once by its buyer, emailed per exact revision and kept for buyer and rep", verifySeasonalConfirmation],
+ ])
+})
+
+test("Order and production exports preserve immutable values and selected layouts", async t => {
+ await runScenarios(t, [
+  ["ORD-014: named per-line export layouts set default and selected column ordering without rewriting immutable confirmation values, and survive archive restore", verifyNamedLayouts],
+  ["ORD-014: bulk CSV combines 50 explicitly selected immutable revisions with named layouts, source identities and unchanged selling-unit bases", verifyBulkRevisions],
+  ["ORD-014: fifty recorded orders of one season export per line and as style, color and size production totals equal to their lines", verifyProductionTotals],
+ ])
+})
+
+test("Seasonal prebook intake shares capacity between native and command doors", async t => {
+ await runScenarios(t, [
+  ["seasonal prebook intake holds competing future demand atomically without reserving available stock or recording a payment", verifyCompetingIntake],
+  ["native seasonal orders and command-only intake share incoming capacity and preserve both closing doors", verifySharedCapacity],
+ ])
+})
+
+test("Seasonal prebook admission rechecks dates, terms, stock, and purchasing authority", async t => {
+ await runScenarios(t, [
+  ["seasonal prebook preparation enforces published opening and closing instants, required future windows, exact deposits and attributed closure", verifyPrebookWindows],
+  ["seasonal prebook admission rechecks live commercial authority and preserves the accepted snapshot after later configuration changes", verifyLivePrebookAuthority],
+  ["seasonal prebook commitment refuses stale observations and company purchasing limits without losing the reviewed draft", verifyPrebookLimits],
+ ])
+})

@@ -6219,7 +6219,7 @@
       "executable": false
     },
     "tests/api/card-payments.test.mjs": {
-      "sha256": "19737f763ada6da4905e6ca25e1f6f051c45cb36f44b6530e8bafd2e5ce6a5b6",
+      "sha256": "27f4ce3d1193770f4693d3967023f3a09a7fc8f4fbdb9a7f34ef0a4993296dbf",
       "executable": false
     },
     "tests/api/cart-import.test.mjs": {
@@ -6259,7 +6259,7 @@
       "executable": false
     },
     "tests/api/confirmations.test.mjs": {
-      "sha256": "5df44793a6300cc406d33374bae204d0c6c963b563d4b20b02257f5ea1f1673b",
+      "sha256": "1da1e81a1242274527acc9a1d9583db31bb67f43513c0d70177ea4d1186165e7",
       "executable": false
     },
     "tests/api/credit-fixture.mjs": {
@@ -6307,7 +6307,7 @@
       "executable": false
     },
     "tests/api/flows.test.mjs": {
-      "sha256": "ab9d8f680b885627078de851ab3ac9baf157b22ba3df1bfddcf8d8aaf37f03c0",
+      "sha256": "39fdddb166ebf2368757e9311b1d7a870c422b3dd36f77652f3109af28412b16",
       "executable": false
     },
     "tests/api/followups.test.mjs": {
@@ -6327,7 +6327,7 @@
       "executable": false
     },
     "tests/api/integration-api.test.mjs": {
-      "sha256": "59a768ed2047a9b0f6dd24a0c8edb31571e838b923b7292a4bfbac2332672508",
+      "sha256": "d11c0a3a39c301b126b48c7dcda4f44d0978fd1e9727dfb1595c80867baa20fc",
       "executable": false
     },
     "tests/api/invoice-documents.mjs": {
@@ -6343,7 +6343,7 @@
       "executable": false
     },
     "tests/api/line-sheets.test.mjs": {
-      "sha256": "f8dc68e9cbce5af06bc7feab18b9d91bfc29b591c2ca5cae5dd8e06f8d50eb2e",
+      "sha256": "9e942b122ce641b49873ed29a9fef3973c580ca8dc228b3cde6fe536cb0b67ed",
       "executable": false
     },
     "tests/api/locations.test.mjs": {
@@ -6351,11 +6351,11 @@
       "executable": false
     },
     "tests/api/move-brandboom-customers.test.mjs": {
-      "sha256": "b013fd8519ee658c5228b552398b1db8b105f13ca458a9f2802ced0cdc86adc9",
+      "sha256": "ec0aea19574cb04ffc87ff82bc818b97da99d463785ecb0076fd1d482ba3c93a",
       "executable": false
     },
     "tests/api/move-brandboom.test.mjs": {
-      "sha256": "fc404bb6edd274b74443c2f1773010cbcd60d6c161b8f2581b98d5fadd871f8f",
+      "sha256": "64975d191015ac5b95b8191fc5b560fdbd8cf3b9bddef08fc31eb0554a6d0494",
       "executable": false
     },
     "tests/api/move-nuorder-companies.test.mjs": {
@@ -6371,7 +6371,7 @@
       "executable": false
     },
     "tests/api/move-pepperi.test.mjs": {
-      "sha256": "1d566dfe8714cf4db5a6bb58445e9ac2415e4efb0dd4609c920146f465c727d4",
+      "sha256": "c4d1f113e9ecab2ccf83f4d33568dba7183576f7943a50164d9bf2e0bbe5d5a8",
       "executable": false
     },
     "tests/api/move-rehearsal.test.mjs": {
@@ -6379,7 +6379,7 @@
       "executable": false
     },
     "tests/api/move-shopify-b2b.test.mjs": {
-      "sha256": "dcd731727d060cd78386decb7e4afc315302a4e18e65c224084bfc350a805753",
+      "sha256": "740ab8988e3b49f7d89a15ad32effb5782943e1f1238613ef3df529dafc5aa24",
       "executable": false
     },
     "tests/api/move-sparklayer.test.mjs": {
@@ -6443,7 +6443,7 @@
       "executable": false
     },
     "tests/api/pricing.test.mjs": {
-      "sha256": "3a95636359f0cf0d8396a9c8616668649220119ed434442b4e23598681d46405",
+      "sha256": "40822121502bc076dcd1b0e6d2c2844208763e56bff271af741d618e8a7de905",
       "executable": false
     },
     "tests/api/promotion-fixture.mjs": {
@@ -6499,7 +6499,7 @@
       "executable": false
     },
     "tests/api/retention.test.mjs": {
-      "sha256": "5d7faf5ae6bfe779cc17106bd0de7795947bd87bbdfcc29260ec95805b636944",
+      "sha256": "ed9b3f48cbf09405690f4b6246273e9ad557b8a843049f41a936c0761ef6e3ce",
       "executable": false
     },
     "tests/api/return-claims-fixture.mjs": {
@@ -6507,7 +6507,7 @@
       "executable": false
     },
     "tests/api/return-claims.test.mjs": {
-      "sha256": "27c9eff8c5f2471c6b68526e097283e988020225dab57cc2adfd23c340573e9d",
+      "sha256": "9397766f9a4f9eddd9ed90c8d29799d3d669bd313aef3fd3727ce1f463b2149b",
       "executable": false
     },
     "tests/api/sales-report.test.mjs": {
@@ -6520,6 +6520,10 @@
     },
     "tests/api/saved-lists.test.mjs": {
       "sha256": "d9f6b7a47372754e06ec29dc82c8f6c9818ce777523634e6d9184e1116b3243c",
+      "executable": false
+    },
+    "tests/api/scenarios.mjs": {
+      "sha256": "a7704034f7b7c5adacdce0cda84e29f4cb55dfb76da7b5221cb78ac8b55fd3b5",
       "executable": false
     },
     "tests/api/sftp-fixture.mjs": {
@@ -6555,7 +6559,7 @@
       "executable": false
     },
     "tests/api/stock-promise.test.mjs": {
-      "sha256": "f828f8b92976f3948b532c8101a202b284d7cea9614c54a2cf58c147126f6603",
+      "sha256": "20ae068a823542e0b83a9e3e4a6e434738e99c1659e8e31eae8853062bf71a3a",
       "executable": false
     },
     "tests/api/stock-sync-fixture.mjs": {
@@ -6567,7 +6571,7 @@
       "executable": false
     },
     "tests/api/substitutions.test.mjs": {
-      "sha256": "b4383696faf95420f848ab3afb23299f48a89834857754dff3ffd8b9321bb9c5",
+      "sha256": "1c7b0cbb0b7439c2c0646a34a47f3207678c5e6a9aea3487cf28b555716c792b",
       "executable": false
     },
     "tests/api/timeline.test.mjs": {
@@ -6583,7 +6587,7 @@
       "executable": false
     },
     "tests/api/validation.test.mjs": {
-      "sha256": "9e9b83ceb7c0138b87e7d6cb04621498059de9ba1859db7e38a91ad92f03a803",
+      "sha256": "845dc0b313b884fb7e339a5b1f4cbc7de0173ab87448890b3b0b7542ff98cde2",
       "executable": false
     },
     "tests/api/webhook-fixture.mjs": {

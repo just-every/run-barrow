@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import {proveOrderNotices} from './order-notices-proof.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -5,7 +6,7 @@ import {returnClaimsFixture} from './return-claims-fixture.mjs';
 import {activateStaff,archive,installation,restore} from './harness.mjs';
 const stockFacts=state=>Object.fromEntries(['orders','movements','returns','shipments','commands','positions','stockPositions','warehouseStocks','companyStocks'].map(key=>[key,state[key]]));
 
-test('SHIP-005: buyer acceptance creates one no-charge order and approval retries the same real Pier reservation',async t=>{
+async function verifyReplacementReturn(t) {
  let pier, orderId;
  const attempts=[];
  const edge={async networkEdge(request) {
@@ -143,9 +144,9 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
  const distinct=await h.command('credit.issue',{...credit,returnId:secondReceipt.id,lines:[{line:1,quantity:1}],reason:'Credit the distinct physical return.'});
  assert.equal(distinct.amountCents,6500);
  await h.command('return.accept-replacement',{id:second.id,revision:second.revision,offerRevision:second.replacement.revision,acknowledged:true},{...buyer,status:409});
-});
+}
 
-test('return requests bind partial authorization to current revisions, reconcile real receipts once and retain separately owned disputed quantities without moving stock or money',async t=>{
+async function verifyPartialReturn(t) {
  const f=await returnClaimsFixture(t),{h,pier,buyer,other,order}=f;
  let claim=await f.request();
  assert.equal(claim.quantity,3);assert.equal(claim.creditProposal,null);assert.ok(claim.createdBy);assert.equal(claim.history[0].action,'return.request');
@@ -224,7 +225,7 @@ test('return requests bind partial authorization to current revisions, reconcile
  const fenced=(await replayed.api('/api/barrow/export.json')).returnclaims.find(row=>row.id===claim.id);assert.equal(fenced.reason,'[Erased return text]');assert.equal(fenced.condition,'[Erased return text]');
  await returnNarrativeErasure(t);
  await proveOrderNotices(t);
-});
+}
 
 
 async function returnNarrativeErasure(t) {
@@ -299,3 +300,10 @@ async function noPersonalNoticeState(h,userId) {
  const rows=(await archive(h)).filter(part=>part.kind==='part').flatMap(part=>part.items).filter(item=>['bw_order_notice_reads','bw_order_notice_preferences'].includes(item.table));
  assert.ok(!rows.some(item=>JSON.stringify(item.row).includes(userId)),'erased person notice read state and preferences must not remain in an archive');
 }
+
+test("Return claims keep receipts, disputes, and no-charge replacements tied to the reviewed quantities", async t => {
+ await runScenarios(t, [
+  ["SHIP-005: buyer acceptance creates one no-charge order and approval retries the same real Pier reservation", verifyReplacementReturn],
+  ["return requests bind partial authorization to current revisions, reconcile real receipts once and retain separately owned disputed quantities without moving stock or money", verifyPartialReturn],
+ ])
+})

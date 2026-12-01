@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -11,7 +12,7 @@ function erasedCardHistory(bundle,card) {
  assert.deepEqual(JSON.parse(items.find(item=>item.table==='bw_card_events'&&item.row.id===card.event.id).row.value_json),card.event);
 }
 
-test('DATA-003 / DATA-001: owner review, legal holds, seven-year commercial floor, attributed PO erasure receipt and restore fence', async t => {
+async function verifyLegalHolds(t) {
  const h=await installation();t.after(()=>h.close());
  const account=await h.command('account.save',{id:'cedar',value:accountValue('historical-pier-customer')});
  const buyer={as:await h.signIn(account.value.email)},admin={as:await h.signIn('admin@example.test','admin')};
@@ -97,13 +98,13 @@ test('DATA-003 / DATA-001: owner review, legal holds, seven-year commercial floo
  const stale=await installation();t.after(()=>stale.close());
  await restore(stale,before,{status:400,laterJournal:{sourceIdentity:after[0].sourceIdentity,epoch:after[0].epoch,journal:after[0].journal}});
  assert.equal((await stale.api('/api/barrow/state')).orders.length,0);
-});
+}
 
 // One ordered-account erasure behaviour, including its authorization, hold and
 // atomic snapshot guards. Historical records are fixture input, never an oracle.
 import {randomBytes,createHmac} from 'node:crypto';
 import {orderedAccountFixture,historicalCard,historicalCreditEvents,erasurePreview,erasurePayload,verifiedRequest} from './retention-fixture.mjs';
-test('ordered-account owner erasure revokes access, redacts personal classes, preserves financial evidence and returns attributed custody',async t=>{
+async function verifyPersonalRedaction(t) {
  const key=randomBytes(32),h=await installation({bindings:{MAIL_WEBHOOK_SECRET:'whsec_'+key.toString('base64'),MAIL_EVENT_TENANT:'synthetic-barrow-47'}});t.after(()=>h.close());
  const f=await orderedAccountFixture(h,{cardHistory:true}),creditHistory=await historicalCreditEvents(h,'cedar-expired'),admin={as:await h.signIn('synthetic-barrow-51@example.test','admin')};
  const {token}=await h.api('/api/barrow/agent-token',{}),agent={as:'',headers:{authorization:`Bearer ${token}`}};
@@ -151,9 +152,9 @@ test('ordered-account owner erasure revokes access, redacts personal classes, pr
  assert.equal((await h.request(`/api/barrow/portability/exports/${exportJob.id}/download`)).status,404);
  const exported=await h.api('/api/barrow/export.json');assert.match(exported.accounts[0].email,/@erased\.invalid$/);assert.equal(exported.quotemessages.find(row=>row.id===f.message.id).body,'[Erased message]');assert.equal(exported.quotemessages.find(row=>row.id===f.message.id).attachmentSha256,f.sha256);assert.ok(receipt.custody.inventory.includes('Pier'));assert.ok(receipt.custody.accounting.includes('payment'));assert.ok(receipt.custody.exports.includes('Already-downloaded'));
  await h.command('retention.erase-account',erasurePayload(await erasurePreview(h)),{status:409});
-});
+}
 
-test('independent erasure journal reapplies after D1 rewind and old archive import; missing or incomplete journal refuses data and auth',async t=>{
+async function verifyD1Rewind(t) {
  const h=await installation();t.after(()=>h.close());const f=await orderedAccountFixture(h);await verifiedRequest(h);
  const shipTo=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:f.live.value},f.buyer);
  const certificate=await h.command('resale-certificate.register',{accountId:'cedar',reference:'SC-4471',state:'SC',effectiveOn:'2026-11-01',expiresOn:'2027-11-01',shipToIds:[shipTo.id]},f.buyer);
@@ -187,9 +188,9 @@ test('independent erasure journal reapplies after D1 rewind and old archive impo
  const marker=keys.find(row=>row.key.endsWith('.complete')).key;await bucket.delete(marker);await h.db.prepare('DELETE FROM bw_account_erasure_journal').run();assert.equal((await h.request('/api/barrow/state')).status,503,'Uncommitted/indeterminate intent cannot silently erase or serve');
  // A later checkpoint still refuses the old archive wholesale through Base.
  const stale=await installation();t.after(()=>stale.close());await restore(stale,before,{status:400,laterJournal:{sourceIdentity:after[0].sourceIdentity,epoch:after[0].epoch,journal:after[0].journal},journalSource:target});
-});
+}
 
-test('post-floor review defaults to personal redaction; explicit order deletion leaves reconciliable totals and exclusions have recorded reasons',async t=>{
+async function verifyPostFloorDisposal(t) {
  const h=await installation();t.after(()=>h.close());const f=await orderedAccountFixture(h);await verifiedRequest(h);
  let preview=await erasurePreview(h);assert.equal(preview.items.find(row=>row.id==='order:cedar-expired').floorUntil,'2017-02-28T12:00:00.000Z');
  await h.command('retention.erase-account',{...erasurePayload(preview),deleteOrderIds:['cedar-recent']},{status:409});
@@ -198,9 +199,9 @@ test('post-floor review defaults to personal redaction; explicit order deletion 
  const other=await installation();t.after(()=>other.close());const g=await orderedAccountFixture(other);await historicalCard(other,{id:'expired-card-history',accountId:'cedar',orderId:'cedar-expired',at:'2016-02-29T12:34:56.789Z'});await verifiedRequest(other);
  const deleted=await other.command('retention.erase-account',{...erasurePayload(await erasurePreview(other)),deleteOrderIds:['cedar-expired']});assert.deepEqual(deleted.deletedOrders,[{id:'cedar-expired',currency:'USD',totalCents:13000,invoiceNumber:'INV-cedar-expired'}]);assert.equal((await other.request('/api/barrow/orders/cedar-expired')).status,404);assert.equal((await other.api('/api/barrow/orders/cedar-recent')).totalCents,13000);
  const retained=(await archive(other)).flatMap(part=>part.items??[]).find(item=>item.table==='bw_card_payments'&&item.row.id==='expired-card-history');assert.ok(retained);assert.equal(JSON.parse(retained.row.value_json).orderId,deleted.deletedOrders[0].id);assert.equal(JSON.parse(retained.row.value_json).amountCents,deleted.deletedOrders[0].totalCents);
-});
+}
 
-test('ordered imported account retires its original without deleting commercial records, and the same public journal transport restores it safely',async t=>{
+async function verifyRetiredImportCustody(t) {
  const {stock}=await import('./harness.mjs'),pier=await installation({pier:true});t.after(()=>pier.close());const inventory=await stock(pier);
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});t.after(()=>h.close());
  const email='synthetic-barrow-61@example.test',csv='accountId,name,email,pierCustomerId,termsDays,minimumCents,sku,unitCents,minQty\ncedar,Cedar Street Pantry,'+email+','+inventory.customer.id+',30,0,OAT-1,6500,1\n';
@@ -210,9 +211,9 @@ test('ordered imported account retires its original without deleting commercial 
  const receipt=await h.command('retention.erase-account',erasurePayload(await erasurePreview(h)));
  const custody=await h.api('/api/barrow/imports/'+job.id);assert.equal(custody.originals.some(row=>row.original.status==='retained'),false);assert.equal(JSON.stringify(custody).includes(email),false);assert.equal((await h.api('/api/barrow/orders/cedar-recent')).totalCents,13000);
  const target=await installation();t.after(()=>target.close());await restore(target,older);assert.match((await target.api('/api/barrow/accounts/by-id/cedar')).value.email,/@erased\.invalid$/);assert.equal((await target.api('/api/barrow/retention')).accountReceipts.find(row=>row.id===receipt.id).id,receipt.id);assert.equal((await target.api('/api/barrow/imports/'+job.id)).originals.some(row=>row.original.status==='retained'),false);
-});
+}
 
-test('owner upgrades existing erasure receipts into the independent journal; malformed or unauthorized journal transport is refused',async t=>{
+async function verifyJournalUpgrade(t) {
  const h=await installation();t.after(()=>h.close());const f=await orderedAccountFixture(h),admin={as:await h.signIn('synthetic-barrow-62@example.test','admin')};
  const bundle=await h.api('/api/barrow/erasure-journal');assert.equal(bundle.entries.length,0);
  for(const who of [f.buyer,admin]){await h.api('/api/barrow/erasure-journal',undefined,{...who,status:403});await h.api('/api/barrow/erasure-journal',{bundle,confirm:'JOURNAL',reason:'Unauthorized journal'},{...who,status:403})}
@@ -225,7 +226,7 @@ test('owner upgrades existing erasure receipts into the independent journal; mal
  assert.equal((await h.request('/api/barrow/state')).status,503);
  const initialized=await h.api('/api/barrow/erasure-journal',{initialize:true,confirm:'JOURNAL',reason:'Owner reviewed existing receipts and established their outside-D1 journal before upgrade use.'});assert.equal(initialized.operations,1);
  const saved=await h.api('/api/barrow/erasure-journal');assert.equal(saved.entries.length,1);await h.db.prepare('DELETE FROM bw_account_erasure_journal').run();await h.db.prepare('INSERT INTO bw_order_documents VALUES(?,?,?,?,?,?)').bind('cedar-expired','old.pdf','application/pdf',f.bytes.length,f.sha256,f.bytes.toString('base64')).run();assert.equal((await h.request('/api/barrow/orders/cedar-expired/document')).status,404);
-});
+}
 
 
 test('account erasure redacts duplicated native agent labels in draft orders, commercial exports and later-journal restore',async t=>{
@@ -274,3 +275,19 @@ test('account erasure redacts duplicated native agent labels in draft orders, co
   assert.equal(text.includes(person.displayName),false,witness.stage+' '+door+' must not carry the erased name');
  }
 });
+
+test("Owner erasure enforces legal holds, preserves the commercial floor, and records disposal", async t => {
+ await runScenarios(t, [
+  ["DATA-003 / DATA-001: owner review, legal holds, seven-year commercial floor, attributed PO erasure receipt and restore fence", verifyLegalHolds],
+  ["ordered-account owner erasure revokes access, redacts personal classes, preserves financial evidence and returns attributed custody", verifyPersonalRedaction],
+  ["post-floor review defaults to personal redaction; explicit order deletion leaves reconciliable totals and exclusions have recorded reasons", verifyPostFloorDisposal],
+ ])
+})
+
+test("Independent erasure journal fences stale archive and D1 restore", async t => {
+ await runScenarios(t, [
+  ["independent erasure journal reapplies after D1 rewind and old archive import; missing or incomplete journal refuses data and auth", verifyD1Rewind],
+  ["ordered imported account retires its original without deleting commercial records, and the same public journal transport restores it safely", verifyRetiredImportCustody],
+  ["owner upgrades existing erasure receipts into the independent journal; malformed or unauthorized journal transport is refused", verifyJournalUpgrade],
+ ])
+})

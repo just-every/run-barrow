@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, accountValue } from './harness.mjs';
@@ -111,7 +112,7 @@ test('scheduled stock synchronization resumes an interrupted ACK, sends one requ
  const rewound=await installation({bindings:{PIER_ORIGIN:f.pier.origin,PIER_SESSION:f.pier.cookie}});t.after(()=>rewound.close());await restore(rewound,snapshot);exported=await rewound.api('/api/barrow/export.json');assert.equal(exported.stockwatches.length,0);assert.equal(exported.stocknotices.length,0);
 });
 
-test('seasonal prebooks bind published windows, live incoming capacity and exact deposits; closing, release and delayed commitments reconcile without booking twice',async t=>{
+async function verifySeasonalPromise(t) {
  const {prebookFixture}=await import('./prebook-fixture.mjs');
  const {h,pier,product,po,account,buyer,publication,publish,input,prepare,submit,accept,deposit}=await prebookFixture(t);
  await h.command('account.save',{id:account.id,revision:account.revision,value:{...account.value,assignedRep:'Season rep'}});
@@ -162,9 +163,9 @@ test('seasonal prebooks bind published windows, live incoming capacity and exact
  for(const event of events){assert.equal(event.actorKind,'human');assert.equal(event.actorId,(await h.api('/api/barrow/state')).actor.id);assert.ok(event.revision);assert.ok(event.source);assert.ok(event.createdAt);assert.ok(event.reason)}
  const scoped=(await h.api('/api/barrow/audit?orderId='+order.id+'&limit=200')).events.filter(event=>event.action.startsWith('prebook.'));assert.deepEqual(scoped.map(event=>event.action).sort(),['prebook.delay','prebook.release']);
  const auditCsv=await (await h.request('/api/barrow/audit.csv?orderId='+order.id)).text();for(const event of scoped)assert.ok(auditCsv.includes(event.id));
-});
+}
 
-test('seasonal admissions refuse closed dates, insufficient or changed source capacity, wrong currency and warehouses, stale observations and invalid windows',async t=>{
+async function verifySeasonalCapacity(t) {
  const {prebookFixture}=await import('./prebook-fixture.mjs');
  const {h,pier,product,po,account,buyer,publication,publish,input,prepare,submit,day}=await prebookFixture(t);
  await publish();
@@ -201,9 +202,9 @@ test('seasonal admissions refuse closed dates, insufficient or changed source ca
  assert.equal((await command({prebook:{seasonId:'future-intake',windowIds:['later','later']}})).error.code,'SEASON_CLOSED');
  await h.command('prebook.publish',{...publication,id:'expired-intake',opensAt:'2027-03-01T00:00:00Z',closesAt:'2027-03-04T00:00:00Z',revision:(await h.api('/api/barrow/prebook-seasons')).revision});
  assert.equal((await command({prebook:{seasonId:'expired-intake',windowIds:['first','second']}})).error.code,'SEASON_CLOSED');
-});
+}
 
-test('seasonal authority, deposit gates, promise bounds and restore fences preserve original commitments and refuse replayed effects',async t=>{
+async function verifySeasonalRestore(t) {
  const {prebookFixture}=await import('./prebook-fixture.mjs');
  const {h,pier,edge,account,buyer,publication,publish,input,prepare,submit,accept,deposit,day}=await prebookFixture(t);
  const {activateStaff,archive,restore}=await import('./harness.mjs');
@@ -248,4 +249,12 @@ test('seasonal authority, deposit gates, promise bounds and restore fences prese
  // The complete independent journal reapplies user redaction before serving an older archive.
  const erasedMember=(await rewound.api('/api/barrow/company/members?accountId=cedar')).members.find(row=>row.userId===member.userId);assert.equal(erasedMember.state,'removed');assert.ok(erasedMember.erasedAt);assert.notEqual(erasedMember.email,account.value.email);
  await rewound.api('/api/barrow/orders/'+order.id,undefined,{...buyer,status:401});assert.equal((await rewound.api('/api/barrow/orders/'+order.id)).prebook.depositCents,21000);
-});
+}
+
+test("Seasonal stock promises reconcile capacity, deposits, authority, and stale restores", async t => {
+ await runScenarios(t, [
+  ["seasonal prebooks bind published windows, live incoming capacity and exact deposits; closing, release and delayed commitments reconcile without booking twice", verifySeasonalPromise],
+  ["seasonal admissions refuse closed dates, insufficient or changed source capacity, wrong currency and warehouses, stale observations and invalid windows", verifySeasonalCapacity],
+  ["seasonal authority, deposit gates, promise bounds and restore fences preserve original commitments and refuse replayed effects", verifySeasonalRestore],
+ ])
+})

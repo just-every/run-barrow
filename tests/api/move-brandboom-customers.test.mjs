@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -31,7 +32,7 @@ function changeText(original, replacement) {
  return { ...workbook, base64: modified.toString('base64') };
 }
 
-test('Brandboom XLS customer cards become held trade accounts with correctly scoped bill-to and ship-to locations', async t => {
+async function verifyBrandboomCustomerLocations(t) {
  const h = await installation();
  t.after(() => h.close());
  const sample = await h.api(endpoint + '/preview', { tenant: source.tenant, workbook });
@@ -91,9 +92,9 @@ test('Brandboom XLS customer cards become held trade accounts with correctly sco
  const alderId = preview.accounts.find(row => row.code === 'BB-020').accountId;
  assert.deepEqual((await h.api('/api/barrow/locations?accountId=' + alderId)).locations.map(row => row.kind), ['bill-to', 'ship-to']);
  assert.equal((await h.api('/api/barrow/accounts/by-id/' + preview.accounts.find(row => row.code === 'BB-022').accountId)).value.email, 'buy@juniper.example');
-});
+}
 
-test('Brandboom move-in refuses conflicting cards, stale approvals and foreign company identities', async t => {
+async function verifyBrandboomCustomerScope(t) {
  const h = await installation();
  t.after(() => h.close());
  const existing = await h.command('account.save', { id: 'native-company', value: {
@@ -180,4 +181,11 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  assert.equal(retiredJob.source_json, '{}');
  assert.equal(retiredJob.report_json, '{}');
  await h.api(endpoint + '/apply', approved(next, nextPreview), { status: 409 });
-});
+}
+
+test("Brandboom customer XLS imports reviewed locations and refuses conflicting cards", async t => {
+ await runScenarios(t, [
+  ["Brandboom XLS customer cards become held trade accounts with correctly scoped bill-to and ship-to locations", verifyBrandboomCustomerLocations],
+  ["Brandboom move-in refuses conflicting cards, stale approvals and foreign company identities", verifyBrandboomCustomerScope],
+ ])
+})

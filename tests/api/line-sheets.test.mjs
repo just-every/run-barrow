@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -65,7 +66,7 @@ test('native lookbook media survive a scoped campaign and archive restore, and a
  }
 });
 
-test('recipient seasonal sheets retain exact variants, columns, ship windows and revision, and revocation closes every sheet door',async t=>{
+async function verifyRecipientSheets(t) {
  const f=await sheetFixture(t),{h,sheet,other,buyers}=f;
  const policy=role=>({role,accounts:['cedar'],warehouses:[],reports:[],discountLimitCents:0,stockExceptionLimitCents:0});
  const manager=await activateStaff(h,'merchandiser@example.test',policy('sales-manager')),rep=await activateStaff(h,'salesrep@example.test',policy('rep')),operations=await activateStaff(h,'warehouse@example.test',policy('operations'));
@@ -88,9 +89,9 @@ test('recipient seasonal sheets retain exact variants, columns, ship windows and
  for(const type of ['sheet.view','sheet.preview'])await h.command(type,{sheetId:sheet.id,revision:sheet.revision,kind:'open',skus:[],lines:[{sku:f.skus[0],quantity:1}]},{...buyers.cedar,status:404});
  await h.command('order.prepare',{accountId:'cedar',lineSheetId:sheet.id,lineSheetRevision:sheet.revision,lines:[{sku:f.skus[0],quantity:1}]},{...buyers.cedar,status:404});
  assert.equal((await h.api(`/api/barrow/line-sheets/${other.id}`,undefined,buyers.wren)).currency,'CAD');
-});
+}
 
-test('line-sheet size runs and fixed assortments preview exact extended-size prices, preserve Pier SKU quantities, and refuse unavailable sizes without redistribution',async t=>{
+async function verifySheetSizeRuns(t) {
  const f=await sheetFixture(t),{h,pier,sheet,buyers}=f;
  const cart=await f.preview(sheet,{lines:[],packs:[{id:'size-run',quantity:1},{id:'case',quantity:2}]});assert.equal(cart.ready,true);assert.deepEqual(cart.cart.map(l=>[l.sku,l.quantity]),f.skus.map(sku=>[sku,5]));assert.deepEqual(cart.lines.map(l=>[l.unitCents,l.lineCents]),[[1201,6005],[1201,6005],[1601,8005]]);assert.equal(cart.totalCents,20015);
  const draft=await f.prepare(sheet,cart);assert.deepEqual(draft.lines.map(l=>[l.sku,l.quantity,l.unitCents,l.msrpCents]),[[f.skus[0],5,1201,2402],[f.skus[1],5,1201,undefined],[f.skus[2],5,1601,3202]]);
@@ -110,7 +111,7 @@ test('line-sheet size runs and fixed assortments preview exact extended-size pri
  const invalid=await f.preview(current,{lines:[{sku:f.skus[0],quantity:3}]});assert.equal(invalid.ready,false);assert.deepEqual(invalid.lines[0].choices,['2','4']);
  const corrected=await f.preview(current,{lines:[{sku:f.skus[0],quantity:3}],set:{[`${f.skus[0]}|each`]:'4'}});assert.equal(corrected.ready,true);assert.equal(corrected.cart[0].quantity,4);
  const hidden=await f.preview(current,{csv:'sku,quantity\nsynthetic-barrow-hidden,1'});assert.equal(hidden.ready,false);assert.match(hidden.rows[0].message,/not on this account/);
-});
+}
 
 test('line-sheet buyer opens and visible-item views appear independently in the scoped quote conversion report',async t=>{
  const f=await sheetFixture(t),{h,buyers,sheet,other}=f;
@@ -124,7 +125,7 @@ test('line-sheet buyer opens and visible-item views appear independently in the 
  await h.command('sheet.view',{sheetId:sheet.id,revision:sheet.revision,kind:'view',skus:['synthetic-barrow-hidden']},{...buyers.cedar,status:400});
 });
 
-test('campaign sends resolve thirty accounts, preserve private prices and normal ordering, attribute only linked orders, and never resend a recipient',async t=>{
+async function verifyCampaignDelivery(t) {
  const from=supplierDay();
  const {campaignFixture}=await import('./campaign-fixture.mjs'),f=await campaignFixture(t),{h}=f;
  assert.equal(f.campaignMail().length,0);
@@ -151,9 +152,9 @@ test('campaign sends resolve thirty accounts, preserve private prices and normal
  const resend=await f.send();assert.equal(f.campaignMail().length,28);assert.equal(resend.counts.delivered,28);
  await h.command('campaign.send',{id:c.id,revision:c.revision},{...f.buyers.wren,status:403});
  const grant=await h.api('/api/barrow/agent-token',{});await h.command('campaign.send',{id:c.id,revision:c.revision},{headers:{authorization:'Bearer '+grant.token},status:403});
-});
+}
 
-test('scheduled campaigns resolve new buyers once, respect current rep authority, and cannot send or expose erased or restored recipient history',async t=>{
+async function verifyScheduledCampaigns(t) {
  const {archive,restore,installation}=await import('./harness.mjs'),clock='2026-10-28T12:00:00.000Z',key=Buffer.from('synthetic-barrow-031');
  const f=await sheetFixture(t,{https:true,bindings:{BARROW_TEST_CLOCK:clock,MAIL_WEBHOOK_SECRET:'wh'+'sec_'+key.toString('base64'),MAIL_EVENT_TENANT:'synthetic-barrow-32'}}),{h}=f;
  const list=await h.command('list.save',{accountId:'wren',name:'Spring suggestions',shared:true,lines:[{sku:f.skus[0],quantity:'2'}]});
@@ -231,4 +232,18 @@ test('scheduled campaigns resolve new buyers once, respect current rep authority
  await h.api('/api/barrow/state');assert.ok(!(await h.api('/api/barrow/campaigns/'+draft.id)).deliveries.some(d=>d.id===recipient.id));
  const rewound=await archive(h);assert.ok(!rewound.flatMap(part=>part.items??[]).some(item=>item.table==='rer_mail_event_receipts'&&item.row.event_namespace==='campaigns'&&item.row.event_json.includes(f.wren.value.email)));
  const fenced=await installation();t.after(()=>fenced.close());const refused=await restore(fenced,before,{laterJournal:{sourceIdentity:after[0].sourceIdentity,epoch:after[0].epoch,journal:after[0].journal},status:400});assert.notEqual(refused.error,'later_journal');assert.equal((await fenced.api('/api/barrow/state')).accounts.length,0);
-});
+}
+
+test("Recipient sheet variants, size runs, and revocation remain scoped", async t => {
+ await runScenarios(t, [
+  ["recipient seasonal sheets retain exact variants, columns, ship windows and revision, and revocation closes every sheet door", verifyRecipientSheets],
+  ["line-sheet size runs and fixed assortments preview exact extended-size prices, preserve Pier SKU quantities, and refuse unavailable sizes without redistribution", verifySheetSizeRuns],
+ ])
+})
+
+test("Campaigns preserve recipient prices and recheck delivery and rep authority", async t => {
+ await runScenarios(t, [
+  ["campaign sends resolve thirty accounts, preserve private prices and normal ordering, attribute only linked orders, and never resend a recipient", verifyCampaignDelivery],
+  ["scheduled campaigns resolve new buyers once, respect current rep authority, and cannot send or expose erased or restored recipient history", verifyScheduledCampaigns],
+ ])
+})

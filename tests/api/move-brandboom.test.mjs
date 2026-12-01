@@ -1,8 +1,9 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { brandboomCustomers, brandboomFixture, brandboomOrders } from './brandboom-fixture.mjs';
 
-test('Brandboom maps duplicate company names by ID, reconciles open order values and retains original exports and diagnostics',async t=>{
+async function verifyBrandboomHistory(t) {
  const {h,pier,input,endpoint,preview,apply}=await brandboomFixture(t);
  const mail=h.mail.deliveries.length,pierOrders=(await pier.api('/api/pier/state')).orders;
  const report=await preview();
@@ -77,9 +78,9 @@ test('Brandboom maps duplicate company names by ID, reconciles open order values
  const reassignment=await preview(reassigned);
  assert.ok(reassignment.errors.includes('Source customer 00301 cannot be reassigned'));
  assert.equal((await apply(reassignment,reassigned,409)).error.code,'IMPORT_UNRESOLVED');
-});
+}
 
-test('Brandboom reads detailed Excel orders, blocks address and balance differences and fences stale approval',async t=>{
+async function verifyBrandboomWorkbookReview(t) {
  const {h,input,endpoint,preview,apply}=await brandboomFixture(t);
  const invalidAddress={...input,customers:brandboomCustomers('90210')};
  const invalid=await preview(invalidAddress);
@@ -119,9 +120,9 @@ test('Brandboom reads detailed Excel orders, blocks address and balance differen
  });
  assert.equal(retained.history.find(row=>row.source_id==='BB-100').value.date,'2026-10-01');
  assert.equal((await preview(excel)).planned.newDocuments,0);
-});
+}
 
-test('Brandboom distinguishes unplaced and void orders from remaining commitments and refuses an ambiguous final status',async t=>{
+async function verifyBrandboomOpenQuantities(t) {
  const {h,input,endpoint,preview}=await brandboomFixture(t);
  const header='Order Number,Customer Code 1,SKU Number,Order Status,Shipment Status,Currency,Order Total,Quantity,Unit Price,Open Quantity';
  const sourceRows=[
@@ -143,4 +144,12 @@ test('Brandboom distinguishes unplaced and void orders from remaining commitment
  assert.equal(ambiguous.error.code,'IMPORT_STATUS');
  assert.match(ambiguous.error.message,/row 6.*Shipment Status or Open Quantity/);
  assert.equal((await h.api(endpoint)).imports.length,0);
-});
+}
+
+test("Brandboom history reconciles customer mappings, order values and statuses, and retained originals", async t => {
+ await runScenarios(t, [
+  ["Brandboom maps duplicate company names by ID, reconciles open order values and retains original exports and diagnostics", verifyBrandboomHistory],
+  ["Brandboom reads detailed Excel orders, blocks address and balance differences and fences stale approval", verifyBrandboomWorkbookReview],
+  ["Brandboom distinguishes unplaced and void orders from remaining commitments and refuses an ambiguous final status", verifyBrandboomOpenQuantities],
+ ])
+})
