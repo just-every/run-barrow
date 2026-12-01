@@ -514,6 +514,12 @@
       "name": "0084_credit_review_grants.sql",
       "sha256": "375adf925de6ae86b33fd17a7a8753648c1cd0afcabd8f2235a38115d10d9a1e",
       "sql": "ALTER TABLE bw_agent_proposal_grants ADD COLUMN credit_review INTEGER NOT NULL DEFAULT 0 CHECK (credit_review IN (0,1));\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0085_invoice_reminders.sql",
+      "sha256": "67b3ed898a34b0eef9a14391538165f6ce12582d601913769500aea125fd34b3",
+      "sql": "CREATE TABLE bw_invoice_reminder_consent (\n account_id TEXT NOT NULL REFERENCES bw_accounts(id) ON DELETE CASCADE,\n user_id TEXT NOT NULL,\n operator_version INTEGER NOT NULL,\n member_revision TEXT NOT NULL,\n revision TEXT NOT NULL,\n PRIMARY KEY (account_id,user_id)\n);\n\nCREATE TABLE bw_invoice_reminders (\n order_id TEXT PRIMARY KEY REFERENCES bw_orders(id),\n account_id TEXT NOT NULL REFERENCES bw_accounts(id),\n contact_id TEXT,\n consent_revision TEXT NOT NULL,\n source_revision TEXT NOT NULL,\n invoice_number TEXT NOT NULL,\n currency TEXT NOT NULL,\n outstanding_cents INTEGER NOT NULL CHECK(outstanding_cents>0),\n paid_cents INTEGER NOT NULL,\n credit_cents INTEGER NOT NULL,\n captures INTEGER NOT NULL,\n send_on TEXT NOT NULL,\n time_zone TEXT NOT NULL,\n status TEXT NOT NULL CHECK(status IN ('scheduled','uncertain','accepted','local','stopped','failed','restored')),\n reason TEXT NOT NULL,\n revision TEXT NOT NULL,\n updated_at TEXT NOT NULL\n);\nCREATE INDEX bw_invoice_reminders_due ON bw_invoice_reminders(status,send_on,order_id);\nCREATE INDEX bw_invoice_reminders_account ON bw_invoice_reminders(account_id);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

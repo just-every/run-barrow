@@ -2,6 +2,7 @@ import { releaseGroupLink } from './order-releases'
 import { orderNoticeRecords, noticePreferences } from './order-notices'
 import { returnRecords, visibleReplacement } from './return-claims'
 import { creditRecords } from './credit-ledger'
+import { invoiceReminderRows } from './invoice-reminders'
 import { buyingProfileColumns, buyingProfileExport, orderProfileColumns, orderProfileExport } from './buying-profile-export'
 import { readLists } from './lists'
 import { applicationAccess } from './application-access'
@@ -21,10 +22,11 @@ import type { Quote } from './quotes'
 import { exportEntries } from './quote-thread'
 import { termsExport } from './sales-terms'
 
-export const exportKinds = ['ordernoticepreferences','ordernotices','xeroobservations','qboobservations','prebooks','returnclaims','tracking','companyusers','companyinvitations','repassignments','faireorders','creditnotes','creditlines','creditapplications','cardallocations','refunds','refundevents','stockwindows','stockwatches','stocknotices','cardpayments','cardevents','sourcehistory','sourceimports','lists','deltafeeds','deltas','deltasources','cutovers', 'reptargets', 'applications', 'applicationdocuments', 'brands', 'buyingprofiles', 'profileapprovals', 'accounts', 'prices', 'orders', 'orderreleases', 'lines', 'invoices', 'documents', 'quotes', 'quotelines', 'quotemessages', 'locations', 'followups', 'confirmations', 'quotedeliveries', 'salesterms', 'termsacceptances', 'audit'] as const
+export const exportKinds = ['invoicereminders','ordernoticepreferences','ordernotices','xeroobservations','qboobservations','prebooks','returnclaims','tracking','companyusers','companyinvitations','repassignments','faireorders','creditnotes','creditlines','creditapplications','cardallocations','refunds','refundevents','stockwindows','stockwatches','stocknotices','cardpayments','cardevents','sourcehistory','sourceimports','lists','deltafeeds','deltas','deltasources','cutovers', 'reptargets', 'applications', 'applicationdocuments', 'brands', 'buyingprofiles', 'profileapprovals', 'accounts', 'prices', 'orders', 'orderreleases', 'lines', 'invoices', 'documents', 'quotes', 'quotelines', 'quotemessages', 'locations', 'followups', 'confirmations', 'quotedeliveries', 'salesterms', 'termsacceptances', 'audit'] as const
 type Kind = (typeof exportKinds)[number]
 // Each CSV keeps its header row even when empty, so a spreadsheet or importer always sees the same columns.
 const columns: Record<Kind, string[]> = {
+ invoicereminders:['orderId','accountId','invoiceNumber','sourceRevision','revision','currency','outstandingCents','sendOn','timeZone','status','reason','updatedAt','followupId'],
  qboobservations:['id','revision','accountId','orderId','realm','sourceId','sourceToken','runId','currency','issuedAt','dueAt','amountCents','balanceCents','observedAt','latestFinancialAt','refs'],
  ordernoticepreferences:['accountId','kind','enabled'],
  ordernotices:['id','accountId','orderId','kind','title','sourceId','sourceRevision','sourceOrigin','details','createdAt','readAt','sourcePath','restored','enabled'],
@@ -194,6 +196,7 @@ export async function commercialExport(env: Bindings, actor: Actor) {
   quotemessages: entries.map(row => ({ id: row.id, quoteId: row.quoteId, accountId: row.accountId, quoteRevision: row.quoteRevision, visibility: row.kind === 'internal' ? 'internal' : 'buyer-visible', side: row.side, authorId: row.authorId, authorEmail: row.authorEmail, body: row.body, createdAt: row.at, attachmentName: row.attachment?.name ?? '', attachmentType: row.attachment?.type ?? row.erasedAttachment?.type ?? '', attachmentBytes: row.attachment?.size ?? row.erasedAttachment?.size ?? '', attachmentSha256: row.attachment?.sha256 ?? row.erasedAttachment?.sha256 ?? '', attachmentPath: row.attachment?.path ?? '' })),
   locations: locations.map(row => { const value = JSON.parse(row.value_json); return { id: row.id, revision: row.revision, accountId: row.account_id, kind: row.kind, default: row.is_default ? 'yes' : 'no', archived: row.archived ? 'yes' : 'no', name: value.name, line1: value.line1 ?? '', line2: value.line2 ?? '', city: value.city ?? '', state: value.state ?? '', zip: value.zip ?? '', jurisdiction: row.kind === 'ship-to' ? `US-${value.state}` : '', deliveryInstructions: value.deliveryInstructions ?? '', exemptionReference: value.exemption?.reference ?? '', exemptionState: value.exemption?.state ?? '', email: value.email ?? '', phone: value.phone ?? '', role: value.role ?? '' } }),
   ...(followups ? { followups: followups.map(row => ({...row, nextActionDraft: json(row.nextActionDraft), contacts: json(row.contacts), plan: json(row.plan)})) } : {}),
+  ...(supplier(actor) && (!actor.staff || actor.staff.role === 'finance') ? { invoicereminders: await invoiceReminderRows(env.DB, [...orderIds]) } : {}),
   ...(audit ? { audit: audit.map(row => ({ id: row.id, subjectId: row.subject_id, actorId: row.actor_id, action: row.action, createdAt: row.created_at, accountId: row.account_id ?? '', orderId: row.order_id ?? '', revision: row.revision ?? '' })) } : {}),
  }
  const totals = [...new Set([...orders.map(currency), ...quotes.map(quote => quote.currency), ...credits.map(row => row.currency), ...applications.map(row => row.currency), ...allocations.map(row => row.currency), ...refunds.map(row => row.currency)])].sort().map(code => {

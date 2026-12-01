@@ -266,6 +266,10 @@ export async function eraseCompanyUser(env: Bindings, actor: Actor, p: any) {
   env.DB.prepare('DELETE FROM bw_usage_acceptances WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_profile_approvals WHERE user_id=?').bind(member.userId),
   env.DB.prepare('DELETE FROM bw_approval_notices WHERE recipient_id=? OR delegated_from=?').bind(member.userId, member.userId),
   env.DB.prepare('DELETE FROM bw_order_notice_reads WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_order_notice_preferences WHERE user_id=?').bind(member.userId),
+  env.DB.prepare('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?').bind(member.accountId,member.userId),
+  env.DB.prepare(`DELETE FROM rer_mail_development_outbox WHERE json_extract(message,'$.deliveryId') IN (
+   SELECT 'invoice-reminder:'||order_id FROM bw_invoice_reminders WHERE account_id=? AND contact_id=?)`).bind(member.accountId,member.userId),
+  env.DB.prepare('UPDATE bw_invoice_reminders SET contact_id=NULL WHERE account_id=? AND contact_id=?').bind(member.accountId,member.userId),
  ]
  // Use snapshot revisions so an order edit racing the review cannot be lost.
  for (const table of ['bw_prebooks','bw_orders', 'bw_quotes', 'bw_lists', 'bw_return_claims','bw_campaigns','bw_campaign_segments']) {

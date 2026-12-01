@@ -11,6 +11,7 @@ import { trackingCommand, trackingView } from './shipment-tracking'
 import { readReturnClaims,returnClaimCommand,returnClaimCommands } from './return-claims'
 import { orderFollowthrough } from './order-followthrough'
 import { paymentPromiseCommand, readPaymentPromises } from './payment-promises'
+import { invoiceReminderContacts, invoiceReminderPreference, scheduleInvoiceReminder, setInvoiceReminderPreference } from './invoice-reminders'
 import {previewNuorderCompanies,applyNuorderCompanies} from './imports/nuorder-company-targets'
 import {applyShopifyB2B,previewShopifyB2B} from './imports/shopify-b2b'
 import { integrationResponse } from './integration-api'
@@ -173,6 +174,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/stock-sync'&&request.method==='GET')return json(await stockSyncState(env,actor))
   if(path==='/api/barrow/stock-watches'&&request.method==='GET')return json(await readStockWatches(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/payment-promises'&&request.method==='GET')return json(await readPaymentPromises(env,actor,url.searchParams))
+  if(path==='/api/barrow/invoice-reminder-contacts'&&request.method==='GET')return json(await invoiceReminderContacts(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('orderId')))
+  if(path==='/api/barrow/invoice-reminder-preference'&&request.method==='GET')return json(await invoiceReminderPreference(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/account-credit'&&request.method==='GET') {
    const accountId=url.searchParams.get('accountId')??'',checkoutId=url.searchParams.get('checkoutId')
    return json(checkoutId===null?await readAccountCredit(env,actor,accountId):await readCreditReviewCheckout(env,actor,accountId,checkoutId))
@@ -449,6 +452,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(['stock.sync','stock.sync-settings','stock.sync-resolve','stock.sync-reset','stock.window'].includes(body.type))return json({result:await stockSyncCommand(env,actor,body.type,body.payload)})
    if(['stock.watch','stock.unwatch'].includes(body.type))return json({result:await stockWatchCommand(env,actor,body.type,body.payload)})
    if(body.type.startsWith('promise.'))return json({result:await paymentPromiseCommand(env,actor,body.type,body.payload)})
+   if(body.type==='invoice-reminder.schedule')return json({result:await scheduleInvoiceReminder(env,actor,body.payload)})
+   if(body.type==='invoice-reminder.consent')return json({result:await setInvoiceReminderPreference(env,actor,body.payload)})
    if(['credit-policy.save','credit-policy.hold','credit-policy.release','credit-policy.request'].includes(body.type))return json({result:await creditPolicyCommand(env,actor,body.type,body.payload)})
    if(body.type==='card.allocate')return json({result:await allocateCard(env,actor,body.payload)})
    if(body.type==='credit.issue')return json({result:await issueCredit(env,actor,body.payload)})

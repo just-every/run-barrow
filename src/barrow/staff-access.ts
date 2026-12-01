@@ -21,7 +21,7 @@ export function staffTaskAllowed(actor:Actor,task:{accountId:string;kind:string;
  if(!staffAccountAllowed(grant,task.accountId))return false
  if(task.kind==='fulfillment'&&grant.warehouses!=='all')return false
  if(task.kind==='tracking'&&grant.warehouses!=='all'&&(!task.warehouses?.length||task.warehouses.some(w=>!grant.warehouses.includes(w))))return false
- if(task.kind==='payment-promise')return grant.role==='finance'
+ if(task.kind==='payment-promise'||task.kind==='invoice-reminder')return grant.role==='finance'
  return selling.includes(grant.role)||grant.role==='operations'&&['fulfillment','tracking','delivery','return','approval'].includes(task.kind)||grant.role==='finance'&&['payment','card-payment','reconciliation','credit','refund'].includes(task.kind)
 }
 async function denied(env:Bindings,actor:Actor,source:string):Promise<never> {
@@ -56,7 +56,7 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  }
  if(method==='GET'&&/^orders\/[-a-zA-Z0-9_]+\/agent-proposals$/.test(relative)&&role==='sales-manager')return
  if(method==='GET'&&(relative.startsWith('qbo/observations/')||relative.startsWith('xero/observations/'))&&role==='finance')return
- if(method==='GET'&&relative==='payment-promises'&&role==='finance')return
+ if(method==='GET'&&['payment-promises','invoice-reminder-contacts'].includes(relative)&&role==='finance')return
  if(method==='GET'&&(relative==='order-notice-preferences'||relative==='order-notices'||/^order-notices\/[-a-zA-Z0-9_]+\/source$/.test(relative))&&role!=='analyst')return
  if(role==='analyst')return denied(env,actor,path)
  if(method==='GET'&&(['accounts','orders/history','orders/search','followups'].includes(relative)||/^accounts\/by-id\/[^/]+$/.test(relative)))return
@@ -81,6 +81,7 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
 const commandRoles:Record<string,string[]>={
  'order-notice.preferences':['sales-manager','rep','operations','finance'],'order-notice.read':['sales-manager','rep','operations','finance'],
  'promise.record':['finance'],'promise.revise':['finance'],'promise.withdraw':['finance'],'promise.resolve':['finance'],'promise.pause':['finance'],'promise.refresh':['finance'],
+ 'invoice-reminder.schedule':['finance'],
  'segment.save':selling,'campaign.save':selling,'campaign.test':selling,'campaign.schedule':selling,'campaign.send':selling,
  'credit-policy.request':selling,'credit-policy.save':['finance'],'credit-policy.hold':['finance'],'credit-policy.release':['finance'],
  'credit.issue':['finance'],'credit.apply':['finance'],'card.allocate':['finance'],'refund.request':['finance'],'refund.refresh':['finance'],
