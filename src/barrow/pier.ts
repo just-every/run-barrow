@@ -5,6 +5,7 @@ import { demoPierOrigin } from '../demo-data'
 import { demoPierState, demoReservation, demoPierOrder, demoRelease } from './demo-pier'
 import { now } from './clock'
 import { sellingUnits } from './units'
+import { effectiveCatalogSeason, seasonSummary, type SeasonalAssortment, type SeasonalVariant } from './catalog-seasons'
 // Decimal representation adapted from Pier model.ts at dcd4c591. Allocation stays in Pier.
 import { fail, Problem, type Account, type Line, type Order } from './model'
 import type { Bindings } from '../auth.server'
@@ -37,9 +38,12 @@ async function call(env: Bindings,path: string,body?: unknown,observe=true) {
 export const pierOrigin = (env: Bindings) => demoEffect(() => env.PIER_ORIGIN && env.PIER_SESSION ? origin(env) : undefined, demoPierOrigin)
 export const pierConfigured = (env: Bindings) => demoEffect(async () => { await observePierConfiguration(env); return Boolean(env.PIER_ORIGIN && env.PIER_SESSION) }, true)
 export const pierState = (env: Bindings) => demoEffect(() => call(env,'/api/pier/state'), demoPierState)
-export async function catalogue(env: Bindings,account: Account) {
- account=effectiveBook(account,await now())
- const state=await pierState(env)
+export async function catalogue(env: Bindings, account: Account, preview?: { assortment: SeasonalAssortment; state: Awaited<ReturnType<typeof pierState>> }) {
+ const observedAt = await now()
+ const assortment = preview ? preview.assortment : await effectiveCatalogSeason(env.DB, account.id, observedAt)
+ const variants = assortment ? new Map(assortment.variants.map(row => [row.sku, row])) : null
+ account=effectiveBook(account,preview ? new Date(preview.assortment.effectiveAt) : observedAt)
+ const state=preview ? preview.state : await pierState(env)
  if(!Array.isArray(state.items)||!Array.isArray(state.positions)||!Array.isArray(state.locations)||!Array.isArray(state.parties)) fail('PIER_RESPONSE','Pier stock response is incomplete.',502)
  if(!state.parties.some((p:any)=>p.id===account.value.pierCustomerId && p.kind==='customer')) fail('PIER_CUSTOMER','Map this account to an existing Pier customer.',409)
  const bins=new Map<string,string>(state.locations.filter((l:any)=>l.kind==='bin').map((l:any)=>[l.id,typeof l.warehouse==='string'&&l.warehouse?l.warehouse:'Unnamed warehouse']))
@@ -53,15 +57,17 @@ export async function catalogue(env: Bindings,account: Account) {
  }
  const items=account.value.prices.flatMap(price=>{
   const item=activeItems.get(price.sku)
-  if(!item) return []
+  const variant: SeasonalVariant | undefined = variants?.get(price.sku)
+  if(!item || variants && variant?.itemId !== item.id) return []
+  const seasonal = assortment && variant ? { catalogRevision: assortment.revision, style: variant.style, color: variant.color, size: variant.size, ...(variant.image ? { image: variant.image } : {}) } : undefined
   const byWarehouse=stockByItem.get(item.id)??new Map<string,bigint>()
   const sellable=[...byWarehouse].filter(([name])=>!allowed||allowed.has(name)).reduce((n,[,quantity])=>n+quantity,0n)
   const held=unconfirmed.get(item.id)??0n,available=sellable>held?sellable-held:0n
-  const offer={...price,itemId:item.id,name:item.name,unit:item.unit,...(typeof item.barcode==='string'&&item.barcode?{barcode:item.barcode as string}:{}),available:format(available),...(held?{awaitingRelease:format(held)}:{}),warehouses:[...byWarehouse].sort(([a],[b])=>a.localeCompare(b)).map(([warehouse,quantity])=>({warehouse,available:format(quantity),promised:!allowed||allowed.has(warehouse)})),incoming:incoming(state,item.id),prebookSupply:prebookSupply(state,item.id),incomingDemand:format((state.orders??[]).flatMap((order:any)=>order.lines??[]).filter((line:any)=>line.itemId===item.id).reduce((n:bigint,line:any)=>n+decimal(line.backorder??'0'),0n))}
+  const offer={...price,...seasonal,itemId:item.id,name:item.name as string,unit:item.unit,...(typeof item.barcode==='string'&&item.barcode?{barcode:item.barcode as string}:{}),available:format(available),...(held?{awaitingRelease:format(held)}:{}),warehouses:[...byWarehouse].sort(([a],[b])=>a.localeCompare(b)).map(([warehouse,quantity])=>({warehouse,available:format(quantity),promised:!allowed||allowed.has(warehouse)})),incoming:incoming(state,item.id),prebookSupply:prebookSupply(state,item.id),incomingDemand:format((state.orders??[]).flatMap((order:any)=>order.lines??[]).filter((line:any)=>line.itemId===item.id).reduce((n:bigint,line:any)=>n+decimal(line.backorder??'0'),0n))}
   sellingUnits(offer)
   return [offer]
  })
- return {account,items,currency:account.value.currency??'USD',observedAt:(await now()).toISOString()}
+ return {account,items,currency:account.value.currency??'USD',observedAt:observedAt.toISOString(),...(assortment ? { catalogSeason: seasonSummary(assortment) } : {})}
 }
 /** STK-002: unreceived quantity on committed Pier POs for one item, by promise date (null when the PO gives none), earliest first. */
 function incoming(state:any,itemId:string) {

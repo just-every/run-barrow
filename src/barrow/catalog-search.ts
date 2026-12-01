@@ -1,4 +1,5 @@
 import { effectiveBook } from './currency'
+import { effectiveCatalogSeason } from './catalog-seasons'
 import { now } from './clock'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
@@ -18,7 +19,9 @@ export async function refreshCatalogIndex(env: Bindings, actor: Actor, input: an
  if (live.items.length > 20000) fail('CATALOG_SIZE','Search supports at most 20,000 eligible variants per account.',400)
  const revision = crypto.randomUUID(), source = await pierOrigin(env)
  const rows = live.items.map(item => {
-  const { image: _image, ...details } = attributes.variants[item.sku] ?? {style:'',color:'',size:''}
+  const { image: _image, ...details } = item.catalogRevision
+   ? { style: item.style, color: item.color, size: item.size }
+   : attributes.variants[item.sku] ?? {style:'',color:'',size:''}
   return {sku:item.sku,skuKey:normalized(item.sku),barcodeKey:normalized(item.barcode??''),
    searchText:normalized([item.sku,item.barcode??'',item.name,details.style,details.color,details.size].join(' ')),
    style:details.style,color:details.color,size:details.size,inStock:Number(item.available)>0?1:0,value:{...item,...details}}
@@ -43,7 +46,10 @@ export async function searchCatalog(env: Bindings, actor: Actor, query: URLSearc
  const attributes = await variantAttributes(env.DB), source = await pierOrigin(env)
  const index = await env.DB.prepare('SELECT * FROM bw_catalog_indexes WHERE account_id=?').bind(selected.id).first<{revision:string;account_revision:string;attributes_revision:string;pier_origin:string;observed_at:string}>()
  if (!index || index.account_revision!==selected.revision || index.attributes_revision!==(attributes.revision??'') || index.pier_origin!==(source??'demo')) fail('CATALOG_REFRESH','The supplier must refresh this account’s search observations before searching.',409)
- if(effectiveBook(selected,new Date(index.observed_at)).value.prices!==effectiveBook(selected,await now()).value.prices) fail('CATALOG_REFRESH','A scheduled book revision activated. The supplier must refresh search observations before searching.',409)
+ const [observed, current] = [new Date(index.observed_at), await now()]
+ const [indexedSeason, activeSeason] = await Promise.all([effectiveCatalogSeason(env.DB, selected.id, observed), effectiveCatalogSeason(env.DB, selected.id, current)])
+ if (indexedSeason?.revision !== activeSeason?.revision) fail('CATALOG_REFRESH', 'A seasonal assortment activated. The supplier must refresh search observations before searching.', 409)
+ if(effectiveBook(selected,observed).value.prices!==effectiveBook(selected,current).value.prices) fail('CATALOG_REFRESH','A scheduled book revision activated. The supplier must refresh search observations before searching.',409)
  const clauses=['account_id=?'], values:(string|number)[]=[selected.id]
  const rawPage=query.get('page')??'1'
  if (!/^[1-9]\d{0,5}$/.test(rawPage)) fail('SEARCH','Choose a positive page number up to 999999.',400)

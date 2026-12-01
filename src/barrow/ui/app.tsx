@@ -10,6 +10,7 @@ import { PromotionSettings } from './promotions'
 import { CreditSettings, CreditBalance } from './account-credit'
 import { CatalogMedia } from './catalog-media'
 import { CatalogMaintenance } from './catalog-maintenance'
+import { SeasonalRetirementReview } from './catalog-seasons'
 import { StockSync } from './stock-sync'
 import { StockAlerts } from './stock-alerts'
 import { CardSettings } from './card-settings'
@@ -245,6 +246,7 @@ export function BarrowApp() {
           {activeTab === pad && selected && (legacySupplier || staffSelling) && <Visits key={`visits:${selected.id}`} accountId={selected.id} version={state} canSell canHandOff={legacySupplier || staff?.role === 'sales-manager' && staff.warehouses === 'all'} busy={busy} run={run} />}
           {activeTab === 'Orders' && staff?.role === 'operations' && staff.warehouses === 'all' && <Visits version={state} canSell={false} canHandOff busy={busy} run={run} />}
           {activeTab === 'Orders' && !supplier && rights.includes('approver') && <ApprovalNotices version={state} />}
+          {activeTab === 'Orders' && legacySupplier && <SeasonalRetirementReview accounts={state.accounts} />}
           {activeTab === 'Orders' && <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>}
           {activeTab === 'Orders' && !supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
           {activeTab === 'Settings' && supplier && <OrderNoticePreferences/>}
@@ -253,7 +255,7 @@ export function BarrowApp() {
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} />}
-          {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance />}</>}
+          {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance accounts={state.accounts} />}</>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <StorefrontSettings value={branding} onSaved={reload}/>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <><QboSettings accounts={state.accounts}/><XeroSettings accounts={state.accounts}/></>}
           {activeTab === 'Settings' && (state.actor.role==='owner'||staff?.entitlements?.includes('catalog-media')) && <CatalogMedia />}

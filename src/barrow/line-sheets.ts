@@ -16,7 +16,7 @@ import { variantAttributes } from './variant-attributes'
 import { readImages, type ImageRef } from './product-images'
 import { catalogStore } from './catalog-maintenance-model'
 
-export type Sheet = {buyingProfile?:BuyingProfileSnapshot;campaignId?:string;suggestions?:{sku:string;quantity:number;unit?:string}[];presentation?:Presentation;imageRefs?:Record<string,ImageRef>;id:string;revision:string;accountId:string;name:string;season:string;display:PriceDisplay;state:'published'|'revoked';publishedAt:string;publishedBy:string;bookRevision:string;bookEffectiveFrom?:string;currency:'USD'|'CAD'|'EUR'|'GBP';shipStart:string;shipEnd:string;items:Awaited<ReturnType<typeof catalogue>>['items'];packs:{id:string;name:string;kind:'run'|'assortment';lines:{sku:string;quantity:number}[]}[]}
+export type Sheet = {catalogSeason?: import('./catalog-seasons').CatalogSeason;buyingProfile?:BuyingProfileSnapshot;campaignId?:string;suggestions?:{sku:string;quantity:number;unit?:string}[];presentation?:Presentation;imageRefs?:Record<string,ImageRef>;id:string;revision:string;accountId:string;name:string;season:string;display:PriceDisplay;state:'published'|'revoked';publishedAt:string;publishedBy:string;bookRevision:string;bookEffectiveFrom?:string;currency:'USD'|'CAD'|'EUR'|'GBP';shipStart:string;shipEnd:string;items:Awaited<ReturnType<typeof catalogue>>['items'];packs:{id:string;name:string;kind:'run'|'assortment';lines:{sku:string;quantity:number}[]}[]}
 function merchant(actor:Actor) {
  requirePerson(actor)
  if(!['owner','admin'].includes(actor.role)&&actor.staff?.role!=='sales-manager')fail('FORBIDDEN','Only the supplier owner, admin or scoped sales manager may publish or revoke line sheets.',403)
@@ -43,7 +43,7 @@ async function offered(env:Bindings,actor:Actor,sheet:Sheet) {
  return {selected,catalogue:{...live,items,currency:sheet.currency}}
 }
 function publicSheet(sheet:Sheet,items:Sheet['items']) {
- return {buyingProfile:sheet.buyingProfile,campaignId:sheet.campaignId,suggestions:sheet.suggestions,id:sheet.id,revision:sheet.revision,accountId:sheet.accountId,name:sheet.name,season:sheet.season,display:sheet.display,currency:sheet.currency,shipStart:sheet.shipStart,shipEnd:sheet.shipEnd,publishedAt:sheet.publishedAt,packs:sheet.packs,...(sheet.presentation?{presentation:sheet.presentation}:{}),items:items.map(item=>({itemId:item.itemId,eligible:(item as typeof item&{eligible?:boolean}).eligible??true,sku:item.sku,name:item.name,barcode:item.barcode,unit:item.unit,minQty:item.minQty,casePack:item.casePack,increment:item.increment,available:item.available,incoming:item.incoming,...(sheet.display!=='retail'?{unitCents:item.unitCents}:{}),...(sheet.display!=='wholesale'?{msrpCents:item.msrpCents??null}:{}),...(sheet.display==='both'?{marginBps:marginBps(item.unitCents,item.msrpCents)}:{})}))}
+ return {catalogSeason:sheet.catalogSeason,buyingProfile:sheet.buyingProfile,campaignId:sheet.campaignId,suggestions:sheet.suggestions,id:sheet.id,revision:sheet.revision,accountId:sheet.accountId,name:sheet.name,season:sheet.season,display:sheet.display,currency:sheet.currency,shipStart:sheet.shipStart,shipEnd:sheet.shipEnd,publishedAt:sheet.publishedAt,packs:sheet.packs,...(sheet.presentation?{presentation:sheet.presentation}:{}),items:items.map(item=>({itemId:item.itemId,eligible:(item as typeof item&{eligible?:boolean}).eligible??true,sku:item.sku,name:item.name,barcode:item.barcode,unit:item.unit,minQty:item.minQty,casePack:item.casePack,increment:item.increment,available:item.available,incoming:item.incoming,...(sheet.display!=='retail'?{unitCents:item.unitCents}:{}),...(sheet.display!=='wholesale'?{msrpCents:item.msrpCents??null}:{}),...(sheet.display==='both'?{marginBps:marginBps(item.unitCents,item.msrpCents)}:{})}))}
 }
 export async function listSheets(env:Bindings,actor:Actor,accountId:string) {
  requirePerson(actor)
@@ -93,8 +93,13 @@ export async function sheetCommand(env:Bindings,actor:Actor,type:string,p:any) {
    return {id:text(pack.id,'Pack ID',100),name:text(pack.name,'Pack name',100),kind:pack.kind,lines}
   })
   if(new Set(packs.map(pack=>pack.id)).size!==packs.length)fail('INPUT','Use unique pack IDs.',400)
-  const editorial=presentation(p.presentation,skus),attributes=await variantAttributes(env.DB),imageRefs=Object.fromEntries(skus.flatMap(sku=>attributes.variants[sku]?.image?[[sku,attributes.variants[sku].image!]]:[]))
-  const id=crypto.randomUUID(),revision=crypto.randomUUID(),sheet:Sheet={...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),...(editorial?{presentation:editorial,imageRefs}:{}),id,revision,accountId:selected.id,name:text(p.name,'Sheet name',100),season:text(p.season,'Season',80),display:displayMode(p.display),state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:activeBookDate(selected,await now()),currency:live.currency,shipStart,shipEnd,items:live.items.filter(item=>skus.includes(item.sku)),packs}
+  const editorial=presentation(p.presentation,skus),attributes=await variantAttributes(env.DB)
+  const items=live.items.filter(item=>skus.includes(item.sku))
+  const imageRefs=Object.fromEntries(items.flatMap(item=>{
+   const image=item.catalogRevision ? item.image : attributes.variants[item.sku]?.image
+   return image?[[item.sku,image]]:[]
+  }))
+  const id=crypto.randomUUID(),revision=crypto.randomUUID(),sheet:Sheet={...(live.catalogSeason?{catalogSeason:live.catalogSeason}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),...(editorial?{presentation:editorial,imageRefs}:{}),id,revision,accountId:selected.id,name:text(p.name,'Sheet name',100),season:text(p.season,'Season',80),display:displayMode(p.display),state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:activeBookDate(selected,await now()),currency:live.currency,shipStart,shipEnd,items,packs}
   await commit(env.DB,actor,[profile.guard,env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT revision FROM bw_accounts WHERE id=?)=? THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(sheet),revision),audit(env.DB,actor,id,'sheet.published',{accountId:selected.id,revision,source:type,reason:`Published ${sheet.name} for this account only, using ${sheet.currency} book ${selected.revision}.`})])
   return {id,revision}
  }

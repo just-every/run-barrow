@@ -1,8 +1,14 @@
 import { releaseImage } from './product-images'
 import { reconcileHeldImages } from './bulk-images'
 import type { Bindings } from '../auth.server'
-import { audit, commit } from './access'
-import { fail, text, type Actor } from './model'
+import { audit, changed, commit, digest } from './access'
+import { account } from './accounts'
+import { activeAccountGuard, requireActiveAccount } from './account-profile'
+import { companyPurchasingRecipientSql, companyRightsGuard, requireCompanyRight } from './company-policy'
+import { catalogue, pierOrigin, pierReadOnlyState } from './pier'
+import { catalogRetirements } from './catalog-retirements'
+import { effectiveCatalogSeason, pendingCatalogSeason, seasonDraftKey, seasonKey, seasonSummary, stagedCatalogSeason, type SeasonalAssortment } from './catalog-seasons'
+import { fail, Problem, text, type Actor } from './model'
 import { now } from './clock'
 import { csvText } from './cart-csv'
 import { catalogContext, catalogSetting, catalogSourceRoute, requireCatalogOwner, type CatalogInput, type CatalogListing } from './catalog-maintenance-model'
@@ -70,4 +76,125 @@ export async function catalogMaintenanceExport(env: Bindings, actor: Actor, form
  if (!data.sourceAvailable) fail('CATALOG_SOURCE_UNAVAILABLE', 'Reconnect Pier before exporting a workbook with its current source-owned identifiers.', 503)
  if (rows.length > 5000) fail('CATALOG_LIMIT', 'Workbook export is limited to 5,000 rows; use the complete JSON export for this catalog.', 400)
  return format === 'csv' ? download(csvText([headers, ...rows]), 'text/csv; charset=utf-8') : download(catalogXlsx([headers, ...rows]), 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+}
+
+const seasonalAccount = async (env: Bindings, actor: Actor, id: unknown) => {
+ requireCatalogOwner(actor)
+ return account(env.DB, actor, text(id, 'Company', 100))
+}
+
+async function seasonalBuyers(db: D1Database, accountId: string) {
+ return (await db.prepare(`SELECT p.id,p.email,p.role,p.version,m.display_name AS name
+  FROM bw_company_members m JOIN oa_operators p ON m.user_id=p.id
+  WHERE m.account_id=? AND m.state='active' AND m.erased_at IS NULL AND ${companyPurchasingRecipientSql()}
+  ORDER BY m.display_name,p.id`).bind(accountId).all<{ id: string; email: string; role: string; version: number; name: string }>()).results
+}
+
+export async function readSeasonalCatalog(env: Bindings, actor: Actor, accountId: unknown) {
+ const selected = await seasonalAccount(env, actor, accountId), at = await now()
+ const [draft, active, pending, buyers] = await Promise.all([
+  stagedCatalogSeason(env.DB, selected.id),
+  effectiveCatalogSeason(env.DB, selected.id, at),
+  pendingCatalogSeason(env.DB, selected.id, at),
+  seasonalBuyers(env.DB, selected.id),
+ ])
+ return { draft: draft && seasonSummary(draft), active: active && seasonSummary(active), pending: pending && seasonSummary(pending), buyers: buyers.map(({ id, name, email }) => ({ id, name, email })) }
+}
+
+function seasonInstant(value: unknown) {
+ if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+     !Number.isFinite(Date.parse(value)) || new Date(value.slice(0, 10) + 'T00:00Z').toISOString().slice(0, 10) !== value.slice(0, 10))
+  fail('INPUT', 'Choose a valid effective date and time with a timezone.', 400)
+ return new Date(value).toISOString()
+}
+
+type SeasonalDraftInput = CatalogInput & { accountId: string; name: string; effectiveAt: string; revision: string | null }
+type SeasonalReviewInput = { accountId: string; revision: string; buyerId: string }
+
+export async function stageSeasonalCatalog(env: Bindings, actor: Actor, input: SeasonalDraftInput) {
+ const selected = await seasonalAccount(env, actor, input?.accountId)
+ requireActiveAccount(selected)
+ const name = text(input.name, 'Season name', 80), effectiveAt = seasonInstant(input.effectiveAt)
+ const [prepared, previous] = await Promise.all([
+  prepareCatalogMaintenance(env, actor, input),
+  stagedCatalogSeason(env.DB, selected.id),
+ ])
+ if (effectiveAt <= (await now()).toISOString()) fail('SEASON_DATE', 'Choose an effective time in the future.', 400)
+ if ((previous?.revision ?? null) !== input.revision) fail('CATALOG_CHANGED', 'Refresh the company’s draft before replacing it.')
+ if (!prepared.report.canApply) fail('CATALOG_INVALID', 'Preview the workbook and correct its catalog issues before staging this assortment.', 400)
+ const media = new Map(prepared.context.media.map(image => [image.sha256, image]))
+ const assortment: SeasonalAssortment = {
+  revision: crypto.randomUUID(), name, effectiveAt,
+  variants: prepared.report.rows.filter(row => row.listing === 'listed').map(row => {
+   const image = media.get(row.mediaSha256)
+   return { sku: row.sku, itemId: row.sourceItemId, style: row.style, color: row.color, size: row.size, ...(image ? { image } : {}) }
+  }),
+ }
+ const key = seasonDraftKey(selected.id), value = JSON.stringify(assortment)
+ if (new TextEncoder().encode(value).length > 1000000) fail('CATALOG_LIMIT', 'Use a seasonal assortment with at most 1 MB of listing metadata.', 400)
+ const imageKeys = [...new Set(assortment.variants.flatMap(row => row.image ? [row.image.sha256] : []))]
+ await commit(env.DB, actor, [
+  activeAccountGuard(env.DB, selected),
+  env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(key, previous?.revision ?? ''),
+  env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT count(*) FROM bw_product_images WHERE sha256 IN (SELECT value FROM json_each(?)))=? THEN 1 ELSE 0 END').bind(JSON.stringify(imageKeys), imageKeys.length),
+  env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key, value, assortment.revision),
+  audit(env.DB, actor, selected.id, 'catalog.season-staged', { accountId: selected.id, revision: assortment.revision, source: 'catalog-maintenance.season-stage', reason: 'Staged a private workbook assortment for this company.' }),
+ ])
+ return seasonSummary(assortment)
+}
+
+async function seasonalReview(env: Bindings, actor: Actor, input: SeasonalReviewInput) {
+ const selected = await seasonalAccount(env, actor, input?.accountId)
+ requireActiveAccount(selected)
+ const assortment = await stagedCatalogSeason(env.DB, selected.id)
+ if (!assortment || assortment.revision !== input.revision) fail('CATALOG_CHANGED', 'Refresh the company’s current draft before previewing it.')
+ if (assortment.effectiveAt <= (await now()).toISOString()) fail('SEASON_DATE', 'Stage the assortment again with a future effective time.', 400)
+ const buyer = (await seasonalBuyers(env.DB, selected.id)).find(person => person.id === input.buyerId)
+ if (!buyer) fail('NOT_FOUND', 'Choose a current buyer with purchasing rights in this company.', 404)
+ const member = await requireCompanyRight(env.DB, { ...buyer, agent: false }, selected.id, 'purchasing')
+ const state = await pierReadOnlyState(env)
+ const catalog = await catalogue(env, selected, { assortment, state })
+ const source = new Map(state.items.filter((item: any) => !item.archived).map((item: any) => [item.sku, item.id]))
+ if (assortment.variants.some(row => source.get(row.sku) !== row.itemId)) fail('CATALOG_CHANGED', 'A staged listing changed in Pier. Preview and stage the workbook again.')
+ const items = catalog.items.map(({ sku, name, style, color, size, unitCents, unit, pricing, units }) => ({ sku, name, style, color, size, unitCents, unit, pricing, units }))
+ const fingerprint = await digest(JSON.stringify({ revision: assortment.revision, company: selected.revision, buyer: buyer.id, membership: member?.revision, items }))
+ const retirements = await catalogRetirements(env.DB, selected.id, assortment, Array.isArray(state.orders) ? state.orders : [], await pierOrigin(env))
+ return { selected, member, assortment, report: { season: seasonSummary(assortment), buyer: { id: buyer.id, name: buyer.name }, currency: catalog.currency, items, retirements, fingerprint } }
+}
+
+export async function previewSeasonalCatalog(env: Bindings, actor: Actor, input: SeasonalReviewInput) {
+ return (await seasonalReview(env, actor, input)).report
+}
+
+export async function scheduleSeasonalCatalog(env: Bindings, actor: Actor, input: SeasonalReviewInput & { fingerprint: string }) {
+ const { selected, member, assortment, report } = await seasonalReview(env, actor, input)
+ if (report.fingerprint !== input.fingerprint) fail('CATALOG_CHANGED', 'The company’s buyer preview changed. Review it again before scheduling.')
+ const at = await now()
+ if (assortment.effectiveAt <= at.toISOString()) fail('SEASON_DATE', 'Stage the assortment again with a future effective time.', 400)
+ if (await pendingCatalogSeason(env.DB, selected.id, at)) fail('SEASON_PENDING', 'This company already has an upcoming assortment.')
+ await commit(env.DB, actor, [
+  activeAccountGuard(env.DB, selected),
+  companyRightsGuard(env.DB, member),
+  env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?)').bind(seasonKey(selected.id, assortment.effectiveAt), JSON.stringify(assortment), assortment.revision),
+  env.DB.prepare('DELETE FROM bw_settings WHERE key=? AND revision=?').bind(seasonDraftKey(selected.id), assortment.revision),
+  changed(env.DB),
+  audit(env.DB, actor, selected.id, 'catalog.season-scheduled', { accountId: selected.id, revision: assortment.revision, source: 'catalog-maintenance.season-schedule', reason: `Scheduled the reviewed assortment for ${assortment.effectiveAt}.` }),
+ ])
+ return seasonSummary(assortment)
+}
+
+export async function reviewSeasonalRetirements(env: Bindings, actor: Actor, accountId: unknown, revision: unknown) {
+ const selected = await seasonalAccount(env, actor, accountId), at = await now()
+ const [active, pending] = await Promise.all([effectiveCatalogSeason(env.DB, selected.id, at), pendingCatalogSeason(env.DB, selected.id, at)])
+ const assortment = [active, pending].find(value => value?.revision === revision)
+ if (!assortment) fail('NOT_FOUND', 'No active or upcoming assortment matches this revision.', 404)
+ let sourceOrders = [], sourceOrigin: string | undefined
+ try {
+  const state = await pierReadOnlyState(env)
+  if (Array.isArray(state.orders)) sourceOrders = state.orders
+  sourceOrigin = await pierOrigin(env)
+ } catch (cause) {
+  if (!(cause instanceof Problem) || cause.code !== 'PIER_UNAVAILABLE') throw cause
+ }
+ return { season: seasonSummary(assortment), retirements: await catalogRetirements(env.DB, selected.id, assortment, sourceOrders, sourceOrigin) }
 }

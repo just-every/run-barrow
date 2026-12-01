@@ -69,5 +69,5 @@ export async function saveVariantImage(db: D1Database, actor: Actor, p: any) {
 }
 export async function withVariantAttributes(db: D1Database, lines: Line[]): Promise<Line[]> {
  const { variants } = await variantAttributes(db)
- return lines.map(line => variants[line.sku] ? { ...line, ...variants[line.sku] } : line)
+ return lines.map(line => !line.catalogRevision && variants[line.sku] ? { ...line, ...variants[line.sku] } : line)
 }
