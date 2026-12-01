@@ -1,1 +1,1 @@
-{"cap":200,"scope":"Public HTTP/D1 business flows including email-link confirmation with a fake at the mail provider network edge"}
+{"cap":200,"count":200,"scope":"Node test declarations in tests/**/*.test.mjs, including public HTTP/D1 flows, browser journeys, and the run site"}

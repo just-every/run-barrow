@@ -47,9 +47,7 @@
         "node scripts/edition-authoring/cli.mjs check",
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=2/32 pnpm run test:api",
-        "BARROW_TEST_SHARD=50/64 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs"
+        "BARROW_TEST_SHARD=50/64 pnpm run test:api"
       ]
     },
     {
@@ -65,8 +63,6 @@
         "node scripts/edition-authoring/cli.mjs check",
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=3/16 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-promotion-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/promotions.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-order-followthrough-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/order-followthrough.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-promise-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/payment-promises.test.mjs",
@@ -89,8 +85,6 @@
         "node scripts/edition-authoring/cli.mjs check",
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=4/4 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-order-followthrough-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/return-claims.test.mjs"
       ]
     },
@@ -109,9 +103,7 @@
         "BARROW_TEST_SHARD=1/16 pnpm run test:api",
         "BARROW_TEST_SHARD=11/16 pnpm run test:api",
         "BARROW_TEST_SHARD=7/16 pnpm run test:api",
-        "BARROW_TEST_SHARD=14/16 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs"
+        "BARROW_TEST_SHARD=14/16 pnpm run test:api"
       ]
     },
     {
@@ -128,8 +120,6 @@
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=5/16 pnpm run test:api",
         "BARROW_TEST_SHARD=13/16 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-credit-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/credit-payments.test.mjs tests/journeys/credit-policy.test.mjs tests/journeys/deposits.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-prebook-screens timeout 1200 node --test --test-concurrency=1 --test-name-pattern='buyer books a spring season' tests/journeys/confirmations.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-accessibility-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/buyer-accessibility.test.mjs",
@@ -152,8 +142,6 @@
         "node scripts/edition-authoring/cli.mjs check",
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=10/16 pnpm run test:api",
-        "pnpm exec rer build --site",
-        "node --test tests/site.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-agent-proposal-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/agent-proposals.test.mjs"
       ]
     }
