@@ -4,11 +4,9 @@ import { formatMicro } from './units'
 import { type Order } from './model'
 import { calendarDate } from './report-zone'
 
-export function fulfillmentLines(order: Order, upstream: any, state: any, today: string, timeZone: string) {
+/** Pier reconciles stock per item, which can cover several commercial selling units. */
+export function fulfillmentQuantities(order: Order, upstream: any) {
  if (upstream.customerId !== order.pierCustomerId) throw new Error('Source customer differs')
- const locations = new Map<string, string>((state.locations ?? []).map((location: any) => [location.id, location.warehouse || 'Unnamed warehouse']))
- const promisedDate: string | null = upstream.promiseDate ?? null
- const shipments = (state.shipments ?? []).filter((shipment: any) => shipment.orderId === upstream.id)
  const items = [...new Set(order.lines.map(line => line.itemId))]
  return items.map(itemId => {
   const originals = order.lines.filter(line => line.itemId === itemId), line = upstream.lines.find((line: any) => line.itemId === itemId)
@@ -16,6 +14,16 @@ export function fulfillmentLines(order: Order, upstream: any, state: any, today:
   const ordered = originals.reduce((sum, item) => sum + decimal(item.baseQuantity ?? String(item.quantity)), 0n)
   const shipped = decimal(line.dispatched), cancelled = decimal(line.cancelled), allocated = decimal(line.reserved), backordered = decimal(line.backorder)
   if (ordered !== decimal(line.quantity) || ordered !== shipped + cancelled + allocated + backordered) throw new Error('Source quantities do not reconcile')
+  return { itemId, originals, line, ordered, shipped, cancelled, allocated, backordered, outstanding: allocated + backordered }
+ })
+}
+
+export function fulfillmentLines(order: Order, upstream: any, state: any, today: string, timeZone: string) {
+ const quantities = fulfillmentQuantities(order, upstream)
+ const locations = new Map<string, string>((state.locations ?? []).map((location: any) => [location.id, location.warehouse || 'Unnamed warehouse']))
+ const promisedDate: string | null = upstream.promiseDate ?? null
+ const shipments = (state.shipments ?? []).filter((shipment: any) => shipment.orderId === upstream.id)
+ return quantities.map(({ originals, line, ordered, shipped, cancelled, allocated, backordered, outstanding }) => {
   const warehouses = new Map<string, { allocated: bigint; shipped: bigint }>()
   const add = (locationId: string, kind: 'allocated' | 'shipped', quantity: string, micro = false) => {
    const name = locations.get(locationId) ?? 'Unknown warehouse', row = warehouses.get(name) ?? { allocated: 0n, shipped: 0n }
@@ -30,7 +38,7 @@ export function fulfillmentLines(order: Order, upstream: any, state: any, today:
    }
    for (const link of sent.reservations ?? []) add(link.locationId, 'shipped', link.quantity)
   }
-  const outstanding = allocated + backordered, overdue = Boolean(promisedDate && promisedDate < today && outstanding > 0n)
+  const overdue = Boolean(promisedDate && promisedDate < today && outstanding > 0n)
   const demand = ordered - cancelled
   return {
    orderId: order.id, accountId: order.accountId, customer: order.customerName, reference: order.reference,

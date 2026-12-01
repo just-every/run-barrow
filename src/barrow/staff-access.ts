@@ -48,6 +48,10 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  if(method==='GET'&&/^reports\/(sales|finance|quotes|fulfillment|commissions|rep-performance)(\.csv)?$/.test(relative))return // report computes whole-filter entitlement before reading
  if(method==='GET'&&relative==='commissions'&&role==='sales-manager'&&actor.staff.accounts==='all')return
  if(method==='GET'&&relative==='price-book.csv'&&role==='sales-manager')return
+ if(relative==='orders/style-impact') {
+  if(method==='GET'&&role==='sales-manager'&&actor.staff.warehouses==='all')return
+  return denied(env,actor,path)
+ }
  if(method==='GET'&&/^orders\/[-a-zA-Z0-9_]+\/agent-proposals$/.test(relative)&&role==='sales-manager')return
  if(method==='GET'&&(relative.startsWith('qbo/observations/')||relative.startsWith('xero/observations/'))&&role==='finance')return
  if(method==='GET'&&relative==='payment-promises'&&role==='finance')return
