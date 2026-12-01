@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "683cbf192d408507ca32457e15029399d2a46316fd0b074fda05a295c24cbb8d",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "f1ac5d47c450535a6059f23355d130a0a82c30fba6fcc9cec0e3ae0c5220c9a1",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "d577e549eaed3c25a9b3aed8bb424d7bdd6914a35a48f3d5a82addab9556d550",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -6575,7 +6575,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "b4ffb8ed087d53830bb3bdcfccf62b12f891dd852d9e50f938a7909c7c3abb77",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
