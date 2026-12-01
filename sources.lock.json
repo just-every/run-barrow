@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "1d8b4d2c08771afe392fc5bc8181ecebd292ce34e80c2c02f5498cd1a990c1fc",
+      "sha256": "69d551b6ce6d6710cc080d651497fb030a37b1763bda1f67db87d8137bd69cc2",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -2383,7 +2383,7 @@
       "executable": false
     },
     "src/barrow/imports/pepperi.ts": {
-      "sha256": "03ffc598a8a8ba99f7fc3af89f2636a620ba3862c165fbb1f1baf9912425de21",
+      "sha256": "b8a5d6b5a2fb8e748167dafbc46c6e4ab016b237d6d0662e80364138edd070a3",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -3215,7 +3215,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "eff497143ccc0303427fb02a52e7c4a9797f6790ee104be1a8b238fc5b34cd29",
+      "sha256": "ac9a7e7771b8f850b516b7a88240ccaa08e2dff8aaa7c9a8634f765ba780c35e",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6139,7 +6139,7 @@
       "executable": false
     },
     "tests/api/move-pepperi.test.mjs": {
-      "sha256": "dd0cf0d1c4d40d6773b57a06d60e446e81a18c1fed549a4b8ddf07d2f7957a8b",
+      "sha256": "0557bee76397464d7b3f2b661ad2c4a3408593720c2932b3b01104739dec2b14",
       "executable": false
     },
     "tests/api/move-rehearsal.test.mjs": {
@@ -6376,6 +6376,10 @@
     },
     "tests/fixtures/nuorder/products.xls": {
       "sha256": "0dd08c701ef31f3e43b8a67f2cd4cc05bdcba014b88ec5d8d9c9ee41c99d0e5b",
+      "executable": false
+    },
+    "tests/fixtures/pepperi/Accounts-custom.xls": {
+      "sha256": "5c97c297237f88bab004930b050c48bda1ec29f7555d1820eb8e580daf35f337",
       "executable": false
     },
     "tests/fixtures/pepperi/Accounts.xlsx": {

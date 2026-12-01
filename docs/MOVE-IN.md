@@ -388,7 +388,11 @@ for any account whose export email is blank.
 Preview the import, review the mappings, then enter a reason and apply the
 reviewed fingerprint. Barrow uses `Account ID` (or `ExternalID`), `Name` (or
 `Account Name`), `Email` and optional `City` and `State`. Keep IDs with leading
-zeros as text. The preview names repeated account rows and skipped columns,
+zeros as text. For customized export headers, add a `columns` object with the
+exact workbook headings, such as `{"code":"Customer Number","name":"Store"}`.
+The optional mapping keys are `code`, `name`, `email`, `city` and `state`.
+Each workbook can contain up to 200 distinct accounts and must be at most 1 MiB.
+The preview names repeated account rows and skipped columns,
 including dates and price-list names. Conflicting duplicates or identities
 already in use block apply. Review chain stores and branches separately.
 [Pepperi's account field reference](https://support.pepperi.com/hc/en-us/articles/201854908-Explanation-of-Account-Fields)

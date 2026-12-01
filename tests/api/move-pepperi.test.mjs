@@ -53,6 +53,15 @@ test('Pepperi Accounts export imports reviewed new companies exactly once and pr
   })
   assert.equal(third.value.email, 'orders@despensaines.example')
   assert.equal(report.companies.find(company => company.code === 'ST-011').value.city, undefined)
+  const legacy = await readFile(new URL('../fixtures/pepperi/Accounts-custom.xls', import.meta.url))
+  const custom = {
+    ...input,
+    workbook: { name: 'Accounts-custom.xls', base64: legacy.toString('base64') },
+    columns: { code: 'Customer Number', name: 'Store' },
+  }
+  const legacyPreview = await preview(custom)
+  assert.deepEqual(legacyPreview.companies, report.companies)
+  await preview({ ...custom, columns: { code: 'Missing header' } }, { status: 400 })
   assert.equal(await count('bw_accounts'), 1)
   assert.equal(await count('bw_platform_imports'), 0)
 
@@ -99,6 +108,14 @@ test('Pepperi Accounts export imports reviewed new companies exactly once and pr
   assert.equal(await count('bw_company_invites'), 1)
   const invited = { as: await h.signIn(first.value.email, 'existing') }
   await h.api('/api/barrow/accounts/by-id/' + first.id, undefined, { ...invited, status: 404 })
+  await h.api('/api/barrow/accounts/by-id/existing', undefined, { ...invited, status: 404 })
+  const message = h.mail.deliveries.find(({ message }) => message.subject === 'Your company buyer invitation').message
+  const link = new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0])
+  await h.command('company.accept', {
+    invitationId: link.searchParams.get('companyInvitation'), token: link.searchParams.get('companyToken'),
+  }, invited)
+  assert.equal((await h.api('/api/barrow/accounts/by-id/' + first.id, undefined, invited)).id, first.id)
+  await h.api('/api/barrow/accounts/by-id/' + third.id, undefined, { ...invited, status: 404 })
   await h.api('/api/barrow/accounts/by-id/existing', undefined, { ...invited, status: 404 })
 
   await h.command('account.erase', { accountId: third.id, confirm: 'ERASE' })

@@ -15,6 +15,7 @@ type PepperiInput = {
   tenant: string
   workbook: { name: string; base64: string }
   accounts: Record<string, { pierCustomerId: string; email?: string }>
+  columns?: Partial<Record<Column, string>>
 }
 type Candidate = { code: string; row: number; id: string; value: AccountValue }
 export type PepperiReport = {
@@ -32,8 +33,8 @@ const columnNames = {
   email: ['Email'],
   city: ['City'],
   state: ['State'],
-  parent: ['Parent ExID', 'ParentExternalID'],
 }
+type Column = keyof typeof columnNames
 
 async function readSource(input: PepperiInput) {
   const tenant = stableId(input?.tenant, 'Pepperi organization ID')
@@ -49,19 +50,26 @@ async function readSource(input: PepperiInput) {
   const namedHeaders = headers.filter(Boolean)
   if (new Set(namedHeaders).size !== namedHeaders.length)
     fail('IMPORT_COLUMNS', 'Pepperi Accounts headers must be unique.', 400)
+  const choices = input.columns ?? {}
+  if (typeof choices !== 'object' || Array.isArray(choices) ||
+      Object.entries(choices).some(([key, name]) => !Object.hasOwn(columnNames, key) || typeof name !== 'string' || !namedHeaders.includes(name)))
+    fail('IMPORT_COLUMNS', 'Custom code, name, email, city and state mappings must name existing workbook headers.', 400)
   const column = (names: string[], required = false) => {
     const indexes = names.map(name => headers.indexOf(name)).filter(index => index >= 0)
     if (indexes.length > 1 || required && !indexes.length)
       fail('IMPORT_COLUMNS', `Use one Pepperi column named ${names.join(' or ')}.`, 400)
     return indexes[0] ?? -1
   }
-  const codes = column(columnNames.code, true)
-  const names = column(columnNames.name, true)
-  const emails = column(columnNames.email)
-  const cities = column(columnNames.city)
-  const states = column(columnNames.state)
-  const parents = column(columnNames.parent)
-  const mapped = new Set([codes, names, emails, cities, states, parents])
+  const selected = (key: Column, required = false) => column(choices[key] ? [choices[key]] : columnNames[key], required)
+  const codes = selected('code', true)
+  const names = selected('name', true)
+  const emails = selected('email')
+  const cities = selected('city')
+  const states = selected('state')
+  const parents = column(['Parent ExID', 'ParentExternalID'])
+  const used = [codes, names, emails, cities, states, parents].filter(index => index >= 0)
+  const mapped = new Set(used)
+  if (used.length !== mapped.size) fail('IMPORT_COLUMNS', 'Map each workbook header to only one account field.', 400)
   const ignoredColumns = headers.filter((header, index) => header && !mapped.has(index))
   const mappings = input.accounts
   if (!mappings || typeof mappings !== 'object' || Array.isArray(mappings))
@@ -125,7 +133,7 @@ async function readSource(input: PepperiInput) {
     if (!companies.has(code)) fail('IMPORT_MAPPING', `The account mapping includes ${code}, which is absent from the workbook.`, 400)
 
   const candidates = [...companies.values()]
-  const fingerprint = sha256(canonicalJson([system, 1, tenant, sha256(Buffer.from(file.base64, 'base64')), candidates]))
+  const fingerprint = sha256(canonicalJson([system, 1, tenant, sha256(Buffer.from(file.base64, 'base64')), used, candidates]))
   return { tenant, report: { fingerprint, sourceRows, companies: candidates, duplicates, ignoredColumns, errors: [] } satisfies PepperiReport }
 }
 

@@ -149,7 +149,7 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
     <label>{pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`}<textarea value={source} rows={9} spellCheck={false} disabled={busy} placeholder={pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
     <div className="br-actions"><button type="button" disabled={busy || !source.trim() || (pepperi && !workbook)} onClick={() => void act(preview)}>Preview {name} import</button></div>
     {error && <Notice error>{error}</Notice>}
-    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
+    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {pepperi?'Review the imported trade accounts in Accounts.':system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
     {applied?.invitations&&<div role="region" aria-label="Imported pending invitations"><h3>Pending buyer invitations</h3><ul>{applied.invitations.map(invitation=><li key={invitation.id}>{invitation.name} · {invitation.accountId} · {invitation.status==='requested'?'invitation requested':invitation.status}</li>)}</ul></div>}
     {review && <div className="br-stack" role="region" aria-label={`${name} preview`}>
       <h3>Review {name} import</h3>
@@ -172,9 +172,9 @@ function PepperiReview({ report }: { report: PepperiReport }) {
     {report.ignoredColumns.length > 0 && <p>Skipped workbook columns: {report.ignoredColumns.join(', ')}.</p>}
     <div className="br-table-wrap"><table>
       <caption>Pepperi accounts and Pier mappings</caption>
-      <thead><tr><th scope="col">Row</th><th scope="col">Account ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Pier customer ID</th></tr></thead>
+      <thead><tr><th scope="col">Row</th><th scope="col">Account ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">City / state</th><th scope="col">Pier customer ID</th></tr></thead>
       <tbody>{report.companies.map(({ id, code, row, value }) => <tr key={id}>
-        <td>{row}</td><th scope="row">{code}</th><td>{value.name}</td><td>{value.email}</td><td>{value.pierCustomerId}</td>
+        <td>{row}</td><th scope="row">{code}</th><td>{value.name}</td><td>{value.email}</td><td>{[value.city, value.state].filter(Boolean).join(', ')}</td><td>{value.pierCustomerId}</td>
       </tr>)}</tbody>
     </table></div>
     {report.errors.length > 0 && <Notice error><ul>{report.errors.map(message => <li key={message}>{message}</li>)}</ul></Notice>}
