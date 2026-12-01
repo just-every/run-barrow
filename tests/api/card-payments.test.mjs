@@ -38,14 +38,23 @@ test('hosted card review preserves the approved order, exact surcharge and autho
  const saved=await archive(h),target=await installation({networkEdge:edge.networkEdge});t.after(()=>target.close());await restore(target,saved);
  assert.equal((await target.api('/api/barrow/card-settings')).configured,false);await target.command('card.refresh',{paymentId:payment.id},{status:409});
  assert.equal((await target.api('/api/barrow/payments/'+payment.id)).state,'captured');
-});
 
-
-test('card surcharge is calculated only for verified credit funding and an explicitly permitted matching state',async t=>{
- const {prepared,h}=await cardFixture(t);
- for(const state of ['MA','CT','ME','PR']){const refused=await h.command('card.connect',{secretKey:'synthetic-barrow-1',consent:true,mode:'test',reason:'Refuse prohibited state surcharge.',surchargeBps:200,allowedStates:[state]},{status:400});assert.equal(refused.error.code,'SURCHARGE')}
- for(const options of [{funding:'debit'},{funding:'prepaid'},{funding:'unknown'},{state:'MA'},{state:'CT'},{state:'CA'}]){const {payment}=await prepared(options);assert.equal(payment.surchargeCents,0)}
- const {payment}=await prepared();assert.equal(payment.surchargeCents,260);
+ for (const state of ['MA', 'CT', 'ME', 'PR']) {
+  const refused = await h.command('card.connect', {
+   secretKey: 'synthetic-barrow-1', consent: true, mode: 'test',
+   reason: 'Refuse prohibited state surcharge.', surchargeBps: 200, allowedStates: [state],
+  }, { status: 400 });
+  assert.equal(refused.error.code, 'SURCHARGE', state);
+ }
+ for (const options of [
+  { funding: 'debit' }, { funding: 'prepaid' }, { funding: 'unknown' },
+  { state: 'MA' }, { state: 'CT' }, { state: 'CA' },
+ ]) {
+  const { payment: exempt } = await prepared(options);
+  assert.equal(exempt.surchargeCents, 0, JSON.stringify(options));
+ }
+ const { payment: eligible } = await prepared();
+ assert.equal(eligible.surchargeCents, 260);
 });
 
 
