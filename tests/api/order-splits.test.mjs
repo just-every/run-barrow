@@ -119,7 +119,10 @@ test('ORD-009: per-release quantity rules survive a Pier outage, cancellation re
  const value = accountValue('cedar');
  value.prices[0] = {...value.prices[0],minQty:1,increment:2};
  await h.command('account.save', {id:'cedar',value});
+ const otherAccount = accountValue('birch','birch@example.test');
+ await h.command('account.save', {id:'birch',value:{...otherAccount,name:'Birch Stores'}});
  const buyer = {as:await h.signIn(value.email)};
+ const otherBuyer = {as:await h.signIn(otherAccount.email)};
  const {who:operations} = await activateStaff(h,'warehouse@example.test',{
   role:'operations',accounts:['cedar'],warehouses:['New York'],reports:[],discountLimitCents:0,stockExceptionLimitCents:0,
  });
@@ -136,11 +139,16 @@ test('ORD-009: per-release quantity rules survive a Pier outage, cancellation re
  const url = `/api/barrow/orders/${order.id}/releases`;
  const source = (await h.api(url,undefined,buyer)).releases[1];
  assert.deepEqual([source.ordered,source.cancelled,source.outstanding],['5','2','3']);
+ assert.equal((await h.request(url,otherBuyer)).status,404);
+ assert.deepEqual((await h.api('/api/barrow/export.json',undefined,otherBuyer)).releases,[]);
 
  const target = await installation({bindings:{PIER_ORIGIN:pierOrigin,PIER_SESSION:'synthetic-test-session'}});
  t.after(() => target.close());
  await restore(target,await archive(h));
  const restored = (await target.api(url)).releases[1];
  assert.deepEqual(restored,{...source,restored:true});
+ const originalPlan = (await h.api(`/api/barrow/orders/${order.id}`,undefined,buyer)).split;
+ const restoredPlan = (await target.api(`/api/barrow/orders/${order.id}`)).split;
+ assert.deepEqual(restoredPlan,{...originalPlan,restored:true});
  assert.equal((await target.command('split.cancel',{...cancel,revision:restored.revision},{status:409})).error.code,'SPLIT_STATE');
 });

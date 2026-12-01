@@ -2987,7 +2987,7 @@
       "executable": false
     },
     "src/barrow/ui/fulfillment.tsx": {
-      "sha256": "3a95b0f8477e52c771a6c908277bc1e5f932961123ad082d59ddf80d5082dbe9",
+      "sha256": "e90b7bd1816635755fd38abd870c13f2ef9d75dd9ca8572da9bb617a55408a8e",
       "executable": false
     },
     "src/barrow/ui/import-journal.tsx": {
@@ -3043,7 +3043,7 @@
       "executable": false
     },
     "src/barrow/ui/orders.tsx": {
-      "sha256": "d544cec3cc7c2bf0d8b1d8703949c54e4e9821dabd14e27aa1a19172b7aa3077",
+      "sha256": "9710fa9e53755fcc61fd1167c92b7a4b33db00bc4c0c522ab5672ffa2eeb985a",
       "executable": false
     },
     "src/barrow/ui/payment-promises.tsx": {
@@ -6183,7 +6183,7 @@
       "executable": false
     },
     "tests/api/order-splits.test.mjs": {
-      "sha256": "d7951de5437be0c645bcc51f6441a61cef549d7fca2dfe58301271f68429625d",
+      "sha256": "2064fbf0f4df382feedbb1134f38f0e9ef9d51c2c04ad77ba522981c2c695532",
       "executable": false
     },
     "tests/api/payment-promises.test.mjs": {
