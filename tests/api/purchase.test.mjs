@@ -242,3 +242,58 @@ test('seasonal credit admission transfers each commitment once and requires fres
  const foreignParty=await pier.command('party.save',{kind:'customer',name:'Other seasonal company'}),otherAccount=await h.command('account.save',{id:'seasonal-other',value:{...accountValue(foreignParty.id,['synthetic-barrow-803','example.test'].join('@')),name:'Other seasonal company',minimumCents:0}}),other={as:await h.signIn(otherAccount.value.email)};
  assert.equal((await h.request('/api/barrow/account-credit?accountId=cedar',other)).status,404);assert.equal((await h.request('/api/barrow/orders/'+invoice.id,other)).status,404);
 });
+
+test('AUTO-004: checkout credit decisions produce one order-linked notice per decision and honor buyer preferences and company access',async t=>{
+ // Drafts need only a catalog read. No reservation or other inventory command is part of this checkout.
+ const h=await installation({bindings:{PIER_ORIGIN:'https://inventory.example.test',PIER_SESSION:'synthetic-catalog-session'},networkEdge:request=>{
+  assert.equal(request.method,'GET');assert.equal(request.url,'https://inventory.example.test/api/pier/state');
+  return Response.json({items:[{id:'oat',sku:'OAT-1',name:'Oats',unit:'case'}],locations:[{id:'bin',kind:'bin',warehouse:'East'}],
+   positions:[{itemId:'oat',locationId:'bin',status:'sellable',available:'200'}],parties:['cedar','wren'].map(id=>({id,kind:'customer'})),orders:[]});
+ }});t.after(()=>h.close());
+ const cedar=await h.command('account.save',{id:'cedar',value:accountValue('cedar')});
+ const wren=await h.command('account.save',{id:'wren',value:{...accountValue('wren','wren@example.test'),name:'Wren Foods'}});
+ const buyer={as:await h.signIn(cedar.value.email)},other={as:await h.signIn(wren.value.email)};
+ const finance=await activateStaff(h,'hold-finance@example.test',{role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:100000,refundLimitCents:0});
+ const notices=async(who)=>(await h.api('/api/barrow/order-notices',undefined,who)).notices;
+ const preference=enabled=>h.command('order-notice.preferences',{accountId:'cedar',kind:'credit',enabled},buyer);
+ let policy=await h.command('credit-policy.save',{accountId:'cedar',revision:null,currency:'USD',limitCents:100000,termsDays:30,reason:'Approved finance limit.'},finance.who);
+ const prepare=(accountId,quantity,reference,who)=>h.command('order.prepare',{accountId,reference,lines:[{sku:'OAT-1',quantity}]},who);
+ const draft=await prepare('cedar',2,'Weekly order',buyer),large=await prepare('cedar',8,'Seasonal order',buyer);
+ await prepare('wren',2,'Another company checkout',other);
+ await preference(false);
+ const hold={accountId:'cedar',revision:policy.revision,kind:'manual',expiresAt:'2099-12-31T00:00:00Z',ownerId:finance.id,reason:'Internal credit review notes.'};
+ policy=await h.command('credit-policy.hold',hold,finance.who);
+ const holdRevision=policy.revision;
+ assert.equal((await h.command('credit-policy.hold',hold,{...finance.who,status:409})).error.code,'CHANGED');
+ assert.equal((await h.command('order.submit',{orderId:draft.id},{...buyer,status:409})).error.code,'CREDIT_HOLD');
+ const release={accountId:'cedar',orderId:draft.id,revision:policy.revision,exposureFingerprint:policy.fingerprint,ceilingCents:draft.totalCents,reason:'Internal order exception notes.'};
+ policy=await h.command('credit-policy.release',release,finance.who);
+ assert.equal((await h.command('credit-policy.release',release,{...finance.who,status:409})).error.code,'CHANGED');
+ const expected=(await notices()).filter(row=>row.orderId===draft.id);
+ assert.deepEqual(expected.map(row=>[row.title,row.details,row.sourceRevision]),[
+  ['Finance placed checkout on hold',{decision:'hold'},holdRevision],
+  ['Finance approved a conditional credit release',{decision:'release'},policy.revision],
+ ]);
+ assert.deepEqual((await notices()).filter(row=>row.orderId===large.id).map(row=>row.details),[{decision:'hold'}]);
+ assert.deepEqual(await notices(buyer),[]);assert.deepEqual(await notices(other),[]);
+ for(const row of expected){
+  assert.equal(row.orderPath,'/api/barrow/orders/'+draft.id);
+  for(const who of [buyer,other])await h.api(row.sourcePath,undefined,{...who,status:404});
+  await h.api(row.orderPath,undefined,{...other,status:404});
+ }
+ await preference(true);
+ const mine=await notices(buyer);
+ assert.deepEqual(mine.filter(row=>row.orderId===draft.id).map(row=>row.id),expected.map(row=>row.id));
+ assert.deepEqual(await notices(buyer),mine);
+ assert.ok(!JSON.stringify(mine).includes(hold.reason));assert.ok(!JSON.stringify(mine).includes(release.reason));
+ for(const row of expected){
+  const source=await h.api(row.sourcePath,undefined,buyer);
+  assert.equal(source.orderId,draft.id);assert.deepEqual(source.current,{revision:policy.revision,status:'draft'});
+  assert.equal((await h.api(row.orderPath,undefined,buyer)).reference,draft.reference);
+ }
+ // An account release covers only the checkouts that fit the reviewed ceiling.
+ const bounded=await h.command('credit-policy.release',{...release,orderId:undefined,revision:policy.revision},finance.who);
+ assert.deepEqual((await notices(buyer)).filter(row=>row.sourceRevision===bounded.revision).map(row=>row.orderId),[draft.id]);
+ assert.equal((await h.command('order.submit',{orderId:large.id},{...buyer,status:409})).error.code,'CREDIT_HOLD');
+ assert.equal((await h.command('order.submit',{orderId:draft.id},buyer)).status,'submitted');
+});

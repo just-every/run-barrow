@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "a667275e58d9a61c11ca4bd914796de4ac8ebbf8977e00b05feb23dd31128cba",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "1a31787ca4fbea9d2a941befd4ee30ea4a9389ca92a2eff0204003789588b92e",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "d12a7f5466ed2996deeae727832f3fde43ad90bc591684b6f27f3a37b360c2cd",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -263,7 +263,7 @@
       "executable": false
     },
     "docs/ORDER-NOTICES.md": {
-      "sha256": "9069691e16aefacbb377c1be620f8adf094ecb2899feb61c337ff3e226940986",
+      "sha256": "5cdd476087d91adbf98423a64492088c5acffe00ed0a7a5a7d317e158ed07ca8",
       "executable": false
     },
     "docs/ORDER-SEARCH.md": {
@@ -2163,7 +2163,7 @@
       "executable": false
     },
     "src/barrow/credit-policy.ts": {
-      "sha256": "d7f461ba08d1834eeecf0fd33fc50335da47342b43eaea92971ab4fa7a6e0d5d",
+      "sha256": "e413d093d8f366c0497d8b27b8339285b44186b4d64913f62c19879e0064f83a",
       "executable": false
     },
     "src/barrow/credit-refunds.ts": {
@@ -2479,7 +2479,7 @@
       "executable": false
     },
     "src/barrow/order-notices.ts": {
-      "sha256": "30be0a79523752aafb25f68321bbd4dc7f692940d735eaf7215136db67e67b6b",
+      "sha256": "66a62773d6e736bc24d908dd914c7816c96248c639b8d739317911ab8cb3dace",
       "executable": false
     },
     "src/barrow/order-revisions.ts": {
@@ -3011,7 +3011,7 @@
       "executable": false
     },
     "src/barrow/ui/order-notices.tsx": {
-      "sha256": "189423531f60cca4d1373d91b8838fb65ed5f315950ba007b9b53b40a8dee4cb",
+      "sha256": "4233dc8b88260d4f9e47e3c4326fd039c6cfe0885d753c3603c07bd2db6ee59a",
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
@@ -6195,7 +6195,7 @@
       "executable": false
     },
     "tests/api/purchase.test.mjs": {
-      "sha256": "4ab938ca205cba1fbfc12039e0c29e4ed5c3806b4b630a233665f95cba062bb9",
+      "sha256": "09a51fe554984cda51a509a652504fd0df03ad9562e5a4a08ced84c8c7571e63",
       "executable": false
     },
     "tests/api/qbo-accounting.mjs": {

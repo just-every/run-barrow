@@ -19,7 +19,13 @@ export function OrderNotices({version,onOpen}:{version:unknown;onOpen:(id:string
   {data?.notices.map(item=><article className="br-stack" key={item.id} aria-label={`${item.title} for ${item.orderId}`}>
    <h3>{item.title} · {item.orderId}</h3><p>{item.readAt?'Read':'Unread'} · {when(item.createdAt)}</p>
    <details className="br-details"><summary>Source record</summary><p>{item.sourceOrigin==='Barrow'?'Barrow':'Connected Pier'} · {item.sourceId}</p><p>Recorded revision: {item.sourceRevision}</p></details>
-   <div className="br-actions"><button className="br-secondary" disabled={busy} onClick={()=>void open(item.sourcePath)}>Open current source</button>{!item.readAt&&<button className="br-secondary" disabled={busy} onClick={()=>void read(item.id)}>Mark as read</button>}</div>
+   <div className="br-actions">{item.kind==='credit'
+    ?<a href={item.orderPath} onClick={event=>{
+     if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&document.getElementById(`order-result-${item.orderId}`)){
+      event.preventDefault();onOpen(item.orderId)
+     }
+    }}>View order</a>
+    :<button className="br-secondary" disabled={busy} onClick={()=>void open(item.sourcePath)}>Open current source</button>}{!item.readAt&&<button className="br-secondary" disabled={busy} onClick={()=>void read(item.id)}>Mark as read</button>}</div>
   </article>)}
   {source&&<section className="br-stack" aria-label="Current notice source"><h3>{source.notice.title} · current source</h3><p>Recorded source revision: {source.notice.sourceRevision}</p>
    <SourceDetails value={source.current}/>

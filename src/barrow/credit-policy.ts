@@ -3,6 +3,7 @@ import type { CardPayment } from './card-model'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { audit, commit, digest } from './access'
+import { creditNoticeStatements } from './order-notices'
 import { creditAuthority } from './credit-access'
 import { creditRecords, financialGuard, invoiceOutstanding } from './credit-ledger'
 import { fail, integer, requirePerson, text, type Actor, type Order } from './model'
@@ -102,6 +103,7 @@ export async function creditPolicyCommand(env:Bindings,actor:Actor,type:string,p
  const reason=text(p.reason,'Finance decision reason',500),revision=crypto.randomUUID(),at=(await now()).toISOString()
  const guards=await creditGuards(env.DB,id,before)
  let after:CreditPolicy
+ let notices:D1PreparedStatement[]=[]
  if(type==='credit-policy.save') {
   const currency=text(p.currency,'Credit currency',3),limitCents=integer(p.limitCents,'Credit limit cents'),termsDays=integer(p.termsDays,'Net terms days',0,365)
   if(currency!==(selected.value.currency??'USD'))fail('CREDIT_CURRENCY','Credit currency must match the account currency.')
@@ -117,6 +119,7 @@ export async function creditPolicyCommand(env:Bindings,actor:Actor,type:string,p
    const owner=await env.DB.prepare("SELECT role FROM oa_operators WHERE id=? AND status='active'").bind(ownerId).first<{role:string}>()
    if(!owner||!['owner','admin'].includes(owner.role)&&ownerId!==actor.id)fail('INPUT','Name yourself as the authorized finance owner, or an active supplier owner or admin.',400)
    after.hold={kind:p.kind,reason,expiresAt:new Date(p.expiresAt).toISOString(),ownerId}
+   notices=creditNoticeStatements(env.DB,id,key(id),revision,at,{decision:'hold'})
   } else if(type==='credit-policy.release') {
    const row=p.orderId?await env.DB.prepare('SELECT value_json,revision FROM bw_orders WHERE id=? AND account_id=?').bind(p.orderId,id).first<{value_json:string;revision:string}>():null
    if(p.orderId&&!row)fail('NOT_FOUND','Release order not found.',404)
@@ -131,8 +134,10 @@ export async function creditPolicyCommand(env:Bindings,actor:Actor,type:string,p
    const release={...(order?{orderId:order.id,commercial:commercial(order)}:{}),fingerprint:value.fingerprint,ceilingCents,by:actor.id,at,reason}
    if(order)after.releases=[...before.releases.filter(row=>row.orderId!==order.id),release]
    else after.accountRelease=release
+   notices=creditNoticeStatements(env.DB,id,key(id),revision,at,order?{decision:'release',orderId:order.id}:
+    {decision:'release',availableCents:ceilingCents-reviewed.exposureCents,policySignature:creditSignature(before),currency:before.currency})
   } else fail('COMMAND','Unknown credit policy decision.',404)
  }
- await commit(env.DB,actor,[...guards,env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key(id),JSON.stringify(after),revision),audit(env.DB,actor,id,type,{accountId:id,...(p.orderId?{orderId:p.orderId}:{}),revision,source:type,reason})])
+ await commit(env.DB,actor,[...guards,env.DB.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision').bind(key(id),JSON.stringify(after),revision),...notices,audit(env.DB,actor,id,type,{accountId:id,...(p.orderId?{orderId:p.orderId}:{}),revision,source:type,reason})])
  return readAccountCredit(env,actor,id)
 }
