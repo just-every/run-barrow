@@ -18,7 +18,15 @@ npx -y @runeditrun/rer dev just-every/run-barrow
 
 If the installer prints a line that puts `rer` on your PATH, run that line too. To start it again later, run the same line from the same folder, or `cd run-barrow && rer dev`. Allow several minutes for the first start. The command installs the locked dependencies, selects Node 22.20.0, applies the local database migrations and prepares a local owner. Open the private `RER_OPEN` link it prints, confirm the first-run owner and open `/app` in that installation.
 
-Keep `RER_OPEN` and sign-in links private. The local development outbox sends no external email. Stop this checkout's server with `rer dev --stop`.
+Keep `RER_OPEN`, `RER_OWNER_OPEN` and sign-in links private. Local development suppresses external email. Stop this checkout's server with `rer dev --stop`.
+
+If setup says the owner was claimed and then reports `Your application is running locally failed`, check whether the container's PID 1 reaps orphaned processes. An exited Workerd process can remain as a zombie and RER's cleanup will time out. Use a container with an init process, or on Linux run the checkout-pinned command under a user-level subreaper:
+
+```sh
+tini -s -- pnpm exec rer dev --foreground
+```
+
+If you need to rerun explicit setup first, use the same `tini -s --` prefix for `pnpm exec rer setup`. Keep the claimed owner and database. Use `rer describe --json` to check `local.prepared` and `local.ownerSaved`. If using `--answers`, put the mode-0600 file in an ignored checkout path such as `.rer/local/owner-answers.json` and pass that relative path. Treat readiness output containing sign-in URLs as private.
 
 For an installation with your real owner identity, run `npx -y @runeditrun/rer install just-every/run-barrow`, then from the checkout:
 
@@ -50,4 +58,4 @@ Use Pier's actual port. Hosted Pier requires HTTPS. The helper checks the Pier r
 
 In Accounts, choose **Add trade account**. Use the exact Pier customer ID, agreed SKU prices, minimums and terms. Then choose **Send invitation**. Follow the [accounts guide](ACCOUNTS.md), then [take the first order](ORDERS.md).
 
-To exercise invitations locally, first sign the supplier in through the ordinary email flow: start with `rer dev --login`, open `/signin` in the installation and read the newest message from the private outbox printed by `rer outbox`. Open the customer's invitation in a separate browser profile. Invitations sent from the automatic development identity also need the local key gate in the recipient profile; the ordinary email session exercises the usual flow. Hosted invitations use the configured mail provider.
+For local buyer review, send the account invitation, then run `rer dev --as buyer@example.test` with that account's exact email. Open the private sign-in link in a separate browser profile. To review a narrower staff role, follow the [staff guide](STAFF.md). Hosted invitations use the configured mail provider.

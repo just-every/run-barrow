@@ -135,7 +135,7 @@
       "executable": false
     },
     "AGENTS.md": {
-      "sha256": "13685c56531810c3d271c22c82243e8370e74d04138126f24f452b0b07f0b7c2",
+      "sha256": "a4906159d39f0b03630d86d08a426f7fae92cc3b49fa0575878b85e7ead6b586",
       "executable": false
     },
     "base-copies.json": {
@@ -175,7 +175,7 @@
       "executable": false
     },
     "docs/ACCOUNTS.md": {
-      "sha256": "2db0b6263aded1a6d9dfc81080ff7b0247f202c93668c5a5d56f3630cee61a99",
+      "sha256": "e4bb52c1f2e11b663ce1eef6797fea4dd4ef703985467398bcc31d61ed0b8833",
       "executable": false
     },
     "docs/AGENT-DOOR.md": {
@@ -191,7 +191,7 @@
       "executable": false
     },
     "docs/BACKUP-RESTORE.md": {
-      "sha256": "11700439393bc65b0e751bab394b9c2f3f92527f8d8fd170b42f5a14cdb6cca0",
+      "sha256": "f50b61a800267f0c7117e4715df255305974dc679be28673595ea35eaed8e8bd",
       "executable": false
     },
     "docs/CARD-PAYMENTS.md": {
@@ -235,7 +235,7 @@
       "executable": false
     },
     "docs/GETTING-STARTED.md": {
-      "sha256": "254d9723638a5c8bf06dd02d02840754f9ebf344b81fed790ceee94561b3a459",
+      "sha256": "900da4ebb13b3d8f902cf506899ab0e1c48940b7e9ffcc17d52e9983cb02bd0b",
       "executable": false
     },
     "docs/IMPORT-ACCOUNTS.md": {
@@ -295,7 +295,7 @@
       "executable": false
     },
     "docs/README.md": {
-      "sha256": "515b6f283b6c695dc824e4bd28c4a5154cacd4fb67bd0bc71e156b967eca795d",
+      "sha256": "46f9ae420b3c9e296c4aef27dfd195c35f4358bc2618d1a55619f0a5b6806c3e",
       "executable": false
     },
     "docs/RETENTION.md": {
@@ -330,12 +330,20 @@
       "sha256": "2c00181076be37b972f3fe8153314643f8954a0157cc1afcd6f672ea2bc70fba",
       "executable": false
     },
+    "docs/STAFF.md": {
+      "sha256": "2256cf128163dbbd5ab2a6a81a49c8ca0e5ecce09b9a5f4bdd2d94b5e29ada73",
+      "executable": false
+    },
     "docs/STOCK-SYNC.md": {
       "sha256": "bd1a88248de20c00ca726e64f282b7d09aa4c8df26a6c5943e3e323f4b356241",
       "executable": false
     },
     "docs/SUBSTITUTIONS.md": {
       "sha256": "ab59f5ea8b5299276b9eada1bc1757c57714e3b879e961bfd7c33e3b81738fab",
+      "executable": false
+    },
+    "docs/UPGRADING.md": {
+      "sha256": "f6c2f69ab566de75fd005f6ef50d39389d4dc5d45ef23db35cafc08f6a6c5aa2",
       "executable": false
     },
     "docs/WIZCOMMERCE.md": {
@@ -348,6 +356,14 @@
     },
     "edition.json": {
       "sha256": "295f44a54c6c99a69975c67566c1bb729fb5037466b420d24a32d82d1975bdda",
+      "executable": false
+    },
+    "examples/juniper-legal/README.md": {
+      "sha256": "cf5d8d442db4a6eb4ca19e04a2c1575291414d0b5cd88d66050b3b21afd7462d",
+      "executable": false
+    },
+    "examples/juniper-legal/setup.answers.json": {
+      "sha256": "7d7e1e943c338a0f5d843974feeff40b8f5ef204652582eae0938dc85b497a61",
       "executable": false
     },
     "fixtures/trade-accounts.csv": {
@@ -967,7 +983,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "0d6b31311f116bb94a7bb6fd6a511c1451c5e4b6eb60493b619467937bebcba8",
+      "sha256": "3c11cb359197b960579ba974aaf6a5c25859df692db7d38bf4d2b35eb3051df5",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1727,7 +1743,7 @@
       "executable": false
     },
     "scripts/erasure-journal.mjs": {
-      "sha256": "66260a4fac38ed6c2f5945d5d3230a15dacc92b89328df023abfb917b4eb8c38",
+      "sha256": "5bb7534bdbd14d9f410ad39b6da6b6fde28a605d0ab5f30ea8b9d5c6ea683caa",
       "executable": false
     },
     "scripts/install-chromium-deps.py": {

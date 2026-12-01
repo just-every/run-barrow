@@ -18,6 +18,8 @@ Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -
 
 For a real owner installation, run `npx -y @runeditrun/rer install just-every/run-barrow`, then `rer setup --owner-email you@example.com` and `rer dev` from the checkout. Local review uses the private automatic sign-in link.
 
+For a business adaptation, see [Juniper Legal](examples/juniper-legal/README.md), [limited staff access](docs/STAFF.md) and [upgrading an adapted installation](docs/UPGRADING.md).
+
 ## Public site and guides
 
 The separate run site is built with `rer build --site` into `dist/site`. It introduces Barrow at `/`, provides the install-and-run instructions at `/run`, and renders the [owner guides](docs/README.md) from repository Markdown at `/docs`. An installed checkout keeps the Lobby at `/`. Site publishing is disabled until the run-site gate sets `RUN_SITE_DEPLOY=true`.
@@ -52,16 +54,7 @@ No tax is computed or added. The CSV is a handoff to the existing accounting sys
 
 ## Back up and restore
 
-Stop the running app before these local operations:
-
-```sh
-rer dev --stop
-rer export --output exports/barrow.rer
-```
-
-For a new empty checkout (`npx -y @runeditrun/rer install just-every/run-barrow`), first start it with `rer dev`, finish owner setup and attach the source’s complete current [independent journal](docs/RETENTION.md). Stop that owned process, run `rer import --input /absolute/path/barrow.rer --yes`, then restart with `rer dev`. Archives include accounts, prices, orders, approval history, move-in custody and erasure journals. They exclude login identities/sessions, agent credentials, local mail and private connection settings. Invite users and reconnect Pier in the destination. Export/import/export equality is tested through the same Base portability service used by the CLI.
-
-Keep the [independent erasure journal](docs/RETENTION.md) outside D1 and separate from database archives. After erasure, make a newer export. When restoring an older archive into a fresh store, pass it as `rer import --input OLD.rer --journal NEWER.rer --yes`. The later journal refuses the whole pre-erasure archive. Protect and retire old backups according to your retention policy. The owner may now deidentify an account with orders while retaining its financial history. Local buyer credentials are removed; Pier and sign-in-provider records have separate custody. Attach the complete current source journal before any archive restore; without it, the app refuses service. `rer reset --yes` destroys this checkout's local state and settings.
+Follow the [export and restore checklist](docs/BACKUP-RESTORE.md) for commercial downloads, the restorable archive, the independent journal, and fresh staff access. Take the current journal while the source is running. Stop it before `rer export`. Attach the journal to a running empty destination before stopping it for `rer import`. See [retention](docs/RETENTION.md) for erasure and archive fencing. `rer reset --yes` destroys this checkout's local state and settings.
 
 ## Deploy to your Cloudflare account
 
@@ -75,7 +68,17 @@ The Pier connection is optional at setup. Add it later with `rer deploy --set-se
 
 ## Development
 
-`rer check --profile first-party` checks the command contract. Before running Verify locally, install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). `rer verify` builds, typechecks, runs the small HTTP/D1 integration suite including email-link confirmation at the mail provider network boundary, and checks hosted assets. The tests obtain pinned public Pier source under `.cache/pier-source`; this is test infrastructure, never a production stock fallback. CI runs one Verify workflow per push. See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
+Stop local dev or preview first. For a quick pass, run:
+
+```sh
+pnpm exec rer check --profile first-party
+pnpm run typecheck
+pnpm check:deployment-spec
+node scripts/contract-docs.mjs check
+node scripts/edition-authoring/cli.mjs check
+```
+
+Full `rer verify` includes the suites in [verification.json](verification.json), the hosted build and browser checks. Install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). Tests that exercise stock use the revision in [tests/pier-source.mjs](tests/pier-source.mjs). See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
 
 ## Release listing
 

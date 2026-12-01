@@ -1,46 +1,54 @@
-# Back up, restore and erase
+# Export and restore a Barrow installation
 
-Export Barrow's commercial records from its installation checkout. Keep the archive private: it contains business and customer data.
+## Choose what to take
 
-## Make a backup
+| Download | Where | What it contains |
+| --- | --- | --- |
+| Commercial records | **Data → Download your commercial records**, or owner `GET /api/barrow/export.json` and `/api/barrow/export/KIND.csv` | Open records for analysis or transfer, including a JSON manifest with counts and totals. Attachment rows link to the original signed-in download. Fetch those files while source access is available if you're leaving Barrow. |
+| Resumable Barrow archive | `rer export --output /private/barrow.rer` | Supported native records, settings, order history, retained documents and import custody. Restore-only. |
+| Independent erasure journal | Owner journal export, below | The latest R2 custody record that must accompany a restore. |
 
-Stop the running development or preview server before exporting. For development:
+Invoice and report CSVs are also available in their own views. Each download inherits the signed-in person's authority. Use the owner for installation-wide commercial export. Pier inventory and provider data have their own custody and export procedures.
 
-```sh
-rer dev --stop
-rer export --output exports/barrow.rer
-```
+Before moving, privately retain the exact code revision, private installation configuration, an access recovery plan, and the latest independent journal. The archive excludes sign-in identities and sessions, agent credentials, private connector settings and local mail. Restored staff grants and selected jobs or integrations are inactive. Re-establish those deliberately. Keep live credentials in their original private storage.
 
-If you started preview, stop it with `rer preview --stop` instead. Choose a new output file for each export.
+## Make a local backup
 
-Archives include accounts, agreed prices, orders, approval history, import custody and erasure journals. They exclude login identities and sessions, agent credentials, local email and private connection settings. Keep the Pier connection credentials separately in private storage.
+1. Stop commercial writes. With Barrow still running, export the source's current independent journal. From the source checkout, the local owner shortcut is:
 
-## Restore into an empty destination
+   ```sh
+   node scripts/erasure-journal.mjs export --local-dev --origin http://127.0.0.1:SOURCE_PORT --file /private/current-journal.json
+   ```
 
-Use a new, empty checkout with the same Barrow project identity. With no development or preview server running there:
+   Use the running app's actual loopback origin. For hosted or ordinary-session access use the [owner session-file procedure](RETENTION.md).
 
-```sh
-rer import --input /absolute/path/barrow.rer --yes
-rer setup
-rer dev
-```
+2. Stop the source server and export to a new path outside the served checkout:
 
-Complete setup, invite users again and issue new agent credentials if needed. Reconnect Pier using the [connection guide](GETTING-STARTED.md). Then open **Data → Diagnostics**: it checks Pier and lists every stock reservation or release still awaiting Pier's acknowledgment, with its command ID and the action that resumes it on the same order. **Export diagnostics** downloads that list without sessions or credentials. A restore intended for continued operation must use the same Pier origin: existing orders refuse a different one.
+   ```sh
+   rer dev --stop
+   rer export --output /private/barrow.rer
+   ```
 
-Import validates the archive and restores it atomically into an empty destination. It is not a way to merge into a live store. `rer reset --yes` destroys that checkout's local state, owner and settings; use an empty destination for routine restore work.
+   If you started preview, stop it with `rer preview --stop`. Keep the archive, journal, and commercial downloads in private storage. Pause writes through final handoff, or take new exports before cutover.
 
-## Erase an unused account
+## Restore into a fresh local installation
 
-In the supplier Data page, select the account under **Erase an unused trade account**, then choose **Review account erasure**. Check the account and type `ERASE` to confirm permanent removal.
+1. Open an empty checkout with the same project identity. Start it with `rer dev`, sign in as the destination owner and finish setup if prompted. Keep its own local port. For an upgrade rehearsal, start at the source revision if the target will not import the source archive.
+2. Attach the complete current source journal to the running destination:
 
-Erasure removes the Barrow account, its retained import custody and the customer's portal access. Accounts with orders cannot be erased in this release: their commercial history is retained. Base sign-in identities, Pier records and previously downloaded files or backups have separate custody and remain.
+   ```sh
+   node scripts/erasure-journal.mjs attach --local-dev --origin http://127.0.0.1:DESTINATION_PORT \
+     --file /private/current-journal.json --confirm JOURNAL --reason 'Owner verified the current source journal'
+   ```
 
-## Respect erasure when restoring
+3. Stop the destination, import and restart. Keep the destination's D1 and journal binding together.
 
-Make a newer export after an erasure. If restoring an older archive into a fresh store, supply the later archive as its erasure journal:
+   ```sh
+   rer dev --stop
+   rer import --input /private/barrow.rer --yes
+   rer dev
+   ```
 
-```sh
-rer import --input /absolute/path/older.rer --journal /absolute/path/newer.rer --yes
-```
+4. Compare the source and destination's account IDs, categories, currency and prices, order IDs and totals, storefront settings, and a representative attachment if used. Download commercial records again and compare business fields. Keep the same Pier origin for existing orders. Use **Data → Diagnostics** to inspect and resume any pending stock commands with their original IDs. [Review and restore staff access](STAFF.md), re-invite buyers and issue fresh agent credentials as needed.
 
-The later journal refuses the whole pre-erasure archive rather than silently bringing erased data back. It must be from the same installation. Protect and retire older backups according to your retention policy.
+The importer checks integrity and requires an empty business store. Use a separate checkout for routine restore work. [Retention procedures](RETENTION.md) cover erasure and recovery while the serve fence is closed. If you supply a newer archive as `--journal /private/newer.rer`, its Base checkpoint can refuse an older pre-erasure archive in full. Always attach the independent source journal as well.
