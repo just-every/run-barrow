@@ -38,7 +38,7 @@ export async function commit(db: D1Database, actor: Actor, statements: D1Prepare
  await db.batch([admission(db,actor),...(actor.staff?[staffGuard(db,actor.staff)]:[]),...(actor.company?[companyRightsGuard(db,actor.company)]:[]),...exchange,...statements,db.prepare('DELETE FROM bw_guard')])
 }
 export const changed = (db: D1Database) => db.prepare('INSERT INTO bw_guard(value) VALUES(changes())')
-export const audit = (db:D1Database,actor:Actor,subject:string,action:string,context:AuditContext) => {
- const event=commercialAuditEvent(actor.door?`agent:${actor.door.agentId}`:(actor.agent?`agent:${actor.grantId}`:actor.id),subject,action,{...context,...(actor.door?{preparedBy:{agent:actor.door.agentId,person:actor.door.sponsorId,label:actor.door.label},operationId:actor.door.operationId,approvers:actor.door.approvers}: {})})
+export const audit = (db:D1Database,actor:Actor,subject:string,action:string,context:AuditContext,id?:string) => {
+ const event=commercialAuditEvent(actor.door?`agent:${actor.door.agentId}`:(actor.agent?`agent:${actor.grantId}`:actor.id),subject,action,{...context,...(actor.door?{preparedBy:{agent:actor.door.agentId,person:actor.door.sponsorId,label:actor.door.label},operationId:actor.door.operationId,approvers:actor.door.approvers}: {})},id)
  return db.prepare(event.sql).bind(...event.params)
 }

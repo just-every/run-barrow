@@ -21,6 +21,8 @@ import { OrderTimeline } from './order-timeline'
 import { OrderSearch } from './order-search'
 import { request, errorMessage } from './api'
 import { OrderTerms, type TermsChoice } from './sales-terms'
+import { invoicePath } from '../invoice'
+import { InvoiceDeliveryPanel } from './invoice-delivery'
 
 const explanations: Record<Order['status'], string> = {
   'awaiting-company-approval':'Awaiting a different authorized company approver. No supplier submission or stock reservation yet.',
@@ -156,9 +158,10 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
             {!order.prebook&&canOperate && (order.status === 'approved' || order.status === 'shortfall') && <button className="br-secondary" disabled={busy} onClick={() => setCancel(order)}>Cancel order & release stock</button>}
             {canOperate && order.status === 'releasing' && <button disabled={busy} onClick={() => void run('order.cancel', { orderId: order.id })}>Retry stock release</button>}
             {canOperate && order.status === 'releasing' && <button className="br-secondary" disabled={busy} onClick={() => void run('order.refresh', { orderId: order.id })}>Refresh release status</button>}
-            {finance&&!!order.invoice&&order.status === 'approved' && <a className="br-button" href={`/api/barrow/invoices/${encodeURIComponent(order.id)}.csv`} download>Download invoice CSV</a>}
-            {finance&&!!order.invoice&&order.status === 'approved' && <a className="br-button" href={`/api/barrow/invoices/${encodeURIComponent(order.id)}.pdf`} download>Download invoice PDF</a>}
+            {finance&&!!order.invoice&&order.status === 'approved' && <a className="br-button" href={invoicePath(order.id,'csv')} download>Download invoice CSV</a>}
+            {finance&&!!order.invoice&&order.status === 'approved' && <a className="br-button" href={invoicePath(order.id,'pdf')} download>Download invoice PDF</a>}
           </div>
+          {supplier && finance && order.invoice && <InvoiceDeliveryPanel key={order.revision} orderId={order.id} busy={busy} />}
           <details className="br-details"><summary>Order history & Pier details</summary><dl className="br-facts br-facts-wrap"><div><dt>Prepared by</dt><dd>{person(order.preparedBy)}{order.preparedAs&&` · ${order.preparedAs==='rep'?'rep':order.preparedAs==='sales-manager'?'sales manager':'supplier'} acting for the buyer`}</dd></div>{order.submittedBy && <div><dt>Submitted by</dt><dd>{person(order.submittedBy)}</dd></div>}{order.approvedBy && <div><dt>Approved by</dt><dd>{person(order.approvedBy)}</dd></div>}{order.termsAcceptance && <div><dt>Sales terms</dt><dd>{order.termsAcceptance.title} version {order.termsAcceptance.version} · {order.termsAcceptance.how === 'buyer' ? 'accepted in the portal' : <>signature captured · <a href={`/api/barrow/orders/${encodeURIComponent(order.id)}/terms-signature`} download>signature image</a></>}{order.termsAcceptance.printedName && ` · ${order.termsAcceptance.printedName}`} · {when(order.termsAcceptance.acceptedAt)}</dd></div>}{order.approvedAt && <div><dt>Approved at</dt><dd>{when(order.approvedAt)}</dd></div>}{order.pierReference && <div><dt>Pier order</dt><dd>{order.pierReference}</dd></div>}{order.reservation && <div><dt>Reserved</dt><dd>{order.reservation.reduce((sum, line) => sum + Number(line.reserved), 0)} of {units} units</dd></div>}{order.release && <><div><dt>Cancelled by</dt><dd>{person(order.release.requestedBy)}</dd></div><div><dt>Cancelled at</dt><dd>{when(order.release.requestedAt)}</dd></div><div><dt>Reason</dt><dd>{order.release.reason}</dd></div><div><dt>Stock release</dt><dd>{order.release.confirmedAt ? `Confirmed by Pier ${when(order.release.confirmedAt)}` : 'Awaiting Pier confirmation'}</dd></div></>}{order.invoice && finance && <><div><dt>{order.release ? 'Withdrawn invoice' : 'Invoice'}</dt><dd>{order.invoice.number}</dd></div><div><dt>Issued</dt><dd>{day(order.invoice.issuedAt)}</dd></div><div><dt>Due</dt><dd>{day(order.invoice.dueAt)}</dd></div></>}</dl></details>
           {!['draft','superseded'].includes(order.status) && <OrderConfirmations key={order.revision} orderId={order.id} supplier={supplier&&canPurchase} />}
           {order.status !== 'draft' && <><ShipmentTracking order={order}/><OrderTimeline order={order} /></>}
