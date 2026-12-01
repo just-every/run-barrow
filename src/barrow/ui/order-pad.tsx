@@ -135,7 +135,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   if (requestedDateProblem) problems.push({ id: `${prefix}-requested`, label: 'Requested delivery date', message: requestedDateProblem })
   if (dateProblem) problems.push({ id: `${prefix}-cancel`, label: 'Cancel after date', message: dateProblem })
   if (validationAttempt) {
-    if (!chosen.length && items[0]) problems.push({ id: quantityId(prefix, items[0].sku), label: 'Order quantities', message: 'Enter at least one quantity.' })
+    if (!chosen.length && !invalid && items[0]) problems.push({ id: quantityId(prefix, items[0].sku), label: 'Order quantities', message: 'Enter at least one quantity.' })
     if (orderQuantityProblem) problems.push({ id: quantityId(prefix, orderQuantityProblem.sku), label: 'Order quantities', message: orderQuantityProblem.message })
     for (const row of unsettled) problems.push({ id: `${prefix}-price-${encodeURIComponent(row.key)}`, label: row.name, message: 'Review and settle the changed price.' })
   }
@@ -200,6 +200,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     if (lines.some(line => line.unit && line.unit !== items.find(item => item.sku === line.sku)?.unit)) { setUnitLines(lines); setUnitOrder(true); return }
     setQuantities(Object.fromEntries(lines.map(line => [line.sku, String(line.quantity)])))
     setAliases(Object.fromEntries(lines.filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])))
+    if (paged) { setCollectionId(''); setShowCart(lines.length > 0) }
   }
   function remove(row: StyleRow) {
     setQuantities(current => { const next = { ...current }; for (const size of row.sizes) delete next[row.cells[size].sku]; return next })
@@ -226,7 +227,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         <label>Delivery location label<input value={deliveryLocation} maxLength={240} onChange={event => setDeliveryLocation(event.target.value)} disabled={busy} placeholder="Store or delivery location" /></label>
         {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
-      <div className="br-pad-find" role="search">
+      <div className="br-pad-find" role="search" aria-label="SKU or barcode lookup">
         <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={skuMessage ? true : undefined} aria-describedby={skuMessage ? `${prefix}-sku-error` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
           onChange={event => { setSku(event.target.value); setSkuMessage('') }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
         {skuMessage && <p id={`${prefix}-sku-error`} className="br-sku-message" role="status">{skuMessage}</p>}
@@ -258,9 +259,9 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       <section className="br-matrix-card br-card" aria-label="Size matrix">
         {missing.length > 0 && <Notice>{missing.map(line => line.sku).join(', ')} {missing.length === 1 ? 'is' : 'are'} no longer on this account’s price list and {missing.length === 1 ? 'was' : 'were'} left out.</Notice>}
         {paged && <nav className="br-actions br-pad-pages" aria-label="Size matrix pages">
-          {!showCart && <><button type="button" className="br-secondary" disabled={page <= 1} onClick={() => setBrowsePage(page - 1)}>Previous styles</button>
+          {!showCart && <><button type="button" className="br-secondary" aria-disabled={page <= 1} onClick={() => { if (page > 1) setBrowsePage(page - 1) }}>Previous styles</button>
             <span role="status">Page {page} of {pageCount}</span>
-            <button type="button" className="br-secondary" disabled={page >= pageCount} onClick={() => setBrowsePage(page + 1)}>Next styles</button></>}
+            <button type="button" className="br-secondary" aria-disabled={page >= pageCount} onClick={() => { if (page < pageCount) setBrowsePage(page + 1) }}>Next styles</button></>}
           {(showCart || chosen.length > 0 || invalid) && <button type="button" className="br-secondary" onClick={() => setShowCart(!showCart)}>{showCart ? 'Browse styles' : 'Review cart'}</button>}
         </nav>}
         {paged && showCart && !cartRows.length && <p>Your cart is empty.</p>}

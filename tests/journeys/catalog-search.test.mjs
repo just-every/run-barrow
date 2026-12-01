@@ -58,6 +58,19 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   const matrix = page.getByRole('region', { name: 'Size matrix' });
   const quantity = matrix.getByRole('spinbutton', { name: `Qty quantity for ${target.name}`, exact: true });
   await expect(quantity).toBeFocused();
+  const previousStyles = matrix.getByRole('button', { name: 'Previous styles' });
+  const nextStyles = matrix.getByRole('button', { name: 'Next styles' });
+  await nextStyles.press('Enter');
+  await expect(nextStyles).toBeDisabled();
+  await expect(nextStyles).toBeFocused();
+  await previousStyles.press('Enter');
+  await quantity.fill('-1');
+  await page.getByRole('button', { name: 'Prepare draft', exact: true }).click();
+  const summary = page.getByRole('region', { name: 'Review these problems', exact: true });
+  await expect(summary).toBeFocused();
+  await expect(summary.getByRole('link')).toHaveCount(1);
+  await summary.getByRole('link', { name: new RegExp(target.sku) }).press('Enter');
+  await expect(quantity).toBeFocused();
   await quantity.fill('9');
 
   await search.getByRole('button', { name: 'Clear search' }).click();
@@ -85,16 +98,29 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   await matrix.getByRole('button', { name: 'Review cart' }).click();
   await expect(quantity).toHaveValue('9');
   await expect(addedQuantity).toHaveValue('1');
+  await matrix.getByRole('button', { name: 'Browse styles' }).click();
+  await page.getByRole('button', { name: 'Paste or upload CSV' }).click();
+  const upload = page.getByRole('dialog', { name: 'Add lines by paste or CSV' });
+  await upload.getByLabel('Upload CSV').setInputFiles({
+    name: 'buyer-cart.csv', mimeType: 'text/csv', buffer: Buffer.from('sku,quantity,buyerSku\nOAT-1,2,CEDAR-OATS\n'),
+  });
+  await upload.getByRole('button', { name: 'Merge into cart' }).click();
+  await expect(upload).toHaveCount(0);
+  await expect(matrix.getByRole('button', { name: 'Browse styles' })).toBeVisible();
+  await expect(matrix.getByRole('spinbutton', { name: 'Qty quantity for Toasted oat granola' })).toHaveValue('2');
+  await expect(quantity).toHaveValue('9');
+  await expect(addedQuantity).toHaveValue('1');
   const reference = 'Catalog search draft';
   await page.getByLabel('Your purchase order / reference').fill(reference);
   await page.getByRole('button', { name: 'Prepare draft', exact: true }).click();
   const draft = page.locator('article.br-order').filter({ hasText: reference });
-  await expect(draft).toContainText('USD 131.50');
+  await expect(draft).toContainText('USD 261.50');
   const order = (await h.api('/api/barrow/state', undefined, buyer)).orders.find(order => order.reference === reference);
   assert.equal(order.status, 'draft');
-  assert.deepEqual(order.lines.map(({ sku, size, quantity, unitCents }) => ({ sku, size, quantity, unitCents })),
-    [{ sku: target.sku, size: 'M', quantity: 9, unitCents: 1250 },
-      { sku: added.sku, size: undefined, quantity: 1, unitCents: 1900 }]);
+  assert.deepEqual(order.lines.map(({ sku, size, quantity, unitCents, buyerSku }) => ({ sku, size, quantity, unitCents, buyerSku })),
+    [{ sku: 'OAT-1', size: undefined, quantity: 2, unitCents: 6500, buyerSku: 'CEDAR-OATS' },
+      { sku: target.sku, size: 'M', quantity: 9, unitCents: 1250, buyerSku: undefined },
+      { sku: added.sku, size: undefined, quantity: 1, unitCents: 1900, buyerSku: undefined }]);
 
   const second = await openCatalog(other);
   await second.page.setViewportSize({ width: 390, height: 1000 });

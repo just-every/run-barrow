@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "16d536a5f9c85be50febe17127492d0defb909ee05c8019c9999e4592bdb4547",
+      "sha256": "d01710dfa2b3af368c7803a10b98fef6f439f8b99e4e72a24d73aa033f90eb1f",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d1432d93ff0d4416c7c03fea559fae9472c4d1f0e600a62e5c398092827421d",
+      "sha256": "7a7a9ab1f4b3c9e39519c410c436ba13a9ffb869b140126bbab92bf79ccb23bf",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "ea16257f1fb23c5b3e119e7dc8aa02455e76595edb47dd016fa40a32614bac83",
+      "sha256": "b5493fbfd1d554ce33ad711e37e704d440f7fdd6c366e345d622044358360096",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -747,7 +747,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "743261b77428213d557f53bcc801df78fec394df0d1feb65311754d24d58834a",
+      "sha256": "f6171fdb00c4c1022f3de335d86fc2d1af8509c864388c265aa6f84bae360238",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -3019,7 +3019,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "4173d82b26d932f2591071b0b8425b57f72f433ac8b21a68e5836e037224c362",
+      "sha256": "dba803e9ef140b1bf4326bc543ada1f0872f3341ee1bb5d5e24258354d26dfd4",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -6419,7 +6419,7 @@
       "executable": false
     },
     "tests/journeys/catalog-search.test.mjs": {
-      "sha256": "b5d223dadb013ade0b530787c0dfbe31c88438b2dc153111d42e2a2f33ddf6da",
+      "sha256": "d320c40d1788a699c41b6dda5339220fd7a5327d6282ad6ddd7a3859f455d8be",
       "executable": false
     },
     "tests/journeys/company.test.mjs": {
