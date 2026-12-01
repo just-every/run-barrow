@@ -376,15 +376,18 @@ original files and see the saved field diagnostics.
 - **Products.** In Products, choose **Export Products** in the product status
   menu. If you cannot see Export, have the showroom owner grant **Edit
   Products**. The variant table uses **Style ID**, **Option Code**, **Size**
-  and **SKU Number**. It also reads **UPC**, **Season**, **Wholesale Price**,
-  **Case Pack** and **Order Increment** when supplied. Wholesale prices are
-  retained for review. Existing Barrow price books keep their prices. Pack
-  rules apply to SKUs already priced for the mapped accounts.
+  and **SKU Number**. It also reads **UPC**, **Season**, **Wholesale Price**
+  or **Wholesale (USD)**, **Case Pack**, **Order Increment** and **Inactive**
+  when supplied. Source wholesale prices are retained for review. Existing
+  Barrow listings keep their visibility and price books keep their prices.
+  Pack rules apply to active source SKUs already priced for the mapped
+  accounts. Inactive variants remain available for historical order mapping.
 - **Customers.** On the Visitors page, choose **Customers → Download
-  Customers**. Use **Customer ID** or **Customer Code 1** as the company
+  Customers**. Use **Customer Code 1** (or **Customer ID**) as the company
   identity. **Type** `B` means billing, `S` means shipping, and a blank
   **Type** maps a populated address to both. Use **Customer Code 2** to
-  identify multiple locations of the same kind for one customer. Review
+  identify multiple locations of the same kind for one customer. Separate
+  cards for the same customer can carry different buyer emails. Review
   **Address Name**, **Address 1**, **Address 2**, **City**, **State**, **ZIP**
   and **Country**. Review errors identify the source file, row and field;
   correct the export before applying. Barrow format-checks US addresses.
@@ -393,13 +396,15 @@ original files and see the saved field diagnostics.
   detailed template with a header row and one row per variant line. Include
   **Order ID** or **Order Number**, the same customer ID column as in the
   customer export, **SKU Number** or style/option/size, **Order Status**,
-  **Currency**, **Order Total**, **Quantity** and **Unit Price**. Include
-  **Open Quantity** for partial orders. Include **Open Merchandise Total**
-  where your template supplies it so Barrow can compare it against open
-  quantities times historical unit prices. Without an explicit open
-  quantity, an open order uses the ordered quantity and a closed order uses
-  zero. Shipping and the original order totals appear separately. Supply
-  dates as ISO calendar days and amounts as decimals without currency symbols.
+  **Shipment Status**, **Currency**, **Order Total**, **Quantity** and **Unit
+  Price**. Include **Open Quantity** on each line of partially shipped orders.
+  Include **Open Merchandise Total** where your template supplies it so Barrow
+  can compare it against open quantities times historical unit prices.
+  When that total is absent, Barrow labels the source value as calculated
+  from the lines. Without an explicit open quantity, an unshipped commitment
+  uses the ordered quantity and a shipped order uses zero. Shipping and the
+  original order totals appear separately. Use Excel date cells or ISO
+  calendar days, and decimal amounts without currency symbols.
 - **Images and presentations.** To retain embedded order images in the original,
   Brandboom documents duplicating a template, adding **Image** to the product
   table and saving as Excel. The journal keeps those original bytes. Brandboom
@@ -421,11 +426,14 @@ Use empty segments for blank option codes or sizes.
 }
 ```
 
-The optional `statuses` mapping accepts `open`, `partial` or `closed`. Standard
-open, submitted, confirmed, approved and processing statuses are recognized
-along with common closed and partially shipped statuses. Each file setting
-accepts `sheet` for an exact worksheet name and `columns` for logical field
-overrides. Set `fullShowroom` only when the exports cover the whole showroom.
+The optional `statuses` mapping accepts `open`, `partial` or `closed` for
+exact source labels. Brandboom's Open and Reopen statuses describe unplaced
+orders. Void also has no open commitment. Complete and Invoiced describe the
+order stage, so include Shipment Status or Open Quantity for those rows,
+or supply an explicit status mapping for the batch. Each file setting accepts
+`sheet` for an exact worksheet name and `columns` for logical field overrides.
+Columns and worksheets outside the mapping are called out in the report and
+kept in the original. Set `fullShowroom` only when the exports cover the whole showroom.
 For a new Barrow account, the optional `nativeAccounts` object is keyed by
 the mapped Barrow account ID. Supply the same account fields used in Accounts,
 including the exact Pier customer ID, a distinct email and the reviewed prices.
@@ -449,4 +457,5 @@ Apply includes the preview fingerprint and the owner's reason.
 
 [Brandboom product export](https://support.brandboom.com/en/articles/14115937-export-product-information) ·
 [Brandboom customer export](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk) ·
-[Brandboom order export](https://support.brandboom.com/en/articles/14121367-export-orders-as-csv-excel-or-other-files)
+[Brandboom order export](https://support.brandboom.com/en/articles/14121367-export-orders-as-csv-excel-or-other-files) ·
+[Brandboom order and shipment statuses](https://support.brandboom.com/en/articles/14120881-understand-order-shipment-payment-and-export-status-labels)

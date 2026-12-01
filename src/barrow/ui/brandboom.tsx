@@ -11,7 +11,7 @@ export type BrandboomReport = Pick<BrandboomReview,'customers'|'locations'|'diag
 
 export function BrandboomFileFields({busy,onFile}:{busy:boolean;onFile:(kind:FileKind,file:File)=>void}) {
  return <>
-  <p>In Brandboom, use Products → Export Products with Edit Products permission and Customers → Download Customers. An account owner can enable CSV or Excel downloads in Account Settings. Choose a detailed order template with customer ID, SKU or style/option/size, status, currency, quantities and prices.</p>
+  <p>In Brandboom, use Products → Export Products with Edit Products permission and Customers → Download Customers. An account owner can enable CSV or Excel downloads in Account Settings. Choose a detailed order template with customer ID, SKU or style/option/size, order and shipment status, currency, quantities and prices. Include remaining quantities for partially shipped orders.</p>
   <p>Upload exports from one showroom. In the mapping below, enter the exact Brandboom customer IDs and their Barrow account IDs. Review the addresses, variant SKUs and order values before applying.</p>
   {Object.entries(files).map(([kind,label])=><label key={kind}>{label}<input type="file" accept={kind==='orders'?'.csv,.xls,.xlsx':'.xls'} disabled={busy} onChange={event=>{
    const file=event.target.files?.[0]

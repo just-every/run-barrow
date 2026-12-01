@@ -46,8 +46,8 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  const importQuery=system==='brandboom'?`SELECT id,system,tenant,CASE WHEN source_json='{}' THEN '{}'
   ELSE json_object('activation',json_extract(source_json,'$.activation'),'catalog',json_extract(source_json,'$.catalog'),
    'relatedAccounts',json_extract(source_json,'$.relatedAccounts')) END AS source_json
-  FROM bw_platform_imports WHERE system='brandboom' AND tenant=? ORDER BY id`:'SELECT id,system,tenant,source_json FROM bw_platform_imports ORDER BY id'
- const historyQuery=system==='brandboom'?"SELECT id,content_hash FROM bw_import_history WHERE system='brandboom' AND tenant=? ORDER BY id":'SELECT * FROM bw_import_history ORDER BY id'
+  FROM bw_platform_imports WHERE system='brandboom' AND tenant=? ORDER BY id`:"SELECT id,system,tenant,source_json FROM bw_platform_imports WHERE system<>'brandboom' ORDER BY id"
+ const historyQuery=system==='brandboom'?"SELECT id,content_hash FROM bw_import_history WHERE system='brandboom' AND tenant=? ORDER BY id":"SELECT * FROM bw_import_history WHERE system<>'brandboom' ORDER BY id"
  const queryValues=(kind:string)=>system==='brandboom'&&['imports','history'].includes(kind)?[source.tenant]:[]
  const queries={...(source.catalog?{settings:"SELECT key,value_json,revision FROM bw_settings WHERE key IN ('catalog-maintenance','variant-attributes') ORDER BY key"}:{}),accounts:'SELECT id,value_json,revision FROM bw_accounts ORDER BY id',lists:'SELECT * FROM bw_lists ORDER BY id',history:historyQuery,links:'SELECT * FROM bw_import_lists ORDER BY system,tenant,source_id',locations:'SELECT * FROM bw_locations ORDER BY id',imports:importQuery}
  const native=Object.fromEntries(await Promise.all(Object.entries(queries).map(async([kind,query])=>[kind,await snapshot(db,query,queryValues(kind))]))) as Record<keyof typeof queries,any[]>
@@ -71,7 +71,7 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
   if(value.priceRevisions?.length||value.prices.some((price:any)=>price.units?.length||price.pricing)){errors.push(`Account ${book.accountId} has dated book revisions, configured selling units or pricing rules; review these through the native account door before replacing its book`);continue}
   value.currency=book.currency;value.prices=book.prices.map(price=>({...price}));updates.set(book.accountId,value)
  }
- for(const doc of source.documents) {
+ for(const doc of system==='brandboom'?[]:source.documents) {
   const account=accounts.get(doc.accountId);if(!account)continue
   const value=updates.get(account.id)??JSON.parse(account.value_json)
   for(const line of doc.lines) {
@@ -90,6 +90,7 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
   const account=accounts.get(accountId);if(!account)continue
   const value=updates.get(accountId)??JSON.parse(account.value_json)
   for(const product of source.catalog.products) {
+   if(system==='brandboom'&&product.archived)continue
    if(system==='brandboom'&&brandboomPrior.some(prior=>prior.relatedAccounts?.includes(accountId)&&prior.catalog?.some((row:{id:string})=>row.id===product.id)))continue
    const price=value.prices.find((price:any)=>price.sku===product.sku);if(!price)continue
    for(const key of ['casePack','increment'] as const)if(product[key]!==undefined){price[key]=product[key];updates.set(accountId,value)}
@@ -114,7 +115,7 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  const brandboom=source.brandboom
  const eligible=brandboom?documents.filter(({value:doc,conflict})=>{
   const account=accounts.get(doc.accountId),value=account&&JSON.parse(account.value_json)
-  return value&&value.lifecycle!=='closed'&&doc.lines.every(line=>catalog?.availableSkus.has(line.sku)&&value.prices.some((price:{sku:string})=>price.sku===line.sku))&&
+  return value&&value.lifecycle!=='closed'&&doc.lines.every(line=>catalog?.availableSkus.has(line.sku))&&
    !conflict
  }):documents
  const currencies=[...new Set(source.documents.map(doc=>doc.currency))].sort()
@@ -124,8 +125,9 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  const countsFor=(rows:HistoryDocument[])=>({documents:rows.length,lines:rows.reduce((n,doc)=>n+doc.lines.length,0),lists:plannedLists.length,listLines:source.lists.reduce((n,list)=>n+list.lines.length,0)})
  const counts=countsFor(source.documents)
  const openTotals=brandboom?currencies.map(currency=>{
-  const docs=source.documents.filter(doc=>doc.currency===currency&&brandboom.openValues[doc.id].state!=='closed')
-  const planned=plannedDocs.filter(doc=>doc.currency===currency&&brandboom.openValues[doc.id].state!=='closed')
+  const isOpen=(doc:HistoryDocument)=>doc.currency===currency&&brandboom.openValues[doc.id].state!=='closed'&&doc.lines.some(line=>line.openQuantity)
+  const docs=source.documents.filter(doc=>isOpen(doc)||doc.currency===currency&&Boolean(brandboom.openValues[doc.id].reportedCents))
+  const planned=plannedDocs.filter(isOpen)
   return {currency,sourceOrders:docs.length,plannedOrders:planned.length,
    sourceCents:docs.reduce((sum,doc)=>sum+(brandboom.openValues[doc.id].reportedCents??brandboom.openValues[doc.id].cents),0),
    plannedCents:planned.reduce((sum,doc)=>sum+doc.lines.reduce((n,line)=>n+(line.openQuantity??0)*line.unitCents,0),0)}
@@ -139,7 +141,9 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
   source:brandboom?{...activation.report.source,addresses:brandboom.addressCount}:activation.report.source}
  const priceBooks=source.catalog?.priceBooks.map(book=>{const planned=updates.get(book.accountId);return {accountId:book.accountId,currency:book.currency,sourceRows:book.prices.length,plannedRows:planned?.prices.length??0,sourceUnitCents:book.prices.reduce((sum,price)=>sum+price.unitCents,0),plannedUnitCents:planned?.prices.reduce((sum:number,price:any)=>sum+price.unitCents,0)??0}})
  const brandboomReport=brandboom&&{openTotals,plannedByStatus:statusTotals(plannedDocs),customers:brandboom.customers,locations:brandboom.locations,diagnostics:brandboom.diagnostics,
-  products:source.catalog?.products.map(({original,...product})=>product)}
+  products:source.catalog?.products.map(({original,...product})=>({
+   ...product,pierItemId:catalog?.items?.find(item=>item.sku===product.sku)?.id??null,
+  }))}
  const report={...(brandboomReport?{brandboom:brandboomReport}:{}),...(receivables?{receivables:receivables.report}:{}),...(catalog?{catalog:catalog.report,priceBooks}:{}),...(nativeEntities?{nativeEntities}:{}),quantityRules,...(source.invitationCandidates?{invitationCandidates:source.invitationCandidates}:{}),...(entityCounts?{entities:entityCounts}:{}),byStatus,source:counts,planned:{...(brandboom?countsFor(plannedDocs):counts),newDocuments:eligible.filter(doc=>!doc.exists).length,newLists:plannedLists.filter(list=>!list.exists).length},totals,plannedTotals,matches:!errors.length,scope:source.scope,incomplete:source.incomplete,missing:source.missing,rejectedFields:source.rejectedFields??[] as string[],errors,label:system==='brandboom'?'Reviewed Brandboom customers, locations and product mappings. Orders are retained history.':system==='nuorder'?'Reviewed native catalog metadata, supplied current price books and quantity rules; orders remain retained source history; no stock reservation, invoice, payment, invitation or outreach':activation?'Reviewed native customers and locations; retained document history; no stock reservation, invoice, payment, invitation or outreach':'Retained source history only; no stock reservation, invoice, payment, invitation or outreach'}
  if(brandboom&&new TextEncoder().encode(JSON.stringify(retainedSource(source))+JSON.stringify(report)).length>1500000)
   fail('IMPORT_SIZE','Brandboom original files and review exceed the journal limit; split the export into smaller matching batches.',400)

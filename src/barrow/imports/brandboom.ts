@@ -34,31 +34,37 @@ export type BrandboomReview = {
 
 const productHeaders = {
  sku:['SKU Number','SKU','Variant SKU'],style:['Style ID','Style Number'],color:['Option Code','Color'],size:['Size'],
- upc:['UPC'],season:['Season'],price:['Wholesale Price','Price'],casePack:['Case Pack'],increment:['Order Increment','Increment'],
+ upc:['UPC'],season:['Season'],price:['Wholesale Price','Wholesale (USD)','Price'],casePack:['Case Pack'],increment:['Order Increment','Increment'],
+ inactive:['Inactive'],
  image:['Image','Image URL'],lookbook:['Lookbook','Presentation'],
 }
 const customerHeaders = {
- id:['Customer ID','Customer Code 1','Customer Code'], addressId:['Customer Code 2','Address ID'], name:['Company Name','Customer Name'],
+ id:['Customer Code 1','Customer Code','Customer ID'], addressId:['Customer Code 2','Sub-Code','Address ID'], name:['Company Name','Customer Name'],
  email:['Email','Email Address'],kind:['Type','Address Type'], addressName:['Address Name'],
  line1:['Address 1','Address Line 1','Address','Street Address'],line2:['Address 2','Address Line 2'],city:['City'],
  state:['State','State / Province'],zip:['Zip','ZIP','Zip Code','Postal Code'],country:['Country'],
 }
 const orderHeaders = {
- id:['Order ID','Order Number','Order #'],customerId:['Customer ID','Customer Code 1','Customer Code'],
+ id:['Order ID','Order Number','Order #'],customerId:['Customer Code 1','Customer Code','Customer ID'],
  sku:['SKU Number','SKU','Variant SKU'],style:['Style ID','Style Number'],color:['Option Code','Color'],size:['Size'],
- status:['Order Status','Status'],currency:['Currency','Currency Code'],total:['Order Total','Total'],
+ status:['Order Status','Status'],shipmentStatus:['Shipment Status','Shipping Status'],currency:['Currency','Currency Code'],total:['Order Total','Total'],
  shipping:['Shipping Total','Shipping'],date:['Order Date','Date'],quantity:['Quantity','Qty'],price:['Unit Price','Wholesale Price','Price'],
  openQuantity:['Open Quantity','Remaining Quantity'],openTotal:['Open Merchandise Total'],po:['Customer PO','PO Number'],
 }
 const statusDefaults = {
- open:'open', submitted:'open', confirmed:'open', approved:'open', processing:'open', 'in progress':'open',
- draft:'closed', complete:'closed', completed:'closed', shipped:'closed', fulfilled:'closed', cancelled:'closed', canceled:'closed', voided:'closed',
+ submitted:'open', confirmed:'open', approved:'open', processing:'open', 'in progress':'open',
+ complete:'open', completed:'open', invoiced:'open',
+ open:'closed', reopen:'closed', reopened:'closed', draft:'closed', shipped:'closed', fulfilled:'closed', cancelled:'closed', canceled:'closed', void:'closed', voided:'closed',
  'partially shipped':'partial', 'partially fulfilled':'partial',
+} as const
+const shipmentDefaults = {
+ 'not shipped':'open', 'pick-n-packed':'open', 'picked and packed':'open',
+ partially:'partial', 'partially shipped':'partial', 'partially fulfilled':'partial', shipped:'closed', fulfilled:'closed',
 } as const
 const own = <T>(value:Record<string,T>|undefined,key:string) => value && Object.hasOwn(value,key) ? value[key] : undefined
 const record = (value:unknown) => Boolean(value && typeof value==='object' && !Array.isArray(value))
 
-async function table(file:File,kind:'products'|'customers'|'orders') {
+async function table(file:File,kind:'products'|'customers'|'orders',diagnostics:Diagnostic[]) {
  const name=text(file?.name,`Brandboom ${kind} filename`,200)
  const filename=kind==='orders'?/^[^/\\]+\.(csv|xlsx?)$/i:/^[^/\\]+\.xls$/i
  if (!filename.test(name) || /[\u0000-\u001f\u007f]/.test(name) || typeof file.base64!=='string' || file.base64.length>1398104)
@@ -66,6 +72,7 @@ async function table(file:File,kind:'products'|'customers'|'orders') {
  const artifact:{name:string;base64:string;sheet?:string}={name,base64:file.base64}
  let rows:Row[]
  if (/\.csv$/i.test(name)) {
+  if (file.sheet!==undefined) fail('IMPORT_SHEET',`${name}: CSV does not have a worksheet name.`,400)
   const bytes=Buffer.from(file.base64,'base64')
   if (bytes.toString('base64')!==file.base64) fail('IMPORT_CSV','Supply canonical base64 for the original CSV bytes.',400)
   let csv:string
@@ -75,9 +82,12 @@ async function table(file:File,kind:'products'|'customers'|'orders') {
  } else {
   const sheets=/\.xls$/i.test(name)?binaryWorkbook(artifact):await workbookSheets(artifact)
   const sheet=file.sheet?sheets.find(candidate=>candidate.sheet===file.sheet):sheets.length===1?sheets[0]:undefined
-  if (!sheet) fail('IMPORT_SHEET',`${name}: select an exact worksheet name if the export has multiple sheets.`,400)
+  if (!sheet) fail('IMPORT_SHEET',`${name}: select an exact worksheet name from ${sheets.map(candidate=>candidate.sheet).join(', ')}.`,400)
   artifact.sheet=sheet.sheet
   rows=workbookTableRows(name,sheet.data)
+  for (const other of sheets.filter(candidate=>candidate!==sheet)) diagnostics.push({
+   code:'RETAINED_SHEET',file:name,field:other.sheet,message:'This worksheet is retained in the original workbook.',
+  })
  }
  if (!rows.length) fail('IMPORT_EMPTY',`${name}: supply a populated export.`,400)
  return {rows,artifact}
@@ -90,7 +100,8 @@ function reader<K extends string>(file:File,rows:Row[],defaults:Record<K,string[
   if (!Object.hasOwn(defaults,key) || !headers.includes(column)) fail('IMPORT_COLUMNS',`${file.name}: map ${key} to an existing header.`,400)
  }
  const columns=new Map(Object.entries<string[]>(defaults).map(([key,aliases])=>[key,own(overrides,key)??aliases.find(header=>headers.includes(header))]))
- const used=new Set(columns.values())
+ const selected=[...columns.values()].filter(column=>column!==undefined),used=new Set(selected)
+ if (used.size!==selected.length) fail('IMPORT_COLUMNS',`${file.name}: map each source column to only one field.`,400)
  for (const field of headers.filter(header=>!used.has(header))) {
   diagnostics.push({code:'RETAINED_FIELD',file:file.name,field,message:'This column is retained in the original file.'})
  }
@@ -119,10 +130,10 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
  }
  if (Object.values(input.statuses??{}).some(value=>!['open','closed','partial'].includes(value)))
   fail('IMPORT_STATUS','Map each custom status to open, closed or partial.',400)
- const [productTable,customerTable,orderTable]=await Promise.all([
-  table(input.products,'products'),table(input.customers,'customers'),table(input.orders,'orders'),
- ])
  const diagnostics:Diagnostic[]=[],errors:string[]=[],missing:string[]=[]
+ const productTable=await table(input.products,'products',diagnostics)
+ const customerTable=await table(input.customers,'customers',diagnostics)
+ const orderTable=await table(input.orders,'orders',diagnostics)
  const p=reader(input.products,productTable.rows,productHeaders,diagnostics)
  const c=reader(input.customers,customerTable.rows,customerHeaders,diagnostics)
  const o=reader(input.orders,orderTable.rows,orderHeaders,diagnostics)
@@ -137,8 +148,12 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
    fail('IMPORT_DUPLICATE',`${p.label(row,'sku')}: each variant and mapped SKU must be unique.`,400)
   mappedSkus.add(sku);variants.set(variant,id)
   const wholesale=p.value(row,'price')
+  const inactive=p.value(row,'inactive').toLowerCase()
+  if (inactive&&!['true','t','yes','y','false','f','no','n'].includes(inactive))
+   fail('IMPORT_PRODUCT',`${p.label(row,'inactive')}: use a Brandboom true or false value.`,400)
+  const archived=['true','t','yes','y'].includes(inactive)
   productMap.set(id,{
-   id,sku,style,color,size,upc:p.value(row,'upc'),season:p.value(row,'season'),archived:false,
+   id,sku,style,color,size,upc:p.value(row,'upc'),season:p.value(row,'season'),archived,
    ...(wholesale?{sourceUnitCents:sourceMoney(wholesale,p.label(row,'price'))}:{}),
    ...(p.value(row,'casePack')?{casePack:sourceQuantity(p.value(row,'casePack'),p.label(row,'casePack'))}:{}),
    ...(p.value(row,'increment')?{increment:sourceQuantity(p.value(row,'increment'),p.label(row,'increment'))}:{}),
@@ -150,6 +165,7 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
  diagnostics.push({code:'MISSING_LOOKBOOK',file:input.products.name,field:p.field('lookbook'),message:'The spreadsheets do not supply a reusable lookbook layout. Rebuild presentations in Line sheets.'})
 
  const customers=new Map<string,WizActivation['customers'][number]>(),locations:BrandboomReview['locations']=[]
+ const customerEmails=new Map<string,Set<string>>()
  const addressKeys=new Set<string>()
  let addressCount=0
  for (const row of customerTable.rows) {
@@ -158,9 +174,13 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   if (!mapping) fail('IMPORT_MAPPING',`${c.label(row,'id')}: map exact customer ID ${sourceId} to a Barrow account.`,400)
   const accountId=stableId(mapping)
   const current=customers.get(sourceId),name=c.value(row,'name'),email=c.value(row,'email').toLowerCase()
-  if (current?.name && name && current.name!==name || current?.email && email && current.email!==email)
-   fail('IMPORT_JOIN',`${c.label(row,'id')}: repeated customer ID ${sourceId} has conflicting company fields.`,400)
-  customers.set(sourceId,{sourceId,accountId,name:current?.name||name,email:current?.email||email})
+  if (current?.name && name && current.name!==name)
+   fail('IMPORT_JOIN',`${c.label(row,'id')}: repeated customer ID ${sourceId} has conflicting company names.`,400)
+  customers.set(sourceId,{sourceId,accountId,name:current?.name||name,email:''})
+  if (email) {
+   const emails=customerEmails.get(sourceId)??new Set<string>()
+   emails.add(email);customerEmails.set(sourceId,emails)
+  }
   const address={name:c.value(row,'addressName')||name||sourceId,line1:c.value(row,'line1'),line2:c.value(row,'line2'),city:c.value(row,'city'),state:c.value(row,'state'),zip:c.value(row,'zip')}
   const type=c.value(row,'kind').toUpperCase()
   if (![address.line1,address.line2,address.city,address.state,address.zip,type].some(Boolean)) continue
@@ -171,12 +191,13 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   try {
    if (!kinds.length) fail('IMPORT_LOCATION','Use B for billing, S for shipping or a blank type for both.',400)
    if (country && !['US','USA','UNITED STATES','UNITED STATES OF AMERICA'].includes(country)) fail('IMPORT_LOCATION','Only US locations can be added. Review the source country.',400)
-   for (const kind of kinds) {
-    const value=locationValue(kind,address)
-    // Customer Code 2 distinguishes separate locations. An omitted code represents one address of each kind.
-    const key=JSON.stringify([sourceId,addressId,kind])
-    if (addressKeys.has(key)) fail('IMPORT_LOCATION','Repeat locations need distinct Customer Code 2 values.',400)
-    addressKeys.add(key);locations.push({sourceId:key,customerId:sourceId,accountId,kind,value,row:row.row})
+   const places=kinds.map(kind=>({
+    // Customer Code 2 distinguishes separate locations.
+    sourceId:JSON.stringify([sourceId,addressId,kind]),customerId:sourceId,accountId,kind,value:locationValue(kind,address),row:row.row,
+   }))
+   if (places.some(place=>addressKeys.has(place.sourceId))) fail('IMPORT_LOCATION','Repeat locations need distinct Customer Code 2 values.',400)
+   for (const place of places) {
+    addressKeys.add(place.sourceId);locations.push(place)
    }
   } catch (error) {
    if (!(error instanceof Problem)) throw error
@@ -194,6 +215,11 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   accountIds.add(customer.accountId)
   const proposal=own(input.nativeAccounts,customer.accountId)
   if (proposal!==undefined) customer.value=validateAccountValue(proposal)
+  const emails=[...customerEmails.get(customer.sourceId)??[]].sort()
+  if (emails.length) {
+   customer.sourceEmails=emails
+   customer.email=customer.value&&emails.includes(customer.value.email)?customer.value.email:emails[0]
+  }
   customer.name=text(customer.name||customer.value?.name||customer.sourceId,'Source company name',160)
   for (const kind of ['bill-to','ship-to']) if (!locations.some(place=>place.customerId===customer.sourceId&&place.kind===kind))
    missing.push(`Customer ${customer.sourceId} supplies no valid ${kind} address.`)
@@ -210,15 +236,19 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   const product=productMap.get(sourceSku||byVariant||'')
   if (!product || sourceSku&&style&&byVariant!==sourceSku)
    fail('IMPORT_JOIN',`${o.label(row,'sku')}: SKU and style/option/size must identify one supplied variant.`,400)
-  const status=required('status'),state=own(input.statuses,status)??own(statusDefaults,status.toLowerCase())
-  if (!state) fail('IMPORT_STATUS',`${o.label(row,'status')}: map ${status} to open, closed or partial.`,400)
+  const status=required('status'),orderStatus=status.toLowerCase(),shipmentStatus=o.value(row,'shipmentStatus')
+  const orderState=own(input.statuses,status)??own(statusDefaults,orderStatus)
+  if (!orderState) fail('IMPORT_STATUS',`${o.label(row,'status')}: map ${status} to open, closed or partial.`,400)
+  const shipmentState=shipmentStatus&&(own(input.statuses,shipmentStatus)??own(shipmentDefaults,shipmentStatus.toLowerCase()))
+  if (shipmentStatus&&!shipmentState) fail('IMPORT_STATUS',`${o.label(row,'shipmentStatus')}: map ${shipmentStatus} to open, closed or partial.`,400)
+  const state=orderState==='closed'?orderState:shipmentState||orderState
   const currency=required('currency').toUpperCase()
   if (!/^[A-Z]{3}$/.test(currency)) fail('IMPORT_CURRENCY',`${o.label(row,'currency')}: supply a three-letter currency.`,400)
   const date=o.value(row,'date')
   if (date&&(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date))
    fail('IMPORT_DATE',`${o.label(row,'date')}: supply an ISO calendar date.`,400)
   const totalCents=sourceMoney(required('total'),o.label(row,'total')),shippingCents=sourceMoney(o.value(row,'shipping')||'0',o.label(row,'shipping'))
-  const sourceFacts={customerId,po:o.value(row,'po'),openState:state}
+  const sourceFacts={customerId,po:o.value(row,'po'),openState:state,...(shipmentStatus?{shipmentStatus}:{})}
   const header={id,accountId:customer.accountId,type:'order' as const,currency,totalCents,shippingCents,status,tracking:'',date,sourceFacts}
   const previous=documents.get(id)
   if (previous&&Object.entries(header).some(([key,value])=>JSON.stringify(previous[key as keyof HistoryDocument])!==JSON.stringify(value)))
@@ -226,6 +256,8 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   const document:HistoryDocument=previous??{...header,lines:[],originals:[]}
   const quantity=sourceQuantity(required('quantity'),o.label(row,'quantity')),unitCents=sourceMoney(required('price'),o.label(row,'price'))
   const remaining=o.value(row,'openQuantity')
+  if (!shipmentStatus&&!remaining&&['complete','completed','invoiced'].includes(orderStatus)&&!own(input.statuses,status))
+   fail('IMPORT_STATUS',`${o.label(row,'status')}: ${status} does not establish shipment. Export Shipment Status or Open Quantity, or explicitly map this status for the batch.`,400)
   const openQuantity=remaining===''?(state==='closed'?0:quantity):Number(remaining)
   if (state==='partial'&&remaining==='' || remaining!==''&&!/^(0|[1-9]\d*)$/.test(remaining) || openQuantity>quantity || state==='closed'&&openQuantity!==0)
    fail('IMPORT_QUANTITY',`${o.label(row,'openQuantity')}: use a whole quantity up to the ordered quantity, zero for closed orders and an explicit value for partial orders.`,400)
@@ -243,8 +275,12 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   document.originals.push(row);documents.set(id,document)
  }
  const sourceDocuments=[...documents.values()]
- for (const {id} of sourceDocuments) {
-  const {cents:calculated,reportedCents,reportedRow}=openValues[id]
+ for (const {id,lines} of sourceDocuments) {
+  const {state,cents:calculated,reportedCents,reportedRow}=openValues[id]
+  if (state!=='closed'&&reportedCents===undefined&&lines.some(line=>line.openQuantity)) {
+   diagnostics.push({code:'OPEN_VALUE_DERIVED',file:input.orders.name,row:lines[0].row,field:o.field('openTotal'),
+    message:`Order ${id} supplies no independent open value; the source figure is calculated from its lines.`})
+  }
   if (reportedCents!==undefined&&reportedCents!==calculated) {
    const message=`Order ${id} reports ${reportedCents} open cents; its lines reconcile to ${calculated}.`
    diagnostics.push({code:'OPEN_VALUE_MISMATCH',file:input.orders.name,row:reportedRow,field:o.field('openTotal'),message})
@@ -262,7 +298,7 @@ export async function parseBrandboom(input:BrandboomInput):Promise<PlatformSourc
   artifacts:[productTable.artifact,customerTable.artifact,orderTable.artifact],
   scope:{from:null,to:null,filters:[],fullTenant:input.fullShowroom===true},incomplete:input.fullShowroom!==true,
   missing:[...missing,'Image files and lookbook layouts require separate review.','Order history contains no operational releases or receivable balances.'],
-  rejectedFields:diagnostics.filter(item=>item.code==='RETAINED_FIELD').map(item=>`${item.file}: ${item.field}`),
+  rejectedFields:diagnostics.filter(item=>['RETAINED_FIELD','RETAINED_SHEET'].includes(item.code)).map(item=>`${item.file}: ${item.field}`),
   catalog:{products,receivables:[],priceBooks:[],images:[],heldImages:[],imageRule:'',missingImages:[],columns:{products:Object.keys(productTable.rows[0].fields),orders:Object.keys(orderTable.rows[0].fields)}},
   relatedAccounts:[...accountIds],
   activation:{customers:[...customers.values()],places:locations.map(({customerId,row,...place})=>place)},

@@ -22,6 +22,8 @@ test('Brandboom maps duplicate company names by ID, reconciles open order values
  ]);
  assert.deepEqual(report.plannedTotals,report.totals);
  assert.deepEqual(report.brandboom.plannedByStatus,report.byStatus);
+ assert.deepEqual(report.source,{documents:3,lines:4,lists:0,listLines:0});
+ assert.equal(report.brandboom.products.find(product=>product.sku==='OAT-1').sourceUnitCents,7225);
  assert.deepEqual(report.brandboom.diagnostics.map(({code,file,row,field})=>[code,file,row,field]),[
   ['RETAINED_FIELD','products.xls',undefined,'Inventory'],['RETAINED_FIELD','customers.xls',undefined,'Customer Note'],
   ['RETAINED_FIELD','orders.csv',undefined,'Buyer Note'],['MISSING_IMAGE','products.xls',2,'Image'],
@@ -41,11 +43,13 @@ test('Brandboom maps duplicate company names by ID, reconciles open order values
  assert.deepEqual(JSON.parse(scope_json),['cedar','west']);
  assert.deepEqual(JSON.parse(source_json).artifacts,[input.products,input.customers,{name:input.orders.name,base64:input.orders.base64}]);
  assert.deepEqual(JSON.parse(report_json).brandboom.diagnostics,report.brandboom.diagnostics);
- assert.deepEqual(journal.history.map(row=>[row.source_id,row.account_id,row.value.status]).sort(),[
-  ['BB-100','cedar','Partially Shipped'],['BB-200','west','Ready to pack'],['BB-300','west','Shipped'],
+ assert.deepEqual(journal.history.map(row=>[row.source_id,row.account_id,row.value.status,row.value.sourceFacts.shipmentStatus]).sort(),[
+  ['BB-100','cedar','Complete','Partially Shipped'],['BB-200','west','Complete','Not Shipped'],['BB-300','west','Invoiced','Shipped'],
  ]);
  const order=journal.history.find(row=>row.source_id==='BB-100').value;
- assert.deepEqual(order.lines.map(({sku,quantity,openQuantity,unitCents})=>[sku,quantity,openQuantity,unitCents]),[['OAT-1',4,2,6500]]);
+ assert.deepEqual(order.lines.map(({sku,quantity,openQuantity,unitCents})=>[sku,quantity,openQuantity,unitCents]),[
+  ['OAT-1',4,2,6500],['PEAR-1',1,0,4000],
+ ]);
  assert.equal(order.originals[0].fields['Buyer Note'],'Original, exact bytes');
  const cedar=await h.api('/api/barrow/accounts/by-id/cedar'),west=await h.api('/api/barrow/accounts/by-id/west');
  assert.equal(cedar.value.name,west.value.name);
@@ -63,6 +67,16 @@ test('Brandboom maps duplicate company names by ID, reconciles open order values
  const buyer={as:await h.signIn('buyer@example.test')};
  assert.equal((await h.request(endpoint,buyer)).status,403);
  assert.equal((await h.request(endpoint+'/preview',{...buyer,method:'POST',body:input})).status,403);
+ assert.equal((await h.request(endpoint+'/apply',{...buyer,method:'POST',body:{...input,fingerprint:report.fingerprint,reason:'Foreign replay'}})).status,403);
+ assert.equal((await h.request('/api/barrow/locations?accountId=west',buyer)).status,404);
+ assert.deepEqual((await h.api('/api/barrow/locations?accountId=cedar',undefined,buyer)).locations.map(row=>row.value.line1),[
+  '100 Court Street','200 Court Street',
+ ]);
+ const {nativeAccounts,...withoutNewAccounts}=input;
+ const reassigned={...withoutNewAccounts,accounts:{'00301':'west','00302':'cedar'}};
+ const reassignment=await preview(reassigned);
+ assert.ok(reassignment.errors.includes('Source customer 00301 cannot be reassigned'));
+ assert.equal((await apply(reassignment,reassigned,409)).error.code,'IMPORT_UNRESOLVED');
 });
 
 test('Brandboom reads detailed Excel orders, blocks address and balance differences and fences stale approval',async t=>{
@@ -92,6 +106,9 @@ test('Brandboom reads detailed Excel orders, blocks address and balance differen
  const excel={...input,orders:brandboomOrders('xlsx')};
  const report=await preview(excel);
  assert.deepEqual(xls.brandboom.openTotals,report.brandboom.openTotals);
+ assert.deepEqual(report.brandboom.diagnostics.find(item=>item.code==='RETAINED_SHEET'),{
+  code:'RETAINED_SHEET',file:'orders.xlsx',field:'Cover',message:'This worksheet is retained in the original workbook.',
+ });
  const cedar=await h.api('/api/barrow/accounts/by-id/cedar');
  await h.command('account.save',{id:cedar.id,revision:cedar.revision,value:{...cedar.value,termsDays:45}});
  assert.equal((await apply(report,excel,409)).error.code,'IMPORT_CHANGED');
@@ -100,5 +117,30 @@ test('Brandboom reads detailed Excel orders, blocks address and balance differen
  assert.deepEqual(JSON.parse(retained.imports[0].source_json).artifacts.at(-1),{
   name:excel.orders.name,base64:excel.orders.base64,sheet:excel.orders.sheet,
  });
+ assert.equal(retained.history.find(row=>row.source_id==='BB-100').value.date,'2026-10-01');
  assert.equal((await preview(excel)).planned.newDocuments,0);
+});
+
+test('Brandboom distinguishes unplaced and void orders from remaining commitments and refuses an ambiguous final status',async t=>{
+ const {h,input,endpoint,preview}=await brandboomFixture(t);
+ const header='Order Number,Customer Code 1,SKU Number,Order Status,Shipment Status,Currency,Order Total,Quantity,Unit Price,Open Quantity';
+ const sourceRows=[
+  'void,00301,BB-OAT,Void,Not Shipped,USD,60.00,1,60.00,',
+  'draft,00301,BB-OAT,Open,,USD,60.00,1,60.00,',
+  'zero,00301,BB-OAT,Invoiced,,USD,60.00,1,60.00,0',
+  'custom,00301,BB-OAT,Ready to pack,,USD,60.00,1,60.00,',
+ ];
+ const orders=(additional=[])=>({name:'status.csv',base64:Buffer.from([header,...sourceRows,...additional].join('\n')).toString('base64')});
+ const manifest={...input,orders:orders(),statuses:{'Ready to pack':'open'}};
+ const report=await preview(manifest);
+ assert.deepEqual(report.brandboom.openTotals,[
+  {currency:'USD',sourceOrders:1,plannedOrders:1,sourceCents:6000,plannedCents:6000},
+ ]);
+ assert.deepEqual(report.brandboom.diagnostics.filter(item=>item.code==='OPEN_VALUE_DERIVED').map(item=>item.row),[5]);
+ const ambiguous=await h.api(endpoint+'/preview',{
+  ...manifest,orders:orders(['ambiguous,00301,BB-OAT,Complete,,USD,60.00,1,60.00,']),
+ },{status:400});
+ assert.equal(ambiguous.error.code,'IMPORT_STATUS');
+ assert.match(ambiguous.error.message,/row 6.*Shipment Status or Open Quantity/);
+ assert.equal((await h.api(endpoint)).imports.length,0);
 });

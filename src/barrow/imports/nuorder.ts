@@ -29,8 +29,18 @@ async function table(file:Table) {
 export function workbookTableRows(filename:string,rows:unknown[][]) {
  const headers=rows[0]
  if (!headers?.length || headers.some(value=>typeof value!=='string')) fail('IMPORT_COLUMNS','Workbook headers must be text.',400)
- if (rows.some(row=>row.length>headers.length||row.some(value=>value!==null&&typeof value!=='string'))) fail('IMPORT_CELL','Unsupported source cell.',400)
- return platformCsv({name:filename.replace(/\.xlsx?$/i,'.csv'),csv:csvText([headers as string[],...rows.slice(1).map(row=>headers.map((_,i)=>String(row[i]??'')))])},true)
+ if (rows.some(row=>row.length>headers.length)) fail('IMPORT_CELL','Source row has cells past the last named column.',400)
+ const values=rows.slice(1).map(row=>headers.map((_,i)=>{
+  const value=row[i]
+  if (value===null||value===undefined) return ''
+  if (typeof value==='string') return value
+  if (value instanceof Date&&Number.isFinite(value.getTime())) {
+   const iso=value.toISOString()
+   return iso.endsWith('T00:00:00.000Z')?iso.slice(0,10):iso
+  }
+  fail('IMPORT_CELL','Unsupported source cell.',400)
+ }))
+ return platformCsv({name:filename.replace(/\.xlsx?$/i,'.csv'),csv:csvText([headers as string[],...values])},true)
 }
 function mapping(defaults:Record<string,string>,file:Table,rows:Array<{fields:Record<string,string>}>) {
  for (const [key,column] of Object.entries(file.columns??{})) if (!Object.hasOwn(defaults,key)||typeof column!=='string'||!rows.some(row=>Object.hasOwn(row.fields,column))) fail('IMPORT_COLUMNS',`Map ${key} to an existing source column.`,400)

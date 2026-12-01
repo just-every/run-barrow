@@ -5,7 +5,7 @@ import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index'
 import { stableId, validateAccountValue, type AccountValue } from './validation'
 import type { WizInput } from './wizcommerce'
 
-type Customer={sourceId:string;accountId:string;name:string;email:string;value?:AccountValue}
+type Customer={sourceId:string;accountId:string;name:string;email:string;sourceEmails?:string[];value?:AccountValue}
 type Place={sourceId:string;accountId:string;kind:LocationKind;value:LocationValue}
 export type WizActivation={customers:Customer[];places:Place[]}
 type Row={fields:Record<string,string>;row:number}
