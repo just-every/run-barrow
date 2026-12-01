@@ -14,7 +14,7 @@ export function useAccountPage(version?:unknown) {
 export function AccountPages({directory,sort=false}:{directory:ReturnType<typeof useAccountPage>;sort?:boolean}) {
  const {query,setQuery,result,loading,error,retry}=directory
  return <div className="br-stack">
-  <label>Find trade accounts<input type="search" maxLength={160} value={query.q} onChange={event=>setQuery(current=>({...current,q:event.target.value,page:1}))} placeholder="Company, account ID, email or Pier ID"/></label>
+  <label>Find trade accounts<input type="search" maxLength={160} value={query.q} onChange={event=>setQuery(current=>({...current,q:event.target.value,page:1}))} placeholder="Company, account ID, email, Pier ID or territory"/></label>
   {sort&&<label>Sort trade accounts<select value={query.sort} onChange={event=>setQuery(current=>({...current,sort:event.target.value,page:1}))}><option value="id">Account ID</option><option value="name-asc">Company A–Z</option><option value="name-desc">Company Z–A</option></select></label>}
   {error&&<div role="alert">{error} <button type="button" className="br-secondary" onClick={retry}>Retry accounts</button></div>}
   <div className="br-actions" aria-label="Account pages">

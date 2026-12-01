@@ -1,3 +1,4 @@
+import { isBookCurrency, type BookCurrency } from './currency-codes'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { audit, changed, commit } from './access'
@@ -6,9 +7,9 @@ import { validateAccountValue } from './imports/validation'
 import { fail, requirePerson, requireSupplier, supplier, text, type Account, type Actor, type Order, type Price } from './model'
 import type { SellerIdentity } from './seller-identity'
 
-export type BrandValue={name:string;seller:SellerIdentity;currency:'USD'|'CAD'|'EUR'|'GBP';termsSeries?:string;requireAcceptance?:boolean}
+export type BrandValue={name:string;seller:SellerIdentity;currency:BookCurrency;termsSeries?:string;requireAcceptance?:boolean}
 export type ProfileValue={brandId:string;name:string;prices:Price[];minimumCents:number;termsDays:number;priceRevisions?:Account['value']['priceRevisions'];usdConversion?:Account['value']['usdConversion']}
-export type BuyingProfileSnapshot={id:string;name:string;revision:string;brandId:string;brandRevision:string;brandName:string;seller:SellerIdentity;currency:'USD'|'CAD'|'EUR'|'GBP';termsSeries?:string;requireAcceptance?:boolean}
+export type BuyingProfileSnapshot={id:string;name:string;revision:string;brandId:string;brandRevision:string;brandName:string;seller:SellerIdentity;currency:BookCurrency;termsSeries?:string;requireAcceptance?:boolean}
 type Row={id:string;value_json:string;revision:string;account_id?:string}
 const read=async(db:D1Database,table:string,id:string)=>db.prepare(`SELECT * FROM ${table} WHERE id=?`).bind(id).first<Row>()
 const owner=(actor:Actor)=>{requirePerson(actor);requireSupplier(actor);if(actor.staff||!['owner','admin'].includes(actor.role))fail('FORBIDDEN','Only the supplier owner or admin manages brands and buying approvals.',403)}
@@ -69,7 +70,7 @@ export async function buyingProfileCommand(env:Bindings,actor:Actor,type:string,
  if(type==='brand.save') {
   const brandId=id(p.id,'Brand ID'),before=await read(env.DB,'bw_brands',brandId)
   if((before?.revision??null)!==(p.revision??null))fail('REVISION','Refresh the brand before editing it.')
-  if(!['USD','CAD','EUR','GBP'].includes(p.value?.currency))fail('CURRENCY','Choose an explicitly priced USD, CAD, EUR or GBP book.',400)
+  if(!isBookCurrency(p.value?.currency))fail('CURRENCY','Choose an explicitly priced USD, CAD, EUR, GBP or NZD book.',400)
   const value:BrandValue={name:text(p.value?.name,'Brand name',160),seller:{legalName:text(p.value?.seller?.legalName,'Seller legal name',160),address:text(p.value?.seller?.address,'Seller registered address',400),...(p.value?.seller?.registration?{registration:text(p.value.seller.registration,'Seller registration',80)}:{})},currency:p.value.currency}
   if(before&&JSON.parse(before.value_json).currency!==value.currency)fail('CURRENCY_IMMUTABLE','Create a separately priced brand for a different currency. Existing cents cannot be relabeled.')
   if(p.value.termsSeries){value.termsSeries=text(p.value.termsSeries,'Brand terms series',80);value.requireAcceptance=p.value.requireAcceptance!==false;if(!await env.DB.prepare('SELECT 1 FROM bw_sales_terms WHERE series=?').bind(value.termsSeries).first())fail('TERMS_SERIES','Publish the brand terms before assigning them.')}

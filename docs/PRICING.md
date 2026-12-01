@@ -1,6 +1,6 @@
 # Dated books and currency
 
-In Accounts, edit the trade account’s **Price book currency** and enter independent integer minor-unit prices in USD, CAD, EUR or GBP. One order uses one book and one ISO currency. A currency selection never converts old orders or documents. USD remains the default; restored records without a currency remain AUD.
+In Accounts, edit the trade account’s **Price book currency** and enter independent integer minor-unit prices in USD, CAD, EUR, GBP or NZD. One order uses one book and one ISO currency. A currency selection never converts old orders or documents. USD remains the default; restored records without a currency remain AUD.
 
 **Scheduled book revisions** accepts an optional JSON array. Each revision has an `effectiveFrom` date and a complete `prices` array using the same fields as agreed prices. Dates are unique and ascending. The latest eligible revision activates at midnight Eastern time and remains effective until the next revision. For example:
 

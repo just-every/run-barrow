@@ -135,8 +135,9 @@ after the application health check. With dev identity it then prints
 `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`. The `RER_OPEN` URL carries this
 checkout's dev key in its fragment: opening it signs the browser in through a
 real dev session, and the key is removed from the address bar and kept only as a
-host-only cookie. Treat that line as a credential and open it only on this
-computer. A dev-only badge switches between the owner, signed out and the
+host-only cookie. The line starting `Your app is ready, open it:` can carry
+the same credential. Keep both lines private and report only the `RER_READY`
+address in shared logs. A dev-only badge switches between the owner, signed out and the
 seed's personas (`admin@dev.localhost` and so on). `rer dev --as PERSONA` starts as
 another persona or `signed-out`; `rer dev --login` turns dev identity off and uses
 the outbox: it prints `RER_SIGN_IN URL` and a `RER_OPEN` URL that opens that

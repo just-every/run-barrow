@@ -2,7 +2,7 @@
 
 Open **Line sheets** in the installed app. The supplier owner, admin or a currently scoped sales manager publishes a separate share for each trade account. Its signed-in purchasers and currently authorized supplier staff can read it; knowing a link never grants another account's prices. Revoking the share closes its page, PDF, order form, activity and new-order doors. Existing orders and their immutable confirmations remain commercial history.
 
-Each account has one active USD or CAD price book. **Accounts → Edit account** edits wholesale prices, optional per-variant MSRP in integer minor units, the ISO currency, and separate confirmation PDF and order CSV price preferences. Leave an MSRP entry out to record it as absent. In **Line sheets → Import recipient price book**, paste this CSV (blank MSRP means absent):
+Each account has one active [price book](PRICING.md). **Accounts → Edit account** edits wholesale prices, optional per-variant MSRP in integer minor units, the ISO currency, and separate confirmation PDF and order CSV price preferences. Leave an MSRP entry out to record it as absent. In **Line sheets → Import recipient price book**, paste this CSV (blank MSRP means absent):
 
 ```csv
 sku,currency,unitCents,msrpCents,minQty
@@ -11,7 +11,9 @@ TEE-BLUE-M,USD,1201,,1
 TEE-BLUE-3XL,USD,1601,3202,1
 ```
 
-Every row in a recipient book has the same currency. Import replaces that account's agreed assortment and requires its current revision. Export uses the same columns. USD and CAD books use separate recipient accounts; no exchange conversion is inferred. A currency change never silently converts configured selling-unit prices or pricing rules. Reprice those explicitly in Edit account first. The older whole-account CSV format has no currency column and refuses updates to CAD accounts.
+Every row in a recipient book has the same currency. Import replaces that account's agreed assortment and requires its current revision. **Export price book CSV** uses the same five columns. **Export price book with packing rules** appends `casePack,increment`. Use that header to set the rules in whole base units. An empty packing cell clears that rule. The five-column import retains packing rules for existing SKUs. Both forms retain configured selling units and pricing rules for existing SKUs in the same currency. Use a [Barrow backup](BACKUP-RESTORE.md) to carry all settings to another installation.
+
+Each currency needs a separately priced recipient book. Reprice configured selling units and pricing rules explicitly in Edit account before changing currency. The older whole-account CSV format has no currency column and refuses updates to non-USD accounts.
 
 **Publish seasonal line sheet** chooses the name, season, exact eligible SKUs, inclusive ship window and price columns: wholesale, retail, or both. Both displays gross margin `(MSRP − wholesale) / MSRP`, rounded half up to a basis point (two decimal percent places). Missing or zero MSRP has no margin. MSRP never feeds wholesale order, quote, invoice, tax, payment or commission calculations.
 

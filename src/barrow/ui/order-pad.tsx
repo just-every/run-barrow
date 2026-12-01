@@ -1,3 +1,4 @@
+import { type RecordedCurrency } from '../currency-codes'
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -25,7 +26,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const prefix = useId()
   const [validationAttempt, setValidationAttempt] = useState(0)
   const currency=account.value.currency??'USD'
-  const money=(cents:number,code=currency as 'USD'|'AUD'|'CAD'|'EUR'|'GBP')=>formatMoney(cents,code)
+  const money=(cents:number,code=currency as RecordedCurrency)=>formatMoney(cents,code)
   const unitDraft=Boolean(draft?.lines.some(line=>line.unit && line.unit!==line.baseUnit))
   const [unitOrder,setUnitOrder] = useState(false)
   const [importing,setImporting] = useState(false)

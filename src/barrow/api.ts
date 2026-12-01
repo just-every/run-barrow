@@ -239,7 +239,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const campaignBuyer=/^\/api\/barrow\/campaign-deliveries\/([a-f0-9-]+)(?:\.(pdf|xlsx))?$/.exec(path)
   if(campaignBuyer&&request.method==='GET'){const d=await campaignRecipient(env,actor,campaignBuyer[1]);if(campaignBuyer[2])return sheetDownload(env,actor,d.sheet_id,campaignBuyer[2] as 'pdf'|'xlsx');return json({...await readSheet(env,actor,d.sheet_id),campaignDeliveryId:d.id})}
   if(path==='/api/barrow/line-sheets'&&request.method==='GET')return json(await listSheets(env,actor,url.searchParams.get('accountId')??''))
-  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'')
+  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('packing')==='1')
   const sheetRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)(?:\.(pdf|csv))?$/.exec(path)
   if(sheetRoute&&request.method==='GET')return sheetRoute[2]?await sheetDownload(env,actor,sheetRoute[1],sheetRoute[2] as 'pdf'|'csv'):json(await readSheet(env,actor,sheetRoute[1]))
   if(path==='/api/barrow/storefront/settings' && request.method==='GET') return json(await storefrontSettings(env.DB,actor))

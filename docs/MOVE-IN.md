@@ -275,7 +275,7 @@ columns refuse intake. No source flag imports sign-in or company authority.
 | Companies | code | Customer Code | Stable identity within the exact source tenant |
 | Companies | name | Customer Name | Account name |
 | Companies | email | Company Email | Immutable native account email; normalized exact-email collision review |
-| Companies | currency | Currency | Explicit USD, CAD, EUR or GBP; no inferred conversion |
+| Companies | currency | Currency | Explicit USD, CAD, EUR, GBP or NZD; no inferred conversion |
 | Companies | terms | Payment Terms | Net 0 through Net 365; account terms only |
 | Companies | rep | Sales Rep | Named active Native rep and dated ACC-006 primary assignment |
 | Companies | priceList | Price List | Explicit reference to a reviewed existing native account's current price book |

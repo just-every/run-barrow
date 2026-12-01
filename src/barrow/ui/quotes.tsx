@@ -1,3 +1,4 @@
+import { type BookCurrency } from '../currency-codes'
 import { useEffect, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
 import { OrderTerms, type TermsChoice } from './sales-terms'
@@ -9,7 +10,7 @@ import { QuoteConversation, QuoteNotices, RevisionHistoryList, type QuoteNotice,
 
 interface QuoteLine { sku: string; name: string; unit?: string; quantity: number | string; unitCents: number; lineCents?: number; basisUnitCents?: number; basisLineCents?: number; discountBps?: number; negotiatedUnitCents?: number; pricing?: { reason: string } }
 interface Revision { delivery?:Delivery; number: number; lines: QuoteLine[]; basisCents: number; totalCents: number; termsDays: number; shipping: string; validUntil: string; note: string; proposedAt: string; proposedByEmail?: string; changes?: string[]; discounted: boolean; approved?: boolean; approval?: { reason: string; at: string } }
-export interface Quote { currency:'USD'|'CAD'|'EUR'|'GBP'; id: string; accountId: string; customerName: string; status: 'requested' | 'awaiting-approval' | 'proposed' | 'accepted'; requestedAt: string; note: string; request: QuoteLine[]; revisions: Revision[]; accepted?: { revision: number; at: string; orderId: string }; expired: boolean; revision: string; thread: ThreadEntry[]; notices: QuoteNotice[] }
+export interface Quote { currency:BookCurrency; id: string; accountId: string; customerName: string; status: 'requested' | 'awaiting-approval' | 'proposed' | 'accepted'; requestedAt: string; note: string; request: QuoteLine[]; revisions: Revision[]; accepted?: { revision: number; at: string; orderId: string }; expired: boolean; revision: string; thread: ThreadEntry[]; notices: QuoteNotice[] }
 
 const statusLabel = (quote: Quote) => quote.accepted ? `Accepted · order ${orderNumber(quote.accepted.orderId)}` : quote.expired ? 'Expired' : { requested: 'Requested', 'awaiting-approval': 'Discount awaiting approval', proposed: 'Ready to accept', accepted: 'Accepted' }[quote.status]
 // Exact dollars-and-cents text to integer cents; blank keeps the current price basis.

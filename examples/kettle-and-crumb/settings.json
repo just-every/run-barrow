@@ -1,0 +1,39 @@
+{
+  "setup": {
+    "APP_NAME": "Kettle & Crumb Wholesale",
+    "PRIMARY_COLOR": "#9c2f26"
+  },
+  "storefront": {
+    "displayName": "Kettle & Crumb Wholesale",
+    "supportUrl": "https://kettle-and-crumb.example.test/wholesale",
+    "accent": "brick",
+    "canvas": "white",
+    "navigation": [
+      { "page": "catalog", "label": "Bakery range" },
+      { "page": "sheets", "label": "Range sheets" },
+      { "page": "orders", "label": "Wholesale orders" }
+    ]
+  },
+  "accounts": [
+    {
+      "id": "karaka-lane",
+      "name": "Karaka Lane Coffee",
+      "email": "karaka-lane@example.test",
+      "city": "Auckland",
+      "territory": "Central dawn",
+      "termsDays": 7,
+      "minimumCents": 0,
+      "currency": "NZD"
+    },
+    {
+      "id": "tui-crossing",
+      "name": "Tui Crossing Coffee",
+      "email": "tui-crossing@example.test",
+      "city": "Auckland",
+      "territory": "North Shore morning",
+      "termsDays": 7,
+      "minimumCents": 0,
+      "currency": "NZD"
+    }
+  ]
+}

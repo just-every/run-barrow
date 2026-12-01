@@ -1,3 +1,4 @@
+import { bookCurrencyCodes } from '../currency-codes'
 import { useEffect, useState } from 'react'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
@@ -16,7 +17,7 @@ export function PrebookSettings({version,run,busy}:{version:unknown;run:RunComma
   {error&&<Notice error>{error}</Notice>}
   <form className="br-stack" onSubmit={event=>{event.preventDefault();void run('prebook.publish',{...form,minimumCents:Number(form.minimumCents),depositBps:Number(form.depositBps),revision:data?.revision??null,windows,reason})}}>
    <div className="br-form-grid">{(['id','name','opensAt','closesAt','minimumCents','depositBps'] as const).map((key,index)=><label key={key}>{['Season ID','Season name','Opens at with timezone','Closes at with timezone','Season minimum in minor units','Deposit in basis points'][index]}<input required type={index>3?'number':'text'} min={0} max={key==='depositBps'?10000:undefined} value={form[key]} placeholder={index===2||index===3?'2027-03-01T00:00:00Z':undefined} onChange={event=>setForm({...form,[key]:event.target.value})}/></label>)}
-    <label>Season currency<select value={form.currency} onChange={event=>setForm({...form,currency:event.target.value})}>{['USD','CAD','EUR','GBP'].map(code=><option key={code}>{code}</option>)}</select></label></div>
+    <label>Season currency<select value={form.currency} onChange={event=>setForm({...form,currency:event.target.value})}>{bookCurrencyCodes.map(code=><option key={code}>{code}</option>)}</select></label></div>
    {windows.map((window,index)=><fieldset className="br-stack" key={index}><legend>Ship window {index+1}</legend><div className="br-form-grid">{(['id','name','shipDate','cancelAfter'] as const).map((key,i)=><label key={key}>{['Window ID','Window name','Ship date','Cancel after'][i]}<input required type={i>1?'date':'text'} value={window[key]} onChange={event=>setWindows(windows.map((row,j)=>j===index?{...row,[key]:event.target.value}:row))}/></label>)}</div></fieldset>)}
    <div className="br-actions"><button type="button" className="br-secondary" disabled={windows.length>=8} onClick={()=>setWindows([...windows,{id:`window-${windows.length+1}`,name:'',shipDate:'',cancelAfter:''}])}>Add ship window</button></div>
    <label>Season decision reason<input required value={reason} onChange={event=>setReason(event.target.value)}/></label><div className="br-actions"><button disabled={busy||!data}>Publish season</button></div>

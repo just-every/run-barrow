@@ -1,3 +1,4 @@
+import { type RecordedCurrency } from '../currency-codes'
 import { CardConsent } from './card-consent'
 import { useCallback, useEffect, useState } from 'react'
 import { errorMessage, request } from './api'
@@ -9,7 +10,7 @@ export type CardPayment = {
   id: string
   orderId: string
   accountId: string
-  currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP'
+  currency: RecordedCurrency
   amountCents: number
   surchargeCents: number
   state: 'prepared' | 'requires_action' | 'authorized' | 'captured' | 'declined' | 'cancelled'

@@ -1,3 +1,4 @@
+import type { RecordedCurrency } from '../currency-codes'
 import { useState } from 'react'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
@@ -49,7 +50,7 @@ export function SellThroughPlanner({accounts,busy,run}:{accounts:Account[];busy:
    <label style={{display:'flex',alignItems:'flex-start',gap:8,minHeight:44}}><input style={{width:20,minHeight:20,flex:'0 0 20px',marginTop:2}} type="checkbox" checked={outage} onChange={event=>{setOutage(event.target.checked);setDirty(true);setAcknowledged(false)}} />I acknowledge manual quantities where an outage leaves demand unknown.</label>
    <button type="button" disabled={!authorized||!input.csv||!input.observedOn||!input.requestedDate||input.budgetCents===''} onClick={()=>void compare()}>{loading?'Calculating…':review?'Recalculate edited plan':'Compare demand and commitments'}</button>
    {review&&<section className="br-stack" aria-label="Sell-through comparison">
-    <p>Purchase cadence: {review.cadenceDays===null?'Unknown':`${review.cadenceDays} days`}. Requested {day(review.requestedDate)}. Total {money(review.totalCents,review.currency as 'USD'|'CAD')} against {money(review.budgetCents,review.currency as 'USD'|'CAD')} budget.</p>
+    <p>Purchase cadence: {review.cadenceDays===null?'Unknown':`${review.cadenceDays} days`}. Requested {day(review.requestedDate)}. Total {money(review.totalCents,review.currency as RecordedCurrency)} against {money(review.budgetCents,review.currency as RecordedCurrency)} budget.</p>
     {review.lines.map(line=><div className="br-card br-stack" key={line.sku}><p><strong>{line.sku}</strong> · suggested {line.suggested??'Unknown'} {line.unit}</p><p>Sold {line.sold??'Unknown'} in {line.observedDays} days · on hand {line.onHand} · open commitments {line.openBaseQuantity} base units.</p><p>{line.explanation}</p><label>Chosen quantity for {line.sku}<input type="number" min="0" max="1000000" step="1" value={selections?.find(value=>value.sku===line.sku)?.quantity??line.quantity} onChange={event=>edit(line.sku,event.target.value)} /></label></div>)}
     {dirty&&<p role="status">Plan changed. Recalculate and review before accepting.</p>}
     {!!review.blockers.length&&<Notice error>{review.blockers.map(reason=><p key={reason}>{reason}</p>)}</Notice>}

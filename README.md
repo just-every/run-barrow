@@ -50,6 +50,10 @@ Use Pier's actual origin and port. Hosted Pier requires HTTPS. The helper checks
 
 No tax is computed or added. The CSV is a handoff to the existing accounting system, with SKU amounts, issue/due dates, stable invoice number and exact cents. Review its tax treatment there. CSV downloads do not collect money or mark an invoice paid. A backup restored for continued operation must reconnect to the same Pier origin; existing orders refuse a different one.
 
+## Adapt Barrow
+
+Use [account territories](docs/ACCOUNTS.md#agree-the-account-details) to group stockists by service area, and [recipient price books](docs/LINE-SHEETS.md) to share prices and packing rules. [Kettle & Crumb](examples/kettle-and-crumb/README.md) shows an Auckland bakery's buyer-facing storefront, delivery-run categories and whole-tray NZD ordering.
+
 ## Back up and restore
 
 Use **Data → Download your commercial records** for scoped CSV or JSON reports. For a restorable installation backup, keep the `rer export` archive, the complete current independent erasure journal, and your adapted source revision. Follow [Back up, restore and upgrade Barrow](docs/BACKUP-RESTORE.md) for the owner setup and journal attachment sequence.

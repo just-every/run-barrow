@@ -1,3 +1,4 @@
+import { isRecordedCurrency } from '../currency-codes'
 import type { Bindings } from '../../auth.server'
 import { audit, changed, commit } from '../access'
 import { account } from '../accounts'
@@ -100,7 +101,7 @@ export async function resumeRead(env:Bindings,actor:Actor,p:any) {
    if(await env.DB.prepare('SELECT 1 FROM bw_qbo_erased WHERE realm=? AND customer_id=?').bind(run.realm,customerId).first())continue
    if(!mapping)fail('QBO_MAPPING',`Review QuickBooks customer ${customerId} before retaining this page. No checkpoint advanced.`)
    const currency=raw.CurrencyRef?.value
-   if(!['USD','CAD','AUD','EUR','GBP'].includes(currency))fail('QBO_CURRENCY','QuickBooks did not supply an explicitly supported ISO currency.',409)
+   if(!isRecordedCurrency(currency))fail('QBO_CURRENCY','QuickBooks did not supply an explicitly supported ISO currency.',409)
    const updated=raw.MetaData?.LastUpdatedTime
    if(typeof updated!=='string'||!Number.isFinite(Date.parse(updated)))fail('QBO_DATE','QuickBooks did not supply a valid financial update instant.',409)
    const refs:{kind:string;id:string}[]=[{kind:'Customer',id:customerId}]
