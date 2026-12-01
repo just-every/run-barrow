@@ -114,7 +114,7 @@ import { invoicePdf } from './invoice-pdf'
 import { Problem,fail,requirePerson,requireSupplier,supplier,text } from './model'
 import { dryRunAccountImport,applyAccountImport,listAccountImports,getAccountImport,undoAccountImport,type PierSkus } from './imports'
 import { previewCutover,applyCutover,listCutovers,readCutover,undoCutover } from './imports/cutover-service'
-import { applyBrandboom, previewBrandboom } from './imports/brandboom'
+import { applyBrandboom, previewBrandboom } from './imports/brandboom-account-import'
 import { probeSftp } from './feeds/probe'
 /** MOVE-007: read-only SKU check of the connected Pier catalog; null when Pier cannot be read. */
 async function pierSkus(env:Bindings):Promise<PierSkus> {
@@ -387,6 +387,9 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/nuorder-companies/apply'&&request.method==='POST')return json(await applyNuorderCompanies(request,env,actor,await boundedJson(request,5000000)))
+  if(path==='/api/barrow/imports/brandboom'&&request.method==='GET')return json(await readPlatform(env,actor,'brandboom'))
+  if(path==='/api/barrow/imports/brandboom/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,1500000),'brandboom'))
+  if(path==='/api/barrow/imports/brandboom/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,1500000),'brandboom'))
   if(path==='/api/barrow/imports/nuorder'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/nuorder/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,18*1024*1024),'nuorder'))
   if(path==='/api/barrow/imports/nuorder/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,18*1024*1024),'nuorder'))

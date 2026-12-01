@@ -2,12 +2,14 @@ import { useRef, useState } from 'react'
 import { errorMessage, request } from './api'
 import { JsonDetail, Notice } from './primitives'
 import type { PepperiReport } from '../imports/pepperi'
+import { brandboomFile, BrandboomFileFields, BrandboomJournal, BrandboomReviewDetails, type BrandboomFiles, type BrandboomReport } from './brandboom'
 
 type Counts = { documents: number; lines: number; lists: number; listLines: number }
 type Entities = { customers: number; contacts: number; addresses: number }
 type CurrencyTotal = { currency: string; orders: number; quotes: number; totalCents: number; shippingCents: number; quantity: number; openQuantity?:number }
 type Preview = {
   fingerprint: string
+  brandboom?: BrandboomReport
   buyers?: Array<{name:string;email:string;accountId:string;status:string}>
   companies?: unknown[]
   locations?: unknown[]
@@ -62,12 +64,13 @@ function SourceReview({ report, name }: { report: Preview; name:string }) {
       <tbody>{([['Source', report.totals], ['Planned', report.plannedTotals]] as const).flatMap(([stage, totals]) => totals.map(total => <tr key={`${stage}:${total.currency}`}><th scope="row">{total.currency}</th><td>{stage}</td><td>{total.orders}</td><td>{total.quotes}</td><td>{total.quantity}</td>{report.catalog ? <td>{total.openQuantity}</td> : null}<td>{total.totalCents}</td><td>{total.shippingCents}</td></tr>))}</tbody>
     </table></div>
     <p>{report.matches ? report.receivables?.hasDifferences?'Source differences have explicit owner dispositions; native balances are unchanged.':'Source and planned totals match.' : 'Source and planned totals do not match. Resolve the differences before applying.'} {report.incomplete ? 'This export is incomplete; review the missing source scope.' : 'The declared source scope is complete.'}</p>
-    <div><h4>Rejected fields</h4>{report.rejectedFields.length ? <ul>{report.rejectedFields.map((field, index) => <li key={index}>{field}</li>)}</ul> : <p>No rejected fields reported.</p>}</div>
+    {report.brandboom && <BrandboomReviewDetails data={report.brandboom} />}
+    {!report.brandboom && <div><h4>Rejected fields</h4>{report.rejectedFields.length ? <ul>{report.rejectedFields.map((field, index) => <li key={index}>{field}</li>)}</ul> : <p>No rejected fields reported.</p>}</div>}
     <div><h4>Missing source entities and limitations</h4>{report.missing.length ? <ul>{report.missing.map((message, index) => <li key={index}>{message}</li>)}</ul> : <p>No missing source entities reported.</p>}</div>
     <div><h4>Errors to resolve</h4>{report.errors.length ? <Notice error><ul>{report.errors.map((message, index) => <li key={index}>{message}</li>)}</ul></Notice> : <p>No unresolved errors reported.</p>}</div>
-    <div><h4>Invitation candidates</h4><p>Website users require a separate explicit native invitation review. Applying this import does not send invitations.</p>
+    {!report.brandboom && <div><h4>Invitation candidates</h4><p>Website users require a separate explicit native invitation review. Applying this import does not send invitations.</p>
       {(report.invitationCandidates??[]).length ? <div className="br-table-wrap"><table><caption>Website users retained for invitation review</caption><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Account</th></tr></thead><tbody>{report.invitationCandidates.map(candidate => <tr key={candidate.email}><th scope="row">{candidate.name}</th><td>{candidate.email}</td><td>{candidate.accountId}</td></tr>)}</tbody></table></div> : <p>No invitation candidates supplied.</p>}
-    </div>
+    </div>}
     <JsonDetail value={report.receivables} label="Review source and native receivable comparison" />
     {Boolean(report.catalog) && <JsonDetail value={report.catalog} label="Review product coverage and image slots" />}
     <JsonDetail value={report} label={`Review complete ${name} preview`} />
@@ -78,7 +81,10 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   const [system,setSystem] = useState('wizcommerce')
   const companySource=system==='nuorder-companies'
   const pepperi=system==='pepperi'
-  const name=pepperi?'Pepperi':companySource?'NuORDER companies':system==='nuorder'?'NuORDER':'WizCommerce'
+  const brandboom=system==='brandboom'
+  const [files,setFiles]=useState<BrandboomFiles>({})
+  const [showroom,setShowroom]=useState('')
+  const name=pepperi?'Pepperi':brandboom?'Brandboom':companySource?'NuORDER companies':system==='nuorder'?'NuORDER':'WizCommerce'
   const [source, setSource] = useState('')
   const [workbook, setWorkbook] = useState<{ name: string; base64: string } | null>(null)
   const [review, setReview] = useState<Review | null>(null)
@@ -114,9 +120,14 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   async function preview() {
     setReview(null); setReviewed(false); setApplied(null)
     let input: unknown
-    try { input = JSON.parse(source) } catch { throw new Error(`Supply valid JSON in ${name} source.`) }
+    try { input = JSON.parse(brandboom?(source.trim()||'{}'):source) } catch { throw new Error(`Supply valid JSON in ${name} source.`) }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`The ${name} source must be a JSON manifest object.`)
-    const manifest = { ...input as Record<string, unknown>, ...(pepperi ? { workbook } : {}) }
+    const settings=input as Record<string,unknown>
+    const mappedFiles=Object.fromEntries(Object.entries(files).map(([key,file])=>{
+      const format=settings[key] as {sheet?:string;columns?:Record<string,string>}|undefined
+      return [key,{...file,sheet:format?.sheet,columns:format?.columns}]
+    }))
+    const manifest=brandboom?{...settings,...mappedFiles,tenant:showroom.trim()}:pepperi?{...settings,workbook}:settings
     const report = await request<Preview | PepperiReport>(`/api/barrow/imports/${system}/preview`, manifest)
     setReview({ input: manifest, report })
   }
@@ -130,8 +141,14 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   }
   return <section className="br-card br-stack" aria-label={`${name} move-in`} aria-busy={busy}>
     <h2>{name} move-in</h2>
-    <label>Source system<select aria-label="Source system" value={system} disabled={busy} onChange={event=>{setSystem(event.target.value);setWorkbook(null);changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option><option value="pepperi">Pepperi accounts</option></select></label>
-    {pepperi ? <>
+    <label>Source system<select aria-label="Source system" value={system} disabled={busy} onChange={event=>{setSystem(event.target.value);setWorkbook(null);setFiles({});setShowroom('');changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option><option value="pepperi">Pepperi accounts</option><option value="brandboom">Brandboom</option></select></label>
+    {brandboom ? <>
+      <BrandboomFileFields busy={busy} onFile={(kind,file)=>{
+        changeSource(source);setFiles(current=>({...current,[kind]:undefined}))
+        void act(async()=>{const value=await brandboomFile(file);setFiles(current=>({...current,[kind]:value}))})
+      }} />
+      <label>Brandboom showroom ID<input value={showroom} maxLength={100} disabled={busy} onChange={event=>{setShowroom(event.target.value);changeSource(source)}} /></label>
+    </> : pepperi ? <>
       <p>In Pepperi Web Admin, open Accounts, click Import, then click the export arrow to download your Accounts workbook.</p>
       <label>Pepperi Accounts workbook<input type="file" accept=".xls,.xlsx" disabled={busy} onChange={event => {
         const file = event.target.files?.[0]
@@ -146,10 +163,10 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
       event.target.value = ''
       if (file) { changeSource(''); void act(async () => changeSource(await file.text())) }
     }} /></label>
-    <label>{pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`}<textarea value={source} rows={9} spellCheck={false} disabled={busy} placeholder={pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
-    <div className="br-actions"><button type="button" disabled={busy || !source.trim() || (pepperi && !workbook)} onClick={() => void act(preview)}>Preview {name} import</button></div>
+    <label>{brandboom?'Brandboom ID and template mappings (JSON)':pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`}<textarea value={source} rows={9} spellCheck={false} disabled={busy} placeholder={brandboom?'{"accounts":{"brandboom-customer-id":"barrow-account-id"}}':pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
+    <div className="br-actions"><button type="button" disabled={busy || !source.trim() || (pepperi && !workbook) || (brandboom && (!showroom.trim() || !files.products || !files.customers || !files.orders))} onClick={() => void act(preview)}>Preview {name} import</button></div>
     {error && <Notice error>{error}</Notice>}
-    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {pepperi?'Review the imported trade accounts in Accounts.':system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
+    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {brandboom?'Open the Brandboom import journal to download the original exports and review diagnostics.':pepperi?'Review the imported trade accounts in Accounts.':system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
     {applied?.invitations&&<div role="region" aria-label="Imported pending invitations"><h3>Pending buyer invitations</h3><ul>{applied.invitations.map(invitation=><li key={invitation.id}>{invitation.name} · {invitation.accountId} · {invitation.status==='requested'?'invitation requested':invitation.status}</li>)}</ul></div>}
     {review && <div className="br-stack" role="region" aria-label={`${name} preview`}>
       <h3>Review {name} import</h3>
@@ -162,6 +179,7 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
       <p>{pepperi ? 'Applying creates the listed accounts on hold. Set prices and terms in Accounts before activating them. Send invitations separately.' : `Applying creates only the native entities named in this preview and retains source history. ${companySource?'Applying explicitly requests the listed pending invitations.':'Review invitations separately.'}`} Any source edit requires a fresh preview and approval.</p>
       <div className="br-actions"><button type="button" disabled={busy || !canApply} onClick={() => void act(apply)}>{applied ? `Replay reviewed ${name} import` : `Apply reviewed ${name} import`}</button></div>
     </div>}
+    {brandboom&&<BrandboomJournal busy={busy} />}
   </section>
 }
 

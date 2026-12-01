@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import type { BrandboomPreview } from '../imports/brandboom'
+import type { BrandboomPreview } from '../imports/brandboom-account-import'
 import { errorMessage, request } from './api'
 import { Notice } from './primitives'
 

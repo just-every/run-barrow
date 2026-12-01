@@ -1,183 +1,146 @@
-import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { installation } from './harness.mjs';
-import { companyXls } from './nuorder-company-fixture.mjs';
+import assert from 'node:assert/strict';
+import { brandboomCustomers, brandboomFixture, brandboomOrders } from './brandboom-fixture.mjs';
 
-const endpoint = '/api/barrow/imports/brandboom-customers';
-const bytes = await readFile(new URL('../fixtures/brandboom/Customers.xls', import.meta.url));
-const workbook = { name: 'Customers.xls', base64: bytes.toString('base64') };
-const mappings = Object.fromEntries(['0007', ...Array.from({ length: 8 }, (_, index) => `BB-0${20 + index}`)]
- .map(code => [code, { pierCustomerId: `pier-${code.toLowerCase()}` }]));
-mappings['0007'].email = 'ap@lune.example';
-mappings['BB-022'].email = 'buy@juniper.example';
-const source = { tenant: 'winter-showroom', workbook, mappings };
-const approved = (input, preview) => ({ ...input, fingerprint: preview.fingerprint, reason: 'Reviewed customer and location mappings.' });
-
-async function acceptCompanyInvitation(h, email, who) {
- const message = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(email)).message;
- const invitation = new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
- return h.command('company.accept', {
-  invitationId: invitation.searchParams.get('companyInvitation'), token: invitation.searchParams.get('companyToken'),
- }, who);
-}
-
-function changeText(original, replacement) {
- assert.equal(original.length, replacement.length);
- const modified = Buffer.from(bytes);
- const index = modified.indexOf(original);
- assert.notEqual(index, -1);
- modified.write(replacement, index);
- return { ...workbook, base64: modified.toString('base64') };
-}
-
-test('Brandboom XLS customer cards become held trade accounts with correctly scoped bill-to and ship-to locations', async t => {
- const h = await installation();
- t.after(() => h.close());
- const sample = await h.api(endpoint + '/preview', { tenant: source.tenant, workbook });
- assert.ok(sample.errors.some(error => error.includes('exact Pier customer ID')));
- assert.deepEqual(sample.accounts.find(row => row.code === '0007').emails, ['ap@lune.example', 'stock@lune.example']);
-
- const preview = await h.api(endpoint + '/preview', source);
- assert.deepEqual(preview.errors, []);
- assert.deepEqual(preview.counts, { sourceRows: 14, repeatedRows: 1, customers: 9, sourceLocations: 17, locations: 15,
-  repeatedLocations: 0, addressesRetainedOnly: 2, newAccounts: 9, newLocations: 15 });
- assert.ok(preview.warnings.some(warning => warning.includes('identical to row')));
- assert.ok(preview.warnings.some(warning => warning.includes('Row 11 (BB-023)') && warning.includes('Only US locations')));
- assert.ok(preview.warnings.some(warning => warning.includes('BB-024') && warning.includes('no address')));
- assert.deepEqual(preview.retainedColumns, ['Phone', 'Date Added']);
- assert.deepEqual(preview.accounts.find(row => row.code === '0007').retainedEmails, ['stock@lune.example']);
- assert.ok(preview.missing.includes('orders and financial history'));
- assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 0);
- const mailBefore = h.mail.deliveries.length;
-
- const apply = () => h.api(endpoint + '/apply', approved(source, preview));
- const applied = await Promise.all([apply(), apply()]);
- assert.equal(applied[0].id, applied[1].id);
- assert.deepEqual(applied.map(result => result.replayed).sort(), [false, true]);
- const audit = await h.db.prepare("SELECT context_json FROM bw_audit WHERE subject_id=? AND action='import.approved'").bind(applied[0].id).all();
- assert.equal(audit.results.length, 1);
- const context = JSON.parse(audit.results[0].context_json);
- assert.equal(context.revision, preview.fingerprint);
- assert.deepEqual(JSON.parse(context.reason), { reason: approved(source, preview).reason, counts: preview.counts });
- const current = await h.api(endpoint + '/preview', source);
- assert.equal(current.counts.newAccounts, 0);
- assert.equal(current.counts.newLocations, 0);
- assert.equal((await h.api(endpoint + '/apply', approved(source, current))).id, applied[0].id);
-
- const exported = await h.api('/api/barrow/export.json');
- assert.equal(exported.accounts.length, 9);
- assert.equal(exported.locations.length, 15);
- assert.equal(exported.sourceimports.filter(row => row.system === 'brandboom-customers').length, 1);
- assert.deepEqual(JSON.parse(exported.sourceimports.find(row => row.system === 'brandboom-customers').source_json).workbook, workbook);
- assert.equal(exported.orders.length, 0);
- assert.equal(exported.companyinvitations.length, 0);
- assert.equal(h.mail.deliveries.length, mailBefore);
-
- const luneId = preview.accounts.find(row => row.code === '0007').accountId;
- const { value } = await h.api('/api/barrow/accounts/by-id/' + luneId);
- assert.equal(value.name, 'Café "Lune", Mercantile');
- assert.equal(value.email, 'ap@lune.example');
- assert.equal(value.pierCustomerId, 'pier-0007');
- assert.equal(value.providerReferences.brandboom, '0007');
- assert.equal(value.lifecycle, 'on-hold');
- assert.equal(value.termsDays, 0);
- assert.deepEqual(value.prices, []);
- const { locations } = await h.api('/api/barrow/locations?accountId=' + luneId);
- assert.deepEqual(locations.map(row => [row.kind, row.value.zip, row.isDefault]), [
-  ['bill-to', '02138', true], ['ship-to', '02109', true], ['ship-to', '02903', false],
+test('Brandboom maps duplicate company names by ID, reconciles open order values and retains original exports and diagnostics',async t=>{
+ const {h,pier,input,endpoint,preview,apply}=await brandboomFixture(t);
+ const mail=h.mail.deliveries.length,pierOrders=(await pier.api('/api/pier/state')).orders;
+ const report=await preview();
+ assert.equal(report.matches,true);
+ assert.deepEqual(report.brandboom.customers,[
+  {sourceId:'00301',name:'Cedar Street Pantry',accountId:'cedar'},
+  {sourceId:'00302',name:'Cedar Street Pantry',accountId:'west'},
  ]);
- assert.equal(locations[1].value.line2, 'Dock 2, rear');
- const alderId = preview.accounts.find(row => row.code === 'BB-020').accountId;
- assert.deepEqual((await h.api('/api/barrow/locations?accountId=' + alderId)).locations.map(row => row.kind), ['bill-to', 'ship-to']);
- assert.equal((await h.api('/api/barrow/accounts/by-id/' + preview.accounts.find(row => row.code === 'BB-022').accountId)).value.email, 'buy@juniper.example');
+ assert.deepEqual(report.brandboom.locations.map(({customerId,kind,value})=>[customerId,kind,value.line1]),[
+  ['00301','bill-to','100 Court Street'],['00301','ship-to','200 Court Street'],
+  ['00302','bill-to','300 Court Street'],['00302','ship-to','300 Court Street'],
+ ]);
+ assert.deepEqual(report.catalog.planned,{products:2,archivedProducts:0,images:0});
+ assert.deepEqual(report.brandboom.openTotals,[
+  {currency:'CAD',sourceOrders:1,plannedOrders:1,sourceCents:12000,plannedCents:12000},
+  {currency:'USD',sourceOrders:1,plannedOrders:1,sourceCents:13000,plannedCents:13000},
+ ]);
+ assert.deepEqual(report.plannedTotals,report.totals);
+ assert.deepEqual(report.brandboom.plannedByStatus,report.byStatus);
+ assert.deepEqual(report.source,{documents:3,lines:4,lists:0,listLines:0});
+ assert.equal(report.brandboom.products.find(product=>product.sku==='OAT-1').sourceUnitCents,7225);
+ assert.deepEqual(report.brandboom.diagnostics.map(({code,file,row,field})=>[code,file,row,field]),[
+  ['RETAINED_FIELD','products.xls',undefined,'Inventory'],['RETAINED_FIELD','customers.xls',undefined,'Customer Note'],
+  ['RETAINED_FIELD','orders.csv',undefined,'Buyer Note'],['MISSING_IMAGE','products.xls',2,'Image'],
+  ['MISSING_IMAGE','products.xls',3,'Image'],['MISSING_LOOKBOOK','products.xls',undefined,'Lookbook'],
+ ]);
+ assert.equal((await h.api(endpoint)).imports.length,0);
+ assert.equal((await h.request('/api/barrow/accounts/by-id/west')).status,404);
+ assert.equal((await h.api('/api/barrow/locations?accountId=cedar')).locations.length,0);
+ const applied=await apply(report);assert.ok(applied.id);
+ assert.equal((await apply(report)).replayed,true);
+ assert.equal((await apply(report,{...input,fullShowroom:true},409)).error.code,'IMPORT_CHANGED');
+
+ const journal=await h.api(endpoint);
+ assert.equal(journal.imports.length,1);
+ const [{source_json,report_json,scope_json,fingerprint}]=journal.imports;
+ assert.equal(fingerprint,report.fingerprint);
+ assert.deepEqual(JSON.parse(scope_json),['cedar','west']);
+ assert.deepEqual(JSON.parse(source_json).artifacts,[input.products,input.customers,{name:input.orders.name,base64:input.orders.base64}]);
+ assert.deepEqual(JSON.parse(report_json).brandboom.diagnostics,report.brandboom.diagnostics);
+ assert.deepEqual(journal.history.map(row=>[row.source_id,row.account_id,row.value.status,row.value.sourceFacts.shipmentStatus]).sort(),[
+  ['BB-100','cedar','Complete','Partially Shipped'],['BB-200','west','Complete','Not Shipped'],['BB-300','west','Invoiced','Shipped'],
+ ]);
+ const order=journal.history.find(row=>row.source_id==='BB-100').value;
+ assert.deepEqual(order.lines.map(({sku,quantity,openQuantity,unitCents})=>[sku,quantity,openQuantity,unitCents]),[
+  ['OAT-1',4,2,6500],['PEAR-1',1,0,4000],
+ ]);
+ assert.equal(order.originals[0].fields['Buyer Note'],'Original, exact bytes');
+ const cedar=await h.api('/api/barrow/accounts/by-id/cedar'),west=await h.api('/api/barrow/accounts/by-id/west');
+ assert.equal(cedar.value.name,west.value.name);
+ assert.deepEqual(cedar.value.prices,[{sku:'OAT-1',unitCents:6500,minQty:2,casePack:2,increment:2}]);
+ assert.deepEqual((await h.api('/api/barrow/locations?accountId=west')).locations.map(location=>location.kind),['bill-to','ship-to']);
+ const audit=(await h.api('/api/barrow/audit?action=import.approved')).events.find(event=>event.revision===report.fingerprint);
+ assert.equal(audit.source,'brandboom.apply');
+ assert.deepEqual(JSON.parse(audit.reason).openTotals,report.brandboom.openTotals);
+ const exported=await h.api('/api/barrow/export.json');
+ assert.equal(exported.sourceimports[0].source_json,source_json);
+ assert.equal(exported.sourcehistory.length,3);
+ assert.deepEqual((await h.api('/api/barrow/state')).orders,[]);
+ assert.deepEqual((await pier.api('/api/pier/state')).orders,pierOrders);
+ assert.equal(h.mail.deliveries.length,mail);
+ const buyer={as:await h.signIn('buyer@example.test')};
+ assert.equal((await h.request(endpoint,buyer)).status,403);
+ assert.equal((await h.request(endpoint+'/preview',{...buyer,method:'POST',body:input})).status,403);
+ assert.equal((await h.request(endpoint+'/apply',{...buyer,method:'POST',body:{...input,fingerprint:report.fingerprint,reason:'Foreign replay'}})).status,403);
+ assert.equal((await h.request('/api/barrow/locations?accountId=west',buyer)).status,404);
+ assert.deepEqual((await h.api('/api/barrow/locations?accountId=cedar',undefined,buyer)).locations.map(row=>row.value.line1),[
+  '100 Court Street','200 Court Street',
+ ]);
+ const {nativeAccounts,...withoutNewAccounts}=input;
+ const reassigned={...withoutNewAccounts,accounts:{'00301':'west','00302':'cedar'}};
+ const reassignment=await preview(reassigned);
+ assert.ok(reassignment.errors.includes('Source customer 00301 cannot be reassigned'));
+ assert.equal((await apply(reassignment,reassigned,409)).error.code,'IMPORT_UNRESOLVED');
 });
 
-test('Brandboom move-in refuses conflicting cards, stale approvals and foreign company identities', async t => {
- const h = await installation();
- t.after(() => h.close());
- const existing = await h.command('account.save', { id: 'native-company', value: {
-  name: 'Native Company', email: 'native@example.test', pierCustomerId: 'pier-native', termsDays: 30, minimumCents: 500, prices: [],
- } });
- const nativeBuyer = { as: await h.signIn('native@example.test') };
- const preview = await h.api(endpoint + '/preview', source);
- const missingWorkbook = { ...source, workbook: { name: 'Customers.xls' } };
- await h.api(endpoint + '/preview', missingWorkbook, { status: 400 });
- await h.api(endpoint + '/apply', approved(missingWorkbook, preview), { status: 400 });
- const badWorkbook = { ...source, workbook: changeText('PVD', 'BOS') };
- const badCards = await h.api(endpoint + '/preview', badWorkbook);
- assert.ok(badCards.errors.some(error => error.includes('conflicts with row 3')));
- await h.api(endpoint + '/apply', approved(badWorkbook, badCards), { status: 409 });
- const conflicting = structuredClone(source);
- conflicting.mappings['BB-022'] = { email: existing.value.email, pierCustomerId: existing.value.pierCustomerId };
- const collision = await h.api(endpoint + '/preview', conflicting);
- assert.ok(collision.errors.some(error => error.includes('selected email belongs to another company')));
- assert.ok(collision.errors.some(error => error.includes('Pier customer ID is already assigned')));
- await h.api(endpoint + '/apply', approved(conflicting, collision), { status: 409 });
- const modified = structuredClone(source);
- modified.mappings['0007'].pierCustomerId = 'pier-other';
- await h.api(endpoint + '/apply', approved(modified, preview), { status: 409 });
- assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 1);
- await h.api(endpoint + '/apply', approved(source, preview));
-
- const luneId = preview.accounts.find(row => row.code === '0007').accountId;
- const foreignEmail = { as: await h.signIn('ap@lune.example') };
- for (const who of [nativeBuyer, foreignEmail]) {
-  await h.api(endpoint + '/preview', source, { ...who, status: 403 });
-  await h.api(endpoint + '/apply', approved(source, preview), { ...who, status: 403 });
-  await h.api('/api/barrow/accounts/by-id/' + luneId, undefined, { ...who, status: 404 });
-  await h.api('/api/barrow/locations?accountId=' + luneId, undefined, { ...who, status: 404 });
-  await h.api('/api/barrow/export/sourceimports.csv', undefined, { ...who, status: 403 });
- }
- assert.deepEqual((await h.api('/api/barrow/state', undefined, nativeBuyer)).accounts.map(row => row.id), [existing.id]);
- assert.deepEqual((await h.api('/api/barrow/state', undefined, foreignEmail)).accounts, []);
- assert.deepEqual(await h.api('/api/barrow/accounts/by-id/' + existing.id), existing);
-
- const shiftedTenant = { ...source, tenant: 'other-showroom' };
- const shifted = await h.api(endpoint + '/preview', shiftedTenant);
- assert.ok(shifted.errors.some(error => error.includes('another company')));
- await h.api(endpoint + '/apply', approved(shiftedTenant, shifted), { status: 409 });
- await h.command('account.invite', { accountId: luneId });
- await acceptCompanyInvitation(h, 'ap@lune.example', foreignEmail);
- assert.deepEqual((await h.api('/api/barrow/state', undefined, foreignEmail)).accounts.map(account => account.id), [luneId]);
- assert.equal((await h.api('/api/barrow/locations?accountId=' + luneId, undefined, foreignEmail)).locations.length, 3);
- await h.api('/api/barrow/locations?accountId=' + existing.id, undefined, { ...foreignEmail, status: 404 });
-
- const { members } = await h.api('/api/barrow/company/members?accountId=' + luneId);
- assert.deepEqual(members[0].rights, ['purchaser']);
- assert.equal(members[0].perOrderLimitCents, 0);
- await h.command('company.erase', { memberId: members[0].id, revision: members[0].revision, confirm: 'ERASE', reason: 'Owner reviewed source custody removal.' });
- assert.ok((await h.api('/api/barrow/export.json')).sourceimports.every(job => job.source_json === '{}'));
- await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
- const retired = await h.api(endpoint + '/preview', source);
- assert.ok(retired.errors.some(error => error.includes('retired')));
-
- const nextWorkbook = companyXls('Customers', [
-  ['Type', 'Customer Code 1', 'Customer Code 2', 'Address Name', 'Email', 'Country', ''],
-  ['', 'BB-100', '', 'Two Pines', 'one@two-pines.example', 'Canada', 'receiving@two-pines.example'],
-  ['', 'BB-101', '', 'Two Pines', 'two@two-pines.example', '', ''],
- ]);
- const next = { ...source, workbook: nextWorkbook, mappings: { 'BB-100': { pierCustomerId: 'pier-bb-100' }, 'BB-101': { pierCustomerId: 'pier-bb-101' } } };
- const nextPreview = await h.api(endpoint + '/preview', next);
- assert.deepEqual(nextPreview.errors, []);
- assert.deepEqual(nextPreview.retainedColumns, ['Unnamed column 7']);
- assert.equal(nextPreview.counts.sourceLocations, 2);
- assert.equal(nextPreview.counts.addressesRetainedOnly, 2);
- assert.equal(nextPreview.counts.newAccounts, 2);
- assert.notEqual(nextPreview.accounts[0].accountId, nextPreview.accounts[1].accountId);
- const nextJob = await h.api(endpoint + '/apply', approved(next, nextPreview));
- await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
- const accountId = nextPreview.accounts[0].accountId;
- await h.command('company.invite', {
-  accountId, email: 'receiving@two-pines.example', name: 'Receiving buyer', reason: 'Reviewed additional buyer.',
-  policy: { rights: ['purchaser'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 0 },
+test('Brandboom reads detailed Excel orders, blocks address and balance differences and fences stale approval',async t=>{
+ const {h,input,endpoint,preview,apply}=await brandboomFixture(t);
+ const invalidAddress={...input,customers:brandboomCustomers('90210')};
+ const invalid=await preview(invalidAddress);
+ assert.equal(invalid.matches,false);
+ assert.equal(invalid.nativeEntities.source.addresses,4);
+ assert.equal(invalid.nativeEntities.planned.addresses,3);
+ assert.deepEqual(invalid.brandboom.diagnostics.find(item=>item.code==='ADDRESS_REVIEW'),{
+  code:'ADDRESS_REVIEW',file:'customers.xls',row:3,field:'Zip',message:'ZIP 90210 is not a NY ZIP code.',
  });
- const receiving = { as: await h.signIn('receiving@two-pines.example', 'existing') };
- const nextMember = await acceptCompanyInvitation(h, 'receiving@two-pines.example', receiving);
- await h.command('company.erase', { memberId: nextMember.id, revision: nextMember.revision,
-  confirm: 'ERASE', reason: 'Erase a company buyer whose email occurs only in a workbook-only field.' });
- const retiredJob = (await h.api('/api/barrow/export.json')).sourceimports.find(job => job.id === nextJob.id);
- assert.equal(retiredJob.source_json, '{}');
- assert.equal(retiredJob.report_json, '{}');
- await h.api(endpoint + '/apply', approved(next, nextPreview), { status: 409 });
+ assert.equal((await apply(invalid,invalidAddress,409)).error.code,'IMPORT_UNRESOLVED');
+ const mismatchInput={...input,orders:brandboomOrders('xlsx','132.00')};
+ const mismatch=await preview(mismatchInput);
+ assert.equal(mismatch.matches,false);
+ assert.deepEqual(mismatch.brandboom.openTotals[1],{
+  currency:'USD',sourceOrders:1,plannedOrders:1,sourceCents:13200,plannedCents:13000,
+ });
+ assert.deepEqual(mismatch.brandboom.diagnostics.find(item=>item.code==='OPEN_VALUE_MISMATCH'),{
+  code:'OPEN_VALUE_MISMATCH',file:'orders.xlsx',row:2,field:'Open Merchandise Total',message:'Order BB-100 reports 13200 open cents; its lines reconcile to 13000.',
+ });
+ assert.equal((await apply(mismatch,mismatchInput,409)).error.code,'IMPORT_UNRESOLVED');
+ assert.equal((await h.api(endpoint)).imports.length,0);
+
+ const xls=await preview({...input,orders:brandboomOrders('xls')});
+ const excel={...input,orders:brandboomOrders('xlsx')};
+ const report=await preview(excel);
+ assert.deepEqual(xls.brandboom.openTotals,report.brandboom.openTotals);
+ assert.deepEqual(report.brandboom.diagnostics.find(item=>item.code==='RETAINED_SHEET'),{
+  code:'RETAINED_SHEET',file:'orders.xlsx',field:'Cover',message:'This worksheet is retained in the original workbook.',
+ });
+ const cedar=await h.api('/api/barrow/accounts/by-id/cedar');
+ await h.command('account.save',{id:cedar.id,revision:cedar.revision,value:{...cedar.value,termsDays:45}});
+ assert.equal((await apply(report,excel,409)).error.code,'IMPORT_CHANGED');
+ await apply(await preview(excel),excel);
+ const retained=await h.api(endpoint);
+ assert.deepEqual(JSON.parse(retained.imports[0].source_json).artifacts.at(-1),{
+  name:excel.orders.name,base64:excel.orders.base64,sheet:excel.orders.sheet,
+ });
+ assert.equal(retained.history.find(row=>row.source_id==='BB-100').value.date,'2026-10-01');
+ assert.equal((await preview(excel)).planned.newDocuments,0);
+});
+
+test('Brandboom distinguishes unplaced and void orders from remaining commitments and refuses an ambiguous final status',async t=>{
+ const {h,input,endpoint,preview}=await brandboomFixture(t);
+ const header='Order Number,Customer Code 1,SKU Number,Order Status,Shipment Status,Currency,Order Total,Quantity,Unit Price,Open Quantity';
+ const sourceRows=[
+  'void,00301,BB-OAT,Void,Not Shipped,USD,60.00,1,60.00,',
+  'draft,00301,BB-OAT,Open,,USD,60.00,1,60.00,',
+  'zero,00301,BB-OAT,Invoiced,,USD,60.00,1,60.00,0',
+  'custom,00301,BB-OAT,Ready to pack,,USD,60.00,1,60.00,',
+ ];
+ const orders=(additional=[])=>({name:'status.csv',base64:Buffer.from([header,...sourceRows,...additional].join('\n')).toString('base64')});
+ const manifest={...input,orders:orders(),statuses:{'Ready to pack':'open'}};
+ const report=await preview(manifest);
+ assert.deepEqual(report.brandboom.openTotals,[
+  {currency:'USD',sourceOrders:1,plannedOrders:1,sourceCents:6000,plannedCents:6000},
+ ]);
+ assert.deepEqual(report.brandboom.diagnostics.filter(item=>item.code==='OPEN_VALUE_DERIVED').map(item=>item.row),[5]);
+ const ambiguous=await h.api(endpoint+'/preview',{
+  ...manifest,orders:orders(['ambiguous,00301,BB-OAT,Complete,,USD,60.00,1,60.00,']),
+ },{status:400});
+ assert.equal(ambiguous.error.code,'IMPORT_STATUS');
+ assert.match(ambiguous.error.message,/row 6.*Shipment Status or Open Quantity/);
+ assert.equal((await h.api(endpoint)).imports.length,0);
 });
