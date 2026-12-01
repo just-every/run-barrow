@@ -22,7 +22,7 @@ import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { audit,changed,commit } from './access'
 import { catalogue,reserveOrder,pierState,pierOrigin,fullyReserved,pierOrder,releaseOrder,released,decimal } from './pier'
-import { fail,integer,text,Problem,requirePerson,requireSupplier,actorLabel,supplier,supplierDate,type Actor,type Order,type Account } from './model'
+import { fail,integer,text,Problem,requirePerson,requireSupplier,actorLabel,supplier,supplierDate,type Actor,type Order,type Account,type CancellationRequest } from './model'
 import { activeAccountGuard, requireActiveAccount } from './account-profile'
 import { now } from './clock'
 import { reviewReorder } from './reorders'
@@ -109,6 +109,57 @@ async function recordRelease(env:Bindings,actor:Actor,order:Order,result:any) {
  const lines=result.lines.map((l:any)=>({itemId:l.itemId,quantity:l.quantity,dispatched:l.dispatched,cancelled:l.cancelled,reserved:l.reserved}))
  return save(env,actor,{...order,status:'cancelled',release:{...order.release!,confirmedAt:(await now()).toISOString(),lines}},'order.released')
 }
+async function unshippedPierOrder(env:Bindings,order:Order) {
+ const upstream=await pierOrder(env,order)
+ if(upstream.lines.some((line:any)=>decimal(line.dispatched)>0n)) {
+  fail('SHIPPED','Pier has dispatched units on this order. Open Returns and claims for this order to request a return.')
+ }
+ return upstream
+}
+async function requestCancellation(env:Bindings,actor:Actor,order:Order,p:any) {
+ if(supplier(actor))fail('FORBIDDEN','A buyer must request cancellation for their company.',403)
+ await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
+ const reason=text(p.reason,'Cancellation reason',160),request=order.cancellationRequest
+ if(request&&request.id===p.revision&&request.requestedBy===actor.id&&request.reason===reason)return order
+ if(request&&!request.decision)fail('CANCELLATION_PENDING','The supplier is already reviewing a cancellation request for this order.')
+ if(order.status!=='approved'||!order.pierOrderId||order.prebook)fail('CANCEL','Request cancellation of an accepted order with a Pier reservation.')
+ if(p.revision!==order.revision)fail('CHANGED','Refresh the order before requesting cancellation.')
+ if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original Pier installation before checking whether this order has shipped.')
+ await unshippedPierOrder(env,order)
+ const cancellationRequest={id:order.revision,requestedBy:actor.id,reason}
+ return save(env,actor,{...order,cancellationRequest},'order.cancellation-requested',[],reason)
+}
+async function cancelOrder(env:Bindings,actor:Actor,order:Order,reason?:string) {
+ if(order.status==='cancelled')return order
+ const returnGuard=order.fromReturn?await returnReplacementGuard(env.DB,order):null
+ if(order.status==='approved'||order.status==='shortfall') {
+  const cancellationReason=text(reason,'Cancellation reason',160)
+  const upstream=await unshippedPierOrder(env,order)
+  const held=upstream.lines.filter((line:any)=>decimal(line.reserved)>0n).map((line:any)=>({itemId:line.itemId,quantity:line.reserved}))
+  const request=order.cancellationRequest
+  const decision:CancellationRequest['decision']=request&&!request.decision?{outcome:'approved',reason:cancellationReason}:undefined
+  order=await save(env,actor,{
+   ...order,status:'releasing',release:{reason:cancellationReason,requestedBy:actor.id,requestedAt:(await now()).toISOString(),held},
+   ...(request&&decision?{cancellationRequest:{...request,decision}}:{}),
+  },decision?'order.cancellation-approved':'order.release-requested',returnGuard?[returnGuard]:[],decision?.reason)
+ }
+ if(order.status!=='releasing')fail('CANCEL','Only an approved or short order holding Pier stock can be cancelled here.')
+ return recordRelease(env,actor,order,await releaseOrder(env,order))
+}
+async function decideCancellation(env:Bindings,actor:Actor,order:Order,p:any) {
+ const request=order.cancellationRequest, outcome=p.decision
+ if(outcome!=='approved'&&outcome!=='declined')fail('INPUT','Choose whether to approve or decline cancellation.',400)
+ if(!request||request.id!==p.requestId)fail('CHANGED','Refresh the order before reviewing its latest cancellation request.')
+ if(request.decision&&request.decision.outcome!==outcome)fail('CANCELLATION_DECIDED','This cancellation request already has a supplier decision.')
+ if(outcome==='declined') {
+  if(request.decision)return order
+  const reason=text(p.reason,'Decision reason',160)
+  return save(env,actor,{...order,cancellationRequest:{...request,decision:{outcome,reason}}},'order.cancellation-declined',[],reason)
+ }
+ if(order.status==='cancelled')return order
+ if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original Pier installation before releasing this order.')
+ return cancelOrder(env,actor,order,p.reason)
+}
 /** A waiting request returns to an unsubmitted draft; nothing it was approved on carries over. */
 function backToDraft(order:Order):Order {
  const {companyPreparedBy,companyRequestedAt,approvalRoute,submittedBy,termsAcceptance,poRelease,...rest}=order
@@ -186,6 +237,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
  if(type==='order.sync-draft') return syncDraft(env,actor,p)
  requirePerson(actor)
  let order=await readOrder(env.DB,actor,text(p.orderId,'Order'))
+ if(type==='order.cancel-request')return requestCancellation(env,actor,order,p)
  if(type==='order.sellthrough-contact') {
   requireSupplier(actor)
   if(actor.staff&&!['rep','sales-manager'].includes(actor.staff.role))fail('FORBIDDEN','Only sales staff may review contact cadence.',403)
@@ -278,6 +330,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   return save(env,actor,{...order,document:{...meta,uploadedBy:actor.id,uploadedAt:(await now()).toISOString()}},'order.document-attached',[documentStatement(env,order.id,document)])
  }
  requireSupplier(actor)
+ if(type==='order.cancel-decide')return decideCancellation(env,actor,order,p)
  if(type==='order.stock-exception') {
   // STK-002: a supplier's recorded decision to accept this draft's stock observation past the freshness limit.
   if(order.status!=='draft') fail('STOCK_EXCEPTION','Record a stock exception on a draft before it is submitted.')
@@ -336,20 +389,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   if(!result) fail('PIER_ORDER','The recorded Pier order is missing. Check the stock desk.')
   return recordReservation(env,actor,order,result)
  }
- if(type==='order.cancel') {
-  // STK-004: cancelling an allocated, unshipped order asks Pier to release its stock; only Pier's acknowledgment clears it.
-  if(order.status==='cancelled') return order
-  const returnGuard=order.fromReturn?await returnReplacementGuard(env.DB,order):null
-  if(order.status==='approved'||order.status==='shortfall') {
-   const reason=text(p.reason,'Cancellation reason',160)
-   const upstream=await pierOrder(env,order)
-   if(upstream.lines.some((l:any)=>decimal(l.dispatched)>0n)) fail('SHIPPED','Pier has dispatched units on this order. Shipped units cannot be cancelled; return them instead.')
-   const held=upstream.lines.filter((l:any)=>decimal(l.reserved)>0n).map((l:any)=>({itemId:l.itemId,quantity:l.reserved}))
-   order=await save(env,actor,{...order,status:'releasing',release:{reason,requestedBy:actor.id,requestedAt:(await now()).toISOString(),held}},'order.release-requested',returnGuard?[returnGuard]:[])
-  }
-  if(order.status!=='releasing') fail('CANCEL','Only an approved or short order holding Pier stock can be cancelled here.')
-  return recordRelease(env,actor,order,await releaseOrder(env,order))
- }
+ if(type==='order.cancel')return cancelOrder(env,actor,order,p.reason)
  fail('NOT_FOUND','Unknown order command.',404)
 }
 

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { request, errorMessage } from './api'
 import { when, type Order } from './types'
 import type { orderTimeline } from '../timeline'
@@ -6,15 +6,20 @@ import type { orderTimeline } from '../timeline'
 type Timeline = Awaited<ReturnType<typeof orderTimeline>>
 
 // ORD-012: recorded facts only, read when opened; states no connected source reports say so.
-export function OrderTimeline({ order }: { order: Pick<Order, 'id'> }) {
+export function OrderTimeline({ order }: { order: Pick<Order, 'id'> & Partial<Pick<Order, 'revision'>> }) {
   const [timeline, setTimeline] = useState<Timeline | null>(null)
   const [error, setError] = useState('')
-  async function load() {
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (!open) return
+    let current = true
     setError('')
-    try { setTimeline(await request<Timeline>(`/api/barrow/orders/${encodeURIComponent(order.id)}/timeline`)) }
-    catch (cause) { setError(errorMessage(cause)) }
-  }
-  return <details className="br-details" onToggle={event => { if ((event.target as HTMLDetailsElement).open) void load() }}>
+    void request<Timeline>(`/api/barrow/orders/${encodeURIComponent(order.id)}/timeline`).then(value => {
+      if (current) setTimeline(value)
+    }).catch(cause => { if (current) setError(errorMessage(cause)) })
+    return () => { current = false }
+  }, [open, order.id, order.revision])
+  return <details className="br-details" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary>Order timeline</summary>
     {error && <p role="alert">{error}</p>}
     {!timeline && !error && <p className="br-quiet-text">Loading the recorded events…</p>}

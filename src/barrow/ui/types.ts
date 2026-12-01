@@ -28,6 +28,7 @@ export interface Order {
   companyPreparedBy?: string; companyRequestedAt?: string; companyApprovedBy?: string; companyApprovedAt?: string; preparedBy: string; preparedAs?: 'rep'|'sales-manager'|'owner'|'admin'; approvalStatus?: import('../company-approval').ApprovalStatus; approvalVoided?: { at: string; reason: string }; submittedBy?: string; approvedBy?: string; approvedAt?: string
   termsAcceptance?: import('../sales-terms').TermsAcceptance
   pierOrderId?: string; pierReference?: string; reservation?: { quantity: string; reserved: string }[]; invoice?: { number: string; issuedAt: string; dueAt: string }
+  cancellationRequest?: import('../model').CancellationRequest
   release?: { reason: string; requestedBy: string; requestedAt: string; held: { itemId: string; quantity: string }[]; confirmedAt?: string; lines?: { quantity: string; dispatched: string; cancelled: string }[] }
 }
 export interface BarrowState {

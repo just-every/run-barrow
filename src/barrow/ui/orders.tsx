@@ -15,7 +15,7 @@ import { orderStyles } from './styles'
 import { OrderShipping } from './order-shipping'
 import { Reorder } from './reorder'
 import { SellThroughPlanner, SellThroughContact } from './sell-through'
-import { CancelOrder } from './cancel-order'
+import { CancelOrder, CancellationRequest } from './cancel-order'
 import { OrderFollowthrough } from './order-followthrough'
 import { OrderTimeline } from './order-timeline'
 import { OrderSearch } from './order-search'
@@ -139,6 +139,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
           {order.prebookRelease&&<p>Release of seasonal commitment {order.prebookRelease.orderId} · window {order.prebookRelease.windowId}</p>}
           {order.status==='approved'&&!order.fromReturn&&(!order.prebook||order.prebook.depositCents>0)&&finance&&<CardPaymentPanel orderId={order.id} deposit={Boolean(order.prebook)} merchant={supplier} canAct={canOperate}/>}
           {!!order.invoice&&!supplier&&(canPurchase||companyApprover)&&<ReturnClaims order={order}/>}
+          <CancellationRequest order={order} canRequest={!supplier&&canPurchase} canDecide={canOperate} busy={busy} run={run} />
           {!!order.invoice&&supplier&&canQuote&&<ReturnClaims order={order}/>}
           {['approved','cancelled'].includes(order.status)&&!!order.invoice&&finance&&<CreditPanel order={order}/>}
           {!order.fromReturn&&<OrderShipping order={order} supplier={canQuote} canSelect={canPurchase} busy={busy} run={run} />}
@@ -168,7 +169,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
             {canOperate && order.status === 'submitted' && <button disabled={busy} onClick={() => void run('order.approve', { orderId: order.id })}>{order.prebook?'Accept seasonal commitment':'Approve & reserve stock'}</button>}
             {canOperate && order.status === 'reserving' && !order.pierOrderId && <button disabled={busy} onClick={() => void run('order.approve', { orderId: order.id })}>Retry stock reservation</button>}
             {canOperate && (order.status === 'shortfall' || (order.status === 'reserving' && order.pierOrderId)) && <button disabled={busy} onClick={() => void run('order.refresh', { orderId: order.id })}>Refresh stock status</button>}
-            {!order.prebook&&canOperate && (order.status === 'approved' || order.status === 'shortfall') && <button className="br-secondary" disabled={busy} onClick={() => setCancel(order)}>Cancel order & release stock</button>}
+            {!order.prebook&&canOperate && (!order.cancellationRequest || order.cancellationRequest.decision) && (order.status === 'approved' || order.status === 'shortfall') && <button className="br-secondary" disabled={busy} onClick={() => setCancel(order)}>Cancel order & release stock</button>}
             {canOperate && order.status === 'releasing' && <button disabled={busy} onClick={() => void run('order.cancel', { orderId: order.id })}>Retry stock release</button>}
             {canOperate && order.status === 'releasing' && <button className="br-secondary" disabled={busy} onClick={() => void run('order.refresh', { orderId: order.id })}>Refresh release status</button>}
             {finance&&!!order.invoice&&order.status === 'approved' && <a className="br-button" href={`/api/barrow/invoices/${encodeURIComponent(order.id)}.csv`} download>Download invoice CSV</a>}

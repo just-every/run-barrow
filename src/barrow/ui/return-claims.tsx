@@ -69,7 +69,7 @@ export function ReturnClaims({order}:{order:Order}) {
   setBusy(true);setError('')
   try{await request('/api/barrow/commands',{type,payload});await load();if(type==='return.request'){setReason('');setCondition('')}}catch(cause){setError(errorMessage(cause))}finally{setBusy(false)}
  }
- return <details className="br-details" onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open)void load().catch(cause=>setError(errorMessage(cause)))}}>
+ return <details id={`order-returns-${order.id}`} className="br-details" onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open)void load().catch(cause=>setError(errorMessage(cause)))}}>
   <summary>Returns and claims</summary><section className="br-stack" aria-label={`Returns for ${order.id}`}>
    <h3>Return requests</h3>{error&&<Notice error>{error}</Notice>}
    {report&&<><p>Text-only return review. Photos, labels, inspection and disposition require separate handling. A return decision never issues credit, refunds or stock commands.</p>

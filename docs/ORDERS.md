@@ -72,9 +72,11 @@ Open **Order timeline** on a submitted order. It lists what Barrow recorded (sub
 
 ## Cancel an order and release its stock
 
+As a buyer, open **Request cancellation** on an approved order and send a reason. The supplier opens **Review cancellation request** and records a reason to approve or decline it. While the request is pending or declined, the order keeps its reservation. Open **Order timeline** to see the supplier’s decision and when Pier confirms an approved release. If Pier has already dispatched any units, use **Returns and claims** on that order.
+
 As the supplier, choose **Cancel order & release stock** on an `approved` or `shortfall` order and give a reason. Barrow sends one Pier cancellation with the durable command ID `barrow-release-<order>` and keeps the order `releasing` until Pier confirms that every unshipped unit is cancelled and nothing is reserved. If the response is lost, **Retry stock release** repeats the same command, so Pier releases only once; **Refresh release status** reads Pier's order instead.
 
-Until Pier confirms, the units Pier held for the order stay out of the available stock every buyer sees, even if Pier has already freed them. An order with dispatched units cannot be cancelled; arrange a return instead. Buyers cannot cancel an order themselves yet.
+Until Pier confirms, the units Pier held for the order stay out of the available stock every buyer sees, even if Pier has already freed them.
 
 ## Hand the invoice to accounting
 
