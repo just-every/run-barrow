@@ -21,7 +21,7 @@ import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { audit,changed,commit } from './access'
 import { catalogue,reserveOrder,pierState,pierOrigin,fullyReserved,pierOrder,releaseOrder,released,decimal } from './pier'
-import { fail,text,Problem,requirePerson,requireSupplier,actorLabel,supplier,supplierDate,type Actor,type Order,type Account } from './model'
+import { fail,integer,text,Problem,requirePerson,requireSupplier,actorLabel,supplier,supplierDate,type Actor,type Order,type Account } from './model'
 import { activeAccountGuard, requireActiveAccount } from './account-profile'
 import { now } from './clock'
 import { reviewReorder } from './reorders'
@@ -324,19 +324,21 @@ async function syncDraft(env:Bindings,actor:Actor,p:OfflineDraft) {
  await requireCompanyRight(env.DB,actor,accountId,'purchaser')
  if(!Array.isArray(p.lines)||!p.lines.length||p.lines.length>100||p.lines.some(line=>!line||typeof line!=='object'))fail('LINES','Choose between one and 100 lines.',400)
  if(!Array.isArray(p.prices)||p.prices.length!==p.lines.length||p.prices.some(price=>!price||!Number.isSafeInteger(price.unitCents)||!Number.isSafeInteger(price.lineCents))||p.creditRevision!==null&&typeof p.creditRevision!=='string')fail('INPUT','Queue the draft with the prices and credit observed in the order pad.',400)
+ if(p.termsDays!==undefined)integer(p.termsDays,'Observed payment terms',0,365)
  // Accept only the ordinary, base-unit draft fields from this door.
  const input={
   accountId, profileId:p.profileId, reference:p.reference, deliveryLocation:p.deliveryLocation, shipToId:p.shipToId,
   requestedDate:p.requestedDate, cancelAfter:p.cancelAfter, instructions:p.instructions,
   lines:p.lines.map(({sku,quantity,buyerSku})=>({sku,quantity,buyerSku})),
  }
- const receipt={key:`${actor.id}:${key}`,requestHash:await digest(JSON.stringify([input,p.currency,p.creditRevision,p.prices]))}
+ const request=[input,p.currency,p.creditRevision,p.prices,...(p.termsDays===undefined?[]:[p.termsDays])]
+ const receipt={key:`${actor.id}:${key}`,requestHash:await digest(JSON.stringify(request))}
  const replay=async()=>{
   const row=await env.DB.prepare("SELECT id,value_json FROM bw_orders WHERE account_id=? AND json_extract(value_json,'$.offlineDraft.key')=?").bind(accountId,receipt.key).first<{id:string;value_json:string}>()
   if(!row)return null
-  if(JSON.parse(row.value_json).offlineDraft.requestHash!==receipt.requestHash)fail('OFFLINE_DRAFT_KEY','This offline draft already synced with different details. Check Orders for the saved draft.')
   const order=await readOrder(env.DB,actor,row.id)
   await requireCompanyRight(env.DB,actor,accountId,'purchaser',order.shipTo?.id)
+  if(JSON.parse(row.value_json).offlineDraft.requestHash!==receipt.requestHash)fail('OFFLINE_DRAFT_KEY','This offline draft already synced with different details. Check Orders for the saved draft.')
   return {id:order.id}
  }
  const saved=await replay()
@@ -403,8 +405,13 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
   if(member&&member.locations!=='all'&&!shipTo)fail('FORBIDDEN','Choose one of your permitted ship-to locations.',403)
   const id=await nextNumber(env.DB),revision=crypto.randomUUID()
   const policy=await creditPolicy(env.DB,selected.id)
-  if(offline&&offline.draft.creditRevision!==(policy?.revision??null))fail('CREDIT_CHANGED','Credit settings changed. Review the account’s current terms or contact finance before syncing.')
-  const order:Order={...(campaign?{campaign}:{}),creditPolicySnapshot:creditSignature(policy),...(prebook?{prebook,season:prebook.season.name}:{}),usdConversion:conversionSnapshot(selected,await now()),...(plan?{sellThrough:(({guards,...saved})=>saved)(plan)}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id,accountId:selected.id,accountRevision:selected.revision,customerName:selected.value.name,pierCustomerId:selected.value.pierCustomerId,pierOrigin:(await pierOrigin(env))!,reference:p.reference?text(p.reference,'Customer reference',100):'',...details,...(replaced?.document?{document:replaced.document}:{}),...(p.deliveryLocation?{deliveryLocation:text(p.deliveryLocation,'Delivery location',240)}:{}),...(billTo?{billTo}:{}),...(shipTo?{shipTo}:{}),...(context?{reorderedFrom:context.review.orderId,reorderReview:{fingerprint:context.review.fingerprint,acknowledgedBy:actor.id,acknowledgedAt:(await now()).toISOString(),differences:context.review}}:{}),lines,totalCents,...(selected.value.priceDisplay?{priceDisplay:selected.value.priceDisplay}:{}),...(sheet?{lineSheet:{id:sheet.id,revision:sheet.revision},season:sheet.season}:{}),currency:available.currency,termsDays:policy?.termsDays??selected.value.termsDays,status:'draft',...(replaced?{replaces:replaced.id}:{}),preparedBy:actorLabel(actor),...(supplier(actor)&&!actor.agent?{preparedAs:(actor.staff?.role??actor.role) as NonNullable<Order['preparedAs']>}:{}),preparedAt:(await now()).toISOString(),revision}
+  const termsDays=policy?.termsDays??selected.value.termsDays
+  if(offline) {
+   const observed=offline.draft
+   if(observed.termsDays!==undefined&&observed.termsDays!==termsDays)fail('CREDIT_CHANGED',`Payment terms changed from ${observed.termsDays} to ${termsDays} days. Review the current terms before syncing.`)
+   if(observed.creditRevision!==(policy?.revision??null))fail('CREDIT_CHANGED','Credit settings changed. Review the account’s current terms or contact finance before syncing.')
+  }
+  const order:Order={...(campaign?{campaign}:{}),creditPolicySnapshot:creditSignature(policy),...(prebook?{prebook,season:prebook.season.name}:{}),usdConversion:conversionSnapshot(selected,await now()),...(plan?{sellThrough:(({guards,...saved})=>saved)(plan)}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id,accountId:selected.id,accountRevision:selected.revision,customerName:selected.value.name,pierCustomerId:selected.value.pierCustomerId,pierOrigin:(await pierOrigin(env))!,reference:p.reference?text(p.reference,'Customer reference',100):'',...details,...(replaced?.document?{document:replaced.document}:{}),...(p.deliveryLocation?{deliveryLocation:text(p.deliveryLocation,'Delivery location',240)}:{}),...(billTo?{billTo}:{}),...(shipTo?{shipTo}:{}),...(context?{reorderedFrom:context.review.orderId,reorderReview:{fingerprint:context.review.fingerprint,acknowledgedBy:actor.id,acknowledgedAt:(await now()).toISOString(),differences:context.review}}:{}),lines,totalCents,...(selected.value.priceDisplay?{priceDisplay:selected.value.priceDisplay}:{}),...(sheet?{lineSheet:{id:sheet.id,revision:sheet.revision},season:sheet.season}:{}),currency:available.currency,termsDays,status:'draft',...(replaced?{replaces:replaced.id}:{}),preparedBy:actorLabel(actor),...(supplier(actor)&&!actor.agent?{preparedAs:(actor.staff?.role??actor.role) as NonNullable<Order['preparedAs']>}:{}),preparedAt:(await now()).toISOString(),revision}
   const offlineGuards=offline?[
    ...await admitCredit(env,order),
    env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(`credit-policy:${selected.id}`,offline.draft.creditRevision??''),

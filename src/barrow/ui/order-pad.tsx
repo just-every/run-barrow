@@ -84,6 +84,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const visibleRows = collection ? groupStyles(items.filter(item=>collection.skus.includes(item.sku)),currency).rows : rows
   const priceDisplay = catalogue?.storefront?.priceDisplay ?? 'wholesale'
   const currentAccount = catalogue?.account ?? account
+  const termsDays = catalogue?.offline?.termsDays ?? currentAccount.value.termsDays
   const draftCurrency = draft?.currency ?? 'AUD'
   const changes: Record<string, PriceChange> = {}
   for (const line of draft?.lines ?? []) {
@@ -91,8 +92,9 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     if (item && (item.unitCents !== line.unitCents || draftCurrency !== currency)) changes[line.sku] = { from: line.unitCents, to: item.unitCents, currency: draftCurrency }
   }
   const missing = (draft?.lines ?? []).filter(line => catalogue && !items.some(item => item.sku === line.sku))
-  const missingOffline = (review?.prices ?? []).filter(line => catalogue && quantityOf(quantities[line.sku]) > 0 &&
-    !items.some(item => item.sku === line.sku && item.itemId === line.itemId && item.unit === line.unit))
+  const reviewedOffers = (review?.prices ?? []).filter(line => catalogue && quantityOf(quantities[line.sku]) > 0)
+    .map(previous => ({ previous, current: items.find(item => item.sku === previous.sku) }))
+  const missingOffline = reviewedOffers.filter(offer => !offer.current)
   const chosen = items.filter(item => quantityOf(quantities[item.sku]) > 0)
   const units = chosen.reduce((sum, item) => sum + quantityOf(quantities[item.sku]), 0)
   const today = catalogue ? supplierDate(new Date(catalogue.observedAt)) : ''
@@ -148,7 +150,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         setQueueError(pricingProblem || 'Choose between one and 100 lines.')
         return
       }
-      if (!offlineDrafts.save({ ...payload, currency: catalogue.currency, creditRevision: catalogue.offline.creditRevision, prices: offlinePricing }, review?.key)) return
+      if (!offlineDrafts.save({ ...payload, currency: catalogue.currency, creditRevision: catalogue.offline.creditRevision, termsDays: catalogue.offline.termsDays, prices: offlinePricing }, review?.key)) return
       setReview(undefined); setQueueError(''); setValidationAttempt(0)
       setQuantities({}); setAliases({}); setReference(''); setDeliveryLocation(''); setShipToId('')
       setDetails({ requestedDate: '', cancelAfter: '', instructions: '' })
@@ -225,7 +227,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       <div className="br-pad-title">
         <h1>{currentAccount.value.name}{town(currentAccount.value) && <span className="br-pad-town"> · {town(currentAccount.value)}</span>}</h1>
         <div className="br-chips">
-          <span className="br-chip">{money(minimum)} minimum · {terms(currentAccount.value.termsDays)}</span>
+          <span className="br-chip">{money(minimum)} minimum · {terms(termsDays)}</span>
           {catalogue && <span className="br-chip">Pier stock {online ? '' : 'as of '}{clock(catalogue.observedAt)} <span className="br-check" aria-label="observed">✓</span> · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</span>}
         </div>
       </div>
@@ -256,8 +258,12 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     {queueError && <p className="br-pad-status" role="alert">{queueError}</p>}
     {review && <section className="br-pad-status br-card br-stack" aria-label="Review offline draft">
       <h2>Review offline draft{review.reference && ` · ${review.reference}`}</h2>
-      {missingOffline.map(line => <p key={line.sku}>{line.sku} is no longer offered as written. <button type="button" className="br-secondary"
-        onClick={() => setQuantities(current => ({ ...current, [line.sku]: '' }))}>Remove {line.sku}</button></p>)}
+      {missingOffline.map(({ previous: { sku } }) => <p key={sku}>{sku} is no longer offered. <button type="button" className="br-secondary"
+        onClick={() => setQuantities(current => ({ ...current, [sku]: '' }))}>Remove {sku}</button></p>)}
+      {reviewedOffers.map(({ previous, current }) => current && (previous.itemId !== current.itemId || previous.unit !== current.unit) &&
+        <p key={previous.sku}>{previous.sku} now refers to {current.name}, sold by {current.unit}. The saved selling unit was {previous.unit}. Verify the product and quantity before syncing.</p>)}
+      {review.termsDays !== undefined && catalogue?.offline && review.termsDays !== catalogue.offline.termsDays &&
+        <p>Saved terms {terms(review.termsDays)} · Current terms {terms(catalogue.offline.termsDays)}</p>}
       {offlinePricing.map(current => {
         const previous = review.prices.find(line => line.sku === current.sku)
         return previous && (previous.lineCents !== current.lineCents || review.currency !== currency)
@@ -291,7 +297,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         {chosen.length > 0 && (belowMinimum
           ? <span className="br-pill br-pill-warn">Add {money(minimum - total)} to meet {money(minimum)} minimum</span>
           : <span className="br-pill br-pill-good"><span className="br-pill-check" aria-hidden="true">✓</span>Min {money(minimum)} met</span>)}
-        <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(currentAccount.value.termsDays)} from approval</span>
+        <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(termsDays)} from approval</span>
         {draftTotal !== 0 && <span className="br-hand">{`${draftTotal > 0 ? '+' : '−'}${money(Math.abs(draftTotal))} since draft`}</span>}
       </div>
     </>}

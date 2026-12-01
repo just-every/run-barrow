@@ -32,9 +32,12 @@ export async function offlineDraftFixture(t, options = {}) {
  const rep = await activateStaff(h, 'market-rep@example.test', { role: 'rep', accounts: [], warehouses: [], reports: [], discountLimitCents: 0, stockExceptionLimitCents: 0 });
  await h.command('rep.assign', { userId: rep.id, kind: 'territory', target: 'East', reason: 'The rep sells the East.' });
  return {
-  h, rep, available, upstream,
+  h, rep, available, upstream, items,
   async prices(update) {
    cedar = await h.command('account.save', { ...cedar, value: { ...cedar.value, prices: update(cedar.value.prices) } });
+  },
+  async terms(termsDays) {
+   cedar = await h.command('account.save', { ...cedar, value: { ...cedar.value, termsDays } });
   },
  };
 }

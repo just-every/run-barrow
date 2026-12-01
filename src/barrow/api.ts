@@ -305,7 +305,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    let offline:OfflineDraftBasis|undefined
    if(!actor.agent&&url.searchParams.get('offline')==='1') {
     const [policy,settings]=await Promise.all([creditPolicy(env.DB,id),promotionSettings(env.DB)])
-    offline={creditRevision:policy?.revision??null,promotions:settings.offers
+    offline={creditRevision:policy?.revision??null,termsDays:policy?.termsDays??result.account.value.termsDays,promotions:settings.offers
      .filter(offer=>offer.accounts.includes(id)&&(offer.kind==='fixed'?offer.skus.every(sku=>skus.has(sku)):offer.skus.some(sku=>skus.has(sku))))
      .map(offer=>({...offer,accounts:[id],skus:offer.skus.filter(sku=>skus.has(sku))}))}
    }
