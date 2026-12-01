@@ -331,7 +331,7 @@
       "executable": false
     },
     "docs/STAFF.md": {
-      "sha256": "2256cf128163dbbd5ab2a6a81a49c8ca0e5ecce09b9a5f4bdd2d94b5e29ada73",
+      "sha256": "94359be6be39ee65633019a2e49dd83d3b37848445071856aeb0ad2e9d1ed63a",
       "executable": false
     },
     "docs/STOCK-SYNC.md": {
@@ -359,7 +359,7 @@
       "executable": false
     },
     "examples/juniper-legal/README.md": {
-      "sha256": "cf5d8d442db4a6eb4ca19e04a2c1575291414d0b5cd88d66050b3b21afd7462d",
+      "sha256": "f3b2927f5585033ed04a9e93e066b752e957a7a90feb81b736c617a9fee7ac62",
       "executable": false
     },
     "examples/juniper-legal/setup.answers.json": {
