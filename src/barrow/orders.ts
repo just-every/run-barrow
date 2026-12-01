@@ -135,7 +135,8 @@ async function assertCurrentPricing(env:Bindings,actor:Actor,selected:Account,or
  selected=(await orderBuyingProfile(env.DB,actor,selected,order)).selected
  const listingGuards=order.lineSheet?await (await import('./line-sheets')).lookbookOrderListingGuards(env.DB,order.accountId,order.lineSheet.id,order.lines):[]
  const offers=await catalogue(env,selected),date=supplierDate(await now())
- const repriced=applyPromotions(prepareLines(order.lines,offers.items,date,false),(await promotionSettings(env.DB)).offers,selected.id,date)
+ const priced=prepareLines(order.lines,offers.items,date,false)
+ const repriced=order.showProspect?priced:applyPromotions(priced,(await promotionSettings(env.DB)).offers,selected.id,date)
  if(!order.quote&&JSON.stringify(repriced.map(l=>[l.lineCents,l.promotion]))!==JSON.stringify(order.lines.map(l=>[l.lineCents,l.promotion])))fail('PRICE_CHANGED','Promotion eligibility or precedence changed. Prepare a new draft for review.')
  for(const line of order.lines){
   const offer=offers.items.find(item=>item.sku===line.sku),unit=offer?sellingUnits(offer).find(unit=>unit.code===(line.unit??offer.unit)):undefined
@@ -248,6 +249,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   if(order.releaseGroup&&p.revision!==undefined&&p.revision!==order.revision)fail('CHANGED','This release changed. Check its current status and retry.')
   if(order.campaign)await (await import('./campaigns')).campaignRecipient(env,actor,order.campaign.deliveryId)
   if(order.status!=='draft') return order
+  if(order.showProspect && supplier(actor))fail('BUYER_REQUIRED','The approved buyer must confirm and submit this show draft.',403)
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
   requireActiveAccount(selected)
   if(selected.revision!==order.accountRevision) fail('PRICE_CHANGED','The price list or terms changed. Prepare a new draft for review.')
@@ -398,7 +400,15 @@ async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<Retu
  return draft.order
 }
 
+type ProspectDraft = { account: Account; shipTo: NonNullable<Order['shipTo']>; applicationId: string }
+
+export async function prepareProspectDraft(env: Bindings, actor: Actor, prospect: ProspectDraft, p: { reference: string; lines: { sku: string; quantity: number }[] }) {
+ const draft=await buildOrderDraft(env,actor,p,{prospect})
+ return {order:draft.order,statements:orderDraftStatements(env,actor,draft)}
+}
+
 type DraftPreparation = {
+ prospect?: ProspectDraft
  context?: Awaited<ReturnType<typeof reviewReorder>>
  plan?: SellThroughAcceptance
  basis?: {accountRevision:string;currency:string}
@@ -406,8 +416,8 @@ type DraftPreparation = {
  release?: {id:string;available:Awaited<ReturnType<typeof catalogue>>}
 }
 
-export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,plan,basis,release,offline}:DraftPreparation) {
-  const base=context?.selected ?? await account(env.DB,actor,text(p.accountId,'Account'))
+export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,plan,basis,release,offline,prospect}:DraftPreparation) {
+  const base=prospect?.account ?? context?.selected ?? await account(env.DB,actor,text(p.accountId,'Account'))
   const profile=await resolveBuyingProfile(env.DB,actor,base,p.profileId??base.buyingProfile?.id),selected=profile.selected
   requireActiveAccount(selected)
   if(basis&&basis.accountRevision!==base.revision)fail('CHANGED','The account revision changed. Refresh before preparing a draft.')
@@ -433,9 +443,9 @@ export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,pl
    }
    if(offline.draft.currency!==available.currency)fail('PRICE_CHANGED',`The price book now uses ${available.currency}. Review the current prices before syncing.`)
   }
-  const unpromoted=await withVariantAttributes(env.DB,prepareLines(p.lines,available.items,today,!p.prebook).map((line,index)=>({...line,...buyerSku(p.lines[index]),...lineWindow(p.lines[index],today)})))
+  const unpromoted=await withVariantAttributes(env.DB,prepareLines(p.lines,available.items,today,!p.prebook&&!prospect).map((line,index)=>({...line,...buyerSku(p.lines[index]),...lineWindow(p.lines[index],today)})))
   const promotions=await promotionSettings(env.DB)
-  const lines=applyPromotions(unpromoted,promotions.offers,selected.id,today)
+  const lines=prospect?unpromoted:applyPromotions(unpromoted,promotions.offers,selected.id,today)
   if(offline) {
    for(const [index,current] of offlinePrices(lines).entries()) {
     const expected=offline.draft.prices[index]
@@ -451,12 +461,14 @@ export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,pl
   const replaced=p.replaces===undefined?undefined:await readOrder(env.DB,actor,text(p.replaces,'Replaced draft',100))
   if(replaced) {
    requirePerson(actor)
+   if(replaced.showProspect && supplier(actor))fail('BUYER_REQUIRED','The approved buyer must review and confirm this show draft.',403)
    if((replaced.buyingProfile?.id??'')!==(selected.buyingProfile?.id??''))fail('SELLER_MIX','A cart cannot mix buying profiles or sellers. Start a separate cart.')
    if(replaced.accountId!==selected.id) fail('REPLACES','A draft can only be replaced by an order for the same trade account.',400)
    if(!['draft','awaiting-company-approval'].includes(replaced.status)) fail('REPLACES','This draft was already submitted or replaced. Refresh your orders.')
   }
   // ACC-003: the chosen (or default) bill-to and ship-to are copied whole; later location edits never reach this order.
-  const billTo=await locationSnapshot(env.DB,selected,'bill-to',p.billToId),shipTo=await locationSnapshot(env.DB,selected,'ship-to',p.shipToId)
+  const billTo=prospect?undefined:await locationSnapshot(env.DB,selected,'bill-to',p.billToId)
+  const shipTo=prospect?.shipTo??await locationSnapshot(env.DB,selected,'ship-to',p.shipToId)
   await requireCompanyRight(env.DB,actor,selected.id,'purchaser',shipTo?.id)
   if(member&&member.locations!=='all'&&!shipTo)fail('FORBIDDEN','Choose one of your permitted ship-to locations.',403)
   const id=release?.id ?? await nextNumber(env.DB),revision=crypto.randomUUID()
@@ -467,22 +479,22 @@ export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,pl
    if(observed.termsDays!==undefined&&observed.termsDays!==termsDays)fail('CREDIT_CHANGED',`Payment terms changed from ${observed.termsDays} to ${termsDays} days. Review the current terms before syncing.`)
    if(observed.creditRevision!==(policy?.revision??null))fail('CREDIT_CHANGED','Credit settings changed. Review the account’s current terms or contact finance before syncing.')
   }
-  const order:Order={...(available.catalogSeason?{catalogSeason:available.catalogSeason,season:available.catalogSeason.name}:{}),...(campaign?{campaign}:{}),creditPolicySnapshot:creditSignature(policy),...(prebook?{prebook,season:prebook.season.name}:{}),usdConversion:conversionSnapshot(selected,await now()),...(plan?{sellThrough:(({guards,...saved})=>saved)(plan)}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id,accountId:selected.id,accountRevision:selected.revision,customerName:selected.value.name,pierCustomerId:selected.value.pierCustomerId,pierOrigin:(await pierOrigin(env))!,reference:p.reference?text(p.reference,'Customer reference',100):'',...details,...(replaced?.document?{document:replaced.document}:{}),...(p.deliveryLocation?{deliveryLocation:text(p.deliveryLocation,'Delivery location',240)}:{}),...(billTo?{billTo}:{}),...(shipTo?{shipTo}:{}),...(context?{reorderedFrom:context.review.orderId,reorderReview:{fingerprint:context.review.fingerprint,acknowledgedBy:actor.id,acknowledgedAt:(await now()).toISOString(),differences:context.review}}:{}),lines,totalCents,...(selected.value.priceDisplay?{priceDisplay:selected.value.priceDisplay}:{}),...(sheet?{lineSheet:{id:sheet.id,revision:sheet.revision},season:sheet.season}:{}),currency:available.currency,termsDays,status:'draft',...(replaced?{replaces:replaced.id}:{}),preparedBy:actorLabel(actor),...(supplier(actor)&&!actor.agent?{preparedAs:(actor.staff?.role??actor.role) as NonNullable<Order['preparedAs']>}:{}),preparedAt:(await now()).toISOString(),revision}
+  const order:Order={...(prospect?{showProspect:{applicationId:prospect.applicationId}}:{}),...(available.catalogSeason?{catalogSeason:available.catalogSeason,season:available.catalogSeason.name}:{}),...(campaign?{campaign}:{}),creditPolicySnapshot:creditSignature(policy),...(prebook?{prebook,season:prebook.season.name}:{}),usdConversion:conversionSnapshot(selected,await now()),...(plan?{sellThrough:(({guards,...saved})=>saved)(plan)}:{}),...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id,accountId:selected.id,accountRevision:selected.revision,customerName:selected.value.name,pierCustomerId:selected.value.pierCustomerId,pierOrigin:(await pierOrigin(env))!,reference:p.reference?text(p.reference,'Customer reference',100):'',...details,...(replaced?.document?{document:replaced.document}:{}),...(p.deliveryLocation?{deliveryLocation:text(p.deliveryLocation,'Delivery location',240)}:{}),...(billTo?{billTo}:{}),...(shipTo?{shipTo}:{}),...(context?{reorderedFrom:context.review.orderId,reorderReview:{fingerprint:context.review.fingerprint,acknowledgedBy:actor.id,acknowledgedAt:(await now()).toISOString(),differences:context.review}}:{}),lines,totalCents,...(selected.value.priceDisplay?{priceDisplay:selected.value.priceDisplay}:{}),...(sheet?{lineSheet:{id:sheet.id,revision:sheet.revision},season:sheet.season}:{}),currency:available.currency,termsDays,status:'draft',...(replaced?{replaces:replaced.id}:{}),preparedBy:actorLabel(actor),...(supplier(actor)&&!actor.agent?{preparedAs:(actor.staff?.role??actor.role) as NonNullable<Order['preparedAs']>}:{}),preparedAt:(await now()).toISOString(),revision}
   const offlineGuards=offline?[
    ...await admitCredit(env,order),
    env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key=?),'')=? THEN 1 ELSE 0 END").bind(`credit-policy:${selected.id}`,offline.draft.creditRevision??''),
    env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key='promotions'),'')=? THEN 1 ELSE 0 END").bind(promotions.revision??''),
   ]:[]
   const catalogGuard=catalogSeasonGuard(env.DB,selected.id,await now(),available.catalogSeason?.revision)
-  return {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard}
+  return {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard,prospect}
 }
 
 export function orderDraftStatements(env:Bindings,actor:Actor,draft:Awaited<ReturnType<typeof buildOrderDraft>>) {
-  const {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard}=draft
+  const {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard,prospect}=draft
   const {id,revision}=order
   const retired=crypto.randomUUID()
   if(replaced?.releaseGroup)order.releaseGroup=reviewedRelease(replaced).releaseGroup
   const supersede=replaced?[env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify({...replaced,status:'superseded',supersededBy:id,revision:retired}),retired,replaced.id,replaced.revision),changed(env.DB),audit(env.DB,actor,replaced.id,'order.superseded',{accountId:selected.id,orderId:replaced.id,revision:retired,source:'order.prepare',reason:`Replaced by newly reviewed draft ${id}.`}),env.DB.prepare('UPDATE bw_approval_notices SET closed_at=?,closed_reason=? WHERE order_id=? AND closed_at IS NULL').bind(new Date().toISOString(),`Superseded by revised request ${id}; it needs fresh approval at every step.`,replaced.id)]:[]
   const record=offline?{...order,offlineDraft:offline.receipt}:order
-  return [...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),catalogGuard,...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...(share?.guards??[]),...supersede,env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),audit(env.DB,actor,id,'order.prepared',{accountId:selected.id,orderId:id,revision,source:offline?'order.sync-draft':order.releaseGroup?'order.release-confirm':context?'order.reorder':'order.prepare',reason:context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'}),...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[])]
+  return [...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),catalogGuard,...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...(share?.guards??[]),...supersede,env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),audit(env.DB,actor,id,'order.prepared',{accountId:selected.id,orderId:id,revision,source:prospect?'application.approve':offline?'order.sync-draft':order.releaseGroup?'order.release-confirm':context?'order.reorder':'order.prepare',reason:prospect?'Prepared the approved show prospect basket for its buyer to review.':context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'}),...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[])]
 }

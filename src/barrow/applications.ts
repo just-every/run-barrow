@@ -4,9 +4,10 @@ import { readStaffGrant } from './staff-policy'
 import { staffRequestGate } from './staff-access'
 import { boundedJson } from '@runeditrun/rer/modules/portability/http'
 import type { Bindings } from '../auth.server'
-import { current, audit, changed, commit } from './access'
+import { current, audit, changed, commit, digest } from './access'
 import { accountCommand, prepareAccountSave } from './accounts'
-import { applicationLocationStatements } from './application-locations'
+import { normalizedCompanyName } from './account-profile'
+import { applicationLocations } from './application-locations'
 import { applicationDocumentReason } from './application-document-policy'
 import { readDocument } from './documents'
 import { fail, Problem, text, type Actor } from './model'
@@ -14,6 +15,8 @@ import { applicationRow, applicationValue, applicationView, applicationEvent, ap
 import { applicationTaskStatements } from './application-followup'
 import { sendApplicationStatus } from './application-mail'
 import { formToken, spamCheck, applicationsOpen, sendApplicationCode, applicant, verifyApplication } from './application-auth'
+import { requireShowSeller, showProspect, type ShowProspect } from './show-assortments'
+import { prepareProspectDraft } from './orders'
 const json=(value:unknown,headers:Record<string,string>={})=>Response.json(value,{headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}})
 const docStatement=(env:Bindings,id:string,doc:Awaited<ReturnType<typeof readDocument>>,at:string)=>env.DB.prepare('INSERT INTO bw_application_documents VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,doc.name,doc.type,doc.size,doc.sha256,doc.contentBase64,at)
 const rowGuard=(env:Bindings,row:ApplicationRow)=>env.DB.prepare('UPDATE bw_applications SET revision=revision WHERE id=? AND revision=? AND state=?').bind(row.id,row.revision,row.state)
@@ -94,23 +97,79 @@ export async function applicationResponse(request:Request,env:Bindings):Promise<
  }
  return null
 }
+/** Signed-in walk-ups enter the same private intake as the public trade form. */
+export async function captureShowProspect(env: Bindings, actor: Actor, p: any) {
+ requireShowSeller(actor)
+ if (p?.capturedBy !== actor.id) fail('FORBIDDEN', 'Sign in as the rep who captured this prospect.', 403)
+ if (p.consent !== true) fail('CONSENT', 'Consent to application review is required.', 400)
+ const captureId = text(p.captureId, 'Capture ID', 40)
+ if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(captureId)) fail('INPUT', 'Use a unique capture ID.', 400)
+ const id = await digest(`show-prospect:${actor.id}:${captureId}`)
+ const replay = async () => {
+  const saved = await env.DB.prepare('SELECT state FROM bw_application_intake WHERE id=? UNION ALL SELECT state FROM bw_applications WHERE id=?').bind(id,id).first<{state:string}>()
+  if (!saved) return
+  if (saved.state !== 'unverified') return { id, synced: true, delivery: {status:'verified'} }
+  const status = await env.DB.prepare("SELECT json_extract(context_json,'$.deliveryStatus') AS status FROM bw_audit WHERE subject_id=? AND action='application.code-send-result' ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(id).first<{status:string|null}>()
+  return { id, synced: true, delivery: {status:status?.status ?? 'uncertain'} }
+ }
+ await purgeUnverified(env)
+ const previous = await replay()
+ if (previous) return previous
+ if (!applicationsOpen(env)) fail('APPLICATIONS_CLOSED', 'Configure verification mail before syncing show prospects.', 503)
+ const value = applicationValue(p)
+ const show = await showProspect(env.DB, actor, p)
+ const document = await readDocument(p.document, 'A resale certificate photo', 'resale certificate photo')
+ if (document.type === 'application/pdf') fail('DOCUMENT', 'Attach a PNG or JPEG resale certificate photo.', 400)
+ const at = new Date().toISOString(), revision = crypto.randomUUID()
+ try {
+  await commit(env.DB, actor, [
+   env.DB.prepare("INSERT INTO bw_application_intake SELECT ?,?,?,'unverified',NULL,?,? WHERE NOT EXISTS(SELECT 1 FROM bw_audit WHERE subject_id=? AND action='application.show-captured')")
+    .bind(id, JSON.stringify({...value, show, documents: [document]}), revision, at, at, id),
+   changed(env.DB),
+   audit(env.DB, actor, id, 'application.show-captured', {revision, source:'visit.prospect', reason:'Rep synced a walk-up application and private certificate for email verification.'}),
+  ])
+ } catch (error) {
+  const previous = await replay()
+  if (previous) return previous
+  if (await env.DB.prepare("SELECT 1 FROM bw_audit WHERE subject_id=? AND action='application.show-captured'").bind(id).first())
+   fail('CAPTURE_CLOSED', 'This earlier capture expired or was removed. Capture it again only with the prospect’s consent.', 410)
+  throw error
+ }
+ return { id, synced: true, delivery: await sendApplicationCode(env, id, value.email) }
+}
+
 export async function applicationCommand(request:Request,env:Bindings,actor:Actor,type:string,p:any) {
  requireApplicationAccess(actor, true)
  const row=await applicationRow(env.DB,text(p.id,'Application ID')),value=JSON.parse(row.value_json)
  if(row.revision!==p.revision)fail('CHANGED','Refresh this application before reviewing it.')
  if(!['submitted','information requested'].includes(row.state))fail('APPLICATION_STATE','Only verified open applications may be reviewed.')
- const reason=text(p.reason,'Decision reason',1000),matches=await applicationDuplicates(env.DB,row)
- if(JSON.stringify(p.duplicateReviews??[])!==JSON.stringify(matches.map(({id,kind,revision})=>({id,kind,revision}))))fail('DUPLICATE_REVIEW','Review all current account and application matches as separate companies or decline; refresh stale matches.')
+ const reason=text(p.reason,'Decision reason',1000)
  const revision=crypto.randomUUID(),at=new Date().toISOString(),state=type==='application.request-information'?'information requested':type==='application.approve'?'approved':type==='application.decline'?'declined':fail('COMMAND','Unknown application decision.',404)
- // Bind every matching ID/revision and the full directory, including concurrently arriving applications.
+ // Fence the directory from before duplicate detection, including concurrently arriving applications.
  const snapshot=(await env.DB.prepare("SELECT id,revision FROM bw_applications WHERE state IN ('submitted','information requested') ORDER BY id").all<any>()).results
  const accounts=(await env.DB.prepare('SELECT id,revision FROM bw_accounts ORDER BY id').all<any>()).results
+ const matches=await applicationDuplicates(env.DB,row)
+ if(JSON.stringify(p.duplicateReviews??[])!==JSON.stringify(matches.map(({id,kind,revision})=>({id,kind,revision}))))fail('DUPLICATE_REVIEW','Review all current account and application matches as separate companies or decline; refresh stale matches.')
  const guard=(table:string,rows:any[])=>env.DB.prepare(`INSERT INTO bw_guard SELECT CASE WHEN (SELECT json_group_array(json_object('id',id,'revision',revision)) FROM (SELECT id,revision FROM ${table} ${table==='bw_applications'?"WHERE state IN ('submitted','information requested')":''} ORDER BY id))=? THEN 1 ELSE 0 END`).bind(JSON.stringify(rows))
  let accountId:string|null=null,creation:D1PreparedStatement[]=[]
  if(state==='approved') {
-  const saved=await prepareAccountSave(env,actor,{id:p.accountId,value:{...p.account,name:value.name,email:value.email},duplicateReviews:p.accountDuplicateReviews??[],reason})
+  const show: ShowProspect | undefined = value.show
+  const commercial = show ? {
+   pierCustomerId: p.account?.pierCustomerId, termsDays: p.account?.termsDays, minimumCents: p.account?.minimumCents, currency: 'USD',
+   prices: show.lines.map(({sku, unitCents, minQty}) => ({sku, unitCents, minQty})),
+  } : p.account
+  // A reviewed EIN match can have a different name. Native account creation separately checks name and Pier mapping.
+  const accountReviews = show
+   ? matches.filter(match=>match.kind==='account'&&normalizedCompanyName(match.name)===normalizedCompanyName(value.name)).map(({id,revision})=>({id,revision}))
+   : p.accountDuplicateReviews??[]
+  const saved=await prepareAccountSave(env,actor,{id:show?undefined:p.accountId,value:{...commercial,name:value.name,email:value.email},duplicateReviews:accountReviews,reason})
   accountId=saved.record.id
-  creation=[...saved.statements,...applicationLocationStatements(env,actor,accountId,value.locations,at)]
+  const locations=applicationLocations(env,actor,accountId,value.locations,at)
+  creation=[...saved.statements,...locations.statements]
+  if (show) {
+   const draft=await prepareProspectDraft(env,actor,{account:saved.record,shipTo:locations.shipTo,applicationId:row.id},{reference:`Show: ${show.name}`,lines:show.lines})
+   creation.push(...draft.statements)
+  }
  }
  const task=await applicationTaskStatements(env.DB,row,state==='approved'?'approved':state==='declined'?'declined':'information-requested',at,actor.id)
  await commit(env.DB,actor,[rowGuard(env,row),changed(env.DB),guard('bw_accounts',accounts),guard('bw_applications',snapshot),...creation,...task,audit(env.DB,actor,row.id,`application.duplicates-reviewed:${JSON.stringify(matches.map(({id,kind,revision})=>({id,kind,revision})))}`,{revision,source:type,reason:'Supplier reviewed these exact matches without merging or reassigning any identity.'}),env.DB.prepare('UPDATE bw_applications SET state=?,account_id=?,revision=?,updated_at=? WHERE id=?').bind(state,accountId,revision,at,row.id),applicationEvent(env.DB,row.id,state,reason,actor.id,at),audit(env.DB,actor,row.id,`application.${state.replaceAll(' ','-')}`,{...(accountId?{accountId}:{}),revision,source:type,reason})])

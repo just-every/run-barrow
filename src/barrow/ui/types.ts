@@ -10,6 +10,7 @@ export interface Order {
   releaseGroup?: import('../order-releases').ReleaseGroupLink
   shipTo?: import('../locations').LocationSnapshot
   fromReturn?: import("../model").Order["fromReturn"]
+  showProspect?: import("../model").Order["showProspect"]
   prebook?:import("../prebooks").Prebook; prebookRelease?:import("../prebooks").PrebookRelease
   sellThrough?: import("../model").Order["sellThrough"]
   buyingProfile?:import('../buying-profiles').BuyingProfileSnapshot

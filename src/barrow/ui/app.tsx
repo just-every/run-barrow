@@ -275,7 +275,7 @@ export function BarrowApp() {
           {activeTab === 'Company' && companyAdmin && <CompanyRoutes accounts={state.accounts} version={state} busy={busy} run={run}/>}
           {activeTab === 'Accounts' && legacySupplier && <CompanyUsers accounts={state.accounts} version={state} busy={busy} run={run} supplier/>}
           {activeTab === 'Accounts' && legacySupplier && <CompanyRoutes accounts={state.accounts} version={state} busy={busy} run={run}/>}
-          {activeTab === pad && selected && (legacySupplier || staffSelling) && <Visits key={`visits:${selected.id}`} accountId={selected.id} version={state} canSell canHandOff={legacySupplier || staff?.role === 'sales-manager' && staff.warehouses === 'all'} busy={busy} run={run} />}
+          {(legacySupplier || staffSelling) && <div hidden={activeTab !== pad}><Visits seller={{id: state.actor.id, canPublish: legacySupplier}} accountId={activeTab === pad ? selected?.id : undefined} version={state} canSell canHandOff={legacySupplier || staff?.role === 'sales-manager' && staff.warehouses === 'all'} busy={busy} run={run} /></div>}
           {activeTab === 'Orders' && staff?.role === 'operations' && staff.warehouses === 'all' && <Visits version={state} canSell={false} canHandOff busy={busy} run={run} />}
           {activeTab === 'Orders' && !supplier && rights.includes('approver') && <ApprovalNotices version={state} />}
           {activeTab === 'Orders' && legacySupplier && <SeasonalRetirementReview accounts={state.accounts} />}
