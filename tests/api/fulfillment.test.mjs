@@ -1,4 +1,5 @@
 import {proveShipmentTracking} from './shipment-tracking-proof.mjs';
+import {proveStyleImpact} from './style-impact-proof.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -6,6 +7,7 @@ import { once } from 'node:events';
 import { installation, stock, accountValue } from './harness.mjs';
 
 const date = delta => new Date(Date.now() + delta * 86400000).toISOString().slice(0, 10);
+test('ORD-016 previews only open, uninvoiced quantities and counts each prebook release once', proveStyleImpact);
 test('RPT-003: live Pier line fill, dispatch timeliness, open and aging backorders, warehouse evidence and late-line actions stay exact; missing tracking is unknown', async t => {
  const pier = await installation({ pier: true }); t.after(() => pier.close());
  const products = await stock(pier, '24');

@@ -65,6 +65,7 @@ import { dispatchReports } from './report-delivery'
 import { reportMailWebhook } from './report-mail-events'
 import { workspaceOrders, waitingDraft } from './workspace-orders'
 import { searchOrders } from './order-search'
+import { styleImpact } from './style-impact'
 import { readCommissionRules, saveCommissionRules } from './commission-rules'
 import { commissionReport, commissionCsv } from './commission-report'
 import { readConfirmationLayouts, saveConfirmationLayout } from './confirmation-layouts'
@@ -301,6 +302,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const accountRead=/^\/api\/barrow\/accounts\/by-id\/([^/]+)$/.exec(path)
   if(accountRead && request.method==='GET'){const value=await account(env.DB,actor,decodeURIComponent(accountRead[1]));return json(actor.staff&&!['sales-manager','rep'].includes(actor.staff.role)?{...value,value:{...value.value,prices:[]}}:value)}
   if(path==='/api/barrow/orders/search' && request.method==='GET') return json(await searchOrders(env,actor,url.searchParams))
+  if(path==='/api/barrow/orders/style-impact' && request.method==='GET') return json(await styleImpact(env,actor,url.searchParams))
   if(path==='/api/barrow/orders/history' && request.method==='GET') return json(await workspaceOrders(env,actor,url.searchParams))
   const releaseGroup=/^\/api\/barrow\/order-release-groups\/([a-f0-9]{64})$/.exec(path)
   if(releaseGroup&&request.method==='GET')return json(await readReleaseGroup(env,actor,releaseGroup[1]))
