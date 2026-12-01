@@ -50,6 +50,7 @@
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=2/32 pnpm run test:api",
         "BARROW_TEST_SHARD=50/64 pnpm run test:api",
+        "timeout 1200 node --test --test-concurrency=1 tests/journeys/barcode-scanning.test.mjs",
         "node --test --test-concurrency=1 tests/api/offline-draft.test.mjs tests/journeys/offline-draft.test.mjs"
       ]
     },

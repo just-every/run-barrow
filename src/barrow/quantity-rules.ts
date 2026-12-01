@@ -27,6 +27,12 @@ function nearest(q: bigint, rule: Rule) {
  const below = q < first ? undefined : first + (q - first) / period * period
  return { below, above: below === undefined ? first : below + period }
 }
+/** One scan moves a whole-unit cart to its next orderable quantity. */
+export function nextOrderQuantity(current: number, rule: Rule) {
+ if (!rule.casePack && !rule.increment) return String(Math.max(current + 1, rule.minQty))
+ const next = nearest(BigInt(current) * SCALE, rule).above
+ return next === undefined ? undefined : text(next)
+}
 export type QuantityProblem = { reason: string; below?: string; above?: string }
 export function quantityProblem(base: string, rule: Rule, unit = 'units'): QuantityProblem | null {
  const q = micro(base)

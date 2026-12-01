@@ -24,13 +24,19 @@ type Line = { key: string; sku: string; unit: string; quantity: bigint; cart: bi
 const maxLines = 100
 const hidden = (code: string) => `${code} is not on this account’s price list.`
 const deliveryColumns = ['shipToId', 'requestedDate', 'cancelAfter', 'po'] as const
+const emptyQuantity = (value: string) => !value || /^0+(\.0+)?$/.test(value)
+
+function resolveBarcode(offers: Offer[], code: string) {
+ const matches = offers.filter(offer => offer.barcode === code)
+ return matches.length === 1 ? matches[0] : undefined
+}
 
 /** A SKU matches exactly, then ignoring case when that is unambiguous; otherwise a Pier barcode matches exactly. */
 export function resolveCode(offers: Offer[], code: string) {
  const exact = offers.find(offer => offer.sku === code)
  if (exact) return exact
  const folded = offers.filter(offer => offer.sku.toUpperCase() === code.toUpperCase())
- return folded.length === 1 ? folded[0] : offers.find(offer => offer.barcode === code)
+ return folded.length === 1 ? folded[0] : resolveBarcode(offers, code)
 }
 
 function entries(offers: Offer[], p: any): { layout: 'paste' | 'vertical' | 'matrix'; rows: Entry[] } {
@@ -42,9 +48,12 @@ function entries(offers: Offer[], p: any): { layout: 'paste' | 'vertical' | 'mat
  if (at('quantity') >= 0 && (at('sku') >= 0 || at('barcode') >= 0)) return { layout: 'vertical', rows: data.map((row, index) => {
   const sku = get(row, 'sku'), barcode = get(row, 'barcode'), entry: Entry = { ref: String(index + 2), quantity: get(row, 'quantity'), unit: get(row, 'unit') || undefined, buyerSku: get(row, 'buyersku') || undefined }
   if (!sku && !barcode) return { ...entry, error: 'Give a SKU or barcode.' }
-  const bySku = sku ? resolveCode(offers, sku) : undefined, byBarcode = barcode ? offers.find(offer => offer.barcode === barcode) : undefined
-  if (sku && barcode && bySku && byBarcode && bySku !== byBarcode) return { ...entry, code: sku, error: `SKU ${sku} and barcode ${barcode} name different products.` }
-  return { ...entry, code: bySku?.sku ?? byBarcode?.sku ?? (sku || barcode) }
+  if (emptyQuantity(entry.quantity)) return { ...entry, code: sku || barcode }
+  const bySku = sku ? resolveCode(offers, sku) : undefined, byBarcode = barcode ? resolveBarcode(offers, barcode) : undefined
+  const unresolved = sku && !bySku ? sku : barcode && !byBarcode ? barcode : undefined
+  if (unresolved) return { ...entry, code: sku || barcode, error: hidden(unresolved) }
+  if (bySku && byBarcode && bySku !== byBarcode) return { ...entry, code: sku, error: `SKU ${sku} and barcode ${barcode} name different products.` }
+  return { ...entry, code: bySku?.sku ?? byBarcode?.sku }
  }) }
  if (at('style') < 0) fail('CART_CSV', 'Use a header row with sku or barcode and quantity, or a style-by-size order form.', 400)
  const { rows: styles } = groupStyles(offers), sizes = header.map(name => name.trim().toUpperCase()).map(name => name === oneSize.toUpperCase() ? oneSize : name)
@@ -68,14 +77,15 @@ export async function previewCart(selected: Account, offered: Awaited<ReturnType
  const { layout, rows } = entries(offers, p), lines = new Map<string, Line>()
  const add = (offer: Offer, code: string, quantity: bigint, ref?: string, buyerSku?: string) => {
   const key = `${offer.sku}|${code}`, line = lines.get(key) ?? { key, sku: offer.sku, unit: code, quantity: 0n, cart: 0n, refs: [], parts: [] }
-  if (ref) { line.quantity += quantity; line.refs.push(ref); line.parts.push(formatMicro(quantity)); line.buyerSku ??= buyerSku } else line.cart += quantity
+  if (ref) { line.quantity += quantity; line.refs.push(ref); line.parts.push(formatMicro(quantity)) } else line.cart += quantity
+  line.buyerSku ??= buyerSku
   lines.set(key, line)
  }
  const report = rows.map(row => {
   if (skip.has(row.ref)) return { ref: row.ref, input: row.code ?? '', quantity: row.quantity, status: 'left out' as const }
   const problem = (message: string) => ({ ref: row.ref, input: row.code ?? '', quantity: row.quantity, status: 'error' as const, message })
   if (row.error) return problem(row.error)
-  if (!row.quantity || /^0+(\.0+)?$/.test(row.quantity)) return { ref: row.ref, input: row.code ?? '', quantity: row.quantity, status: 'blank' as const }
+  if (emptyQuantity(row.quantity)) return { ref: row.ref, input: row.code ?? '', quantity: row.quantity, status: 'blank' as const }
   const offer = resolveCode(offers, row.code ?? '')
   if (!offer) return problem(hidden(row.code ?? ''))
   const code = row.unit ?? offer.unit, unit = sellingUnits(offer).find(value => value.code === code)
@@ -89,7 +99,7 @@ export async function previewCart(selected: Account, offered: Awaited<ReturnType
  })
  if (mode === 'merge') for (const item of Array.isArray(p.cart) ? p.cart : []) {
   const offer = offers.find(offer => offer.sku === item?.sku), code = item?.unit ?? offer?.unit
-  if (offer && sellingUnits(offer).some(unit => unit.code === code)) add(offer, code, quantityMicro(item.quantity))
+  if (offer && sellingUnits(offer).some(unit => unit.code === code)) add(offer, code, quantityMicro(item.quantity), undefined, typeof item.buyerSku === 'string' ? item.buyerSku : undefined)
  }
  // The buyer's explicit decision per line: a chosen quantity, or "skip" to leave it out.
  const kept = [...lines.values()].filter(line => mode === 'merge' || line.refs.length).flatMap(line => {

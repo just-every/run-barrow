@@ -12,9 +12,11 @@
 .br-pad-pickers label{display:flex;align-items:center;gap:8px;font-weight:500}
 .barrow .br-pad-pickers select{width:auto;min-width:200px;max-width:420px;min-height:36px;padding-block:6px;font-size:14px}
 .br-pad-context{display:flex;align-items:center;font-size:13px;color:var(--br-body)}
-.br-pad-find{display:grid;justify-items:end}
+.br-pad-find{display:grid;justify-items:end;gap:6px}
 .barrow .br-sku input{width:250px;padding-left:38px;background:var(--rer-surface) url('/barrow/search.svg') 12px center/18px no-repeat}
 .br-sku-message{max-width:250px;margin-top:6px!important;padding:6px 10px;border-radius:8px;background:var(--br-ink);color:var(--rer-accent-text);font-size:13px}
+.br-pad-camera{display:grid;gap:6px;width:min(250px,100%);font-size:13px}
+.br-pad-camera video{display:block;width:100%;aspect-ratio:4/3;object-fit:contain;border-radius:8px;background:var(--br-ink)}
 .br-pad-send{grid-area:send;display:grid;justify-items:end;gap:6px;max-width:260px}
 .barrow .br-pad-send button{min-height:48px;padding:12px 22px;font-size:16px}
 .br-pad-send p{text-align:right}

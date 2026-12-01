@@ -4,7 +4,7 @@ import { supplierDate } from '../model'
 import { offlinePrices, type OfflineDraft } from '../offline-draft'
 import { applyPromotions } from '../promotion-pricing'
 import { prepareLines } from '../unit-lines'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
 import { OrderReleasePad } from './order-release-pad'
@@ -14,17 +14,24 @@ import { CartImport, type CartLine } from './cart-import'
 import { SavedLists, type SavedList } from './saved-lists'
 import { StyleCard } from './style-card'
 import { StyleMatrix, cellProblem, quantityId, type PriceChange } from './style-matrix'
-import { quantityProblem } from '../quantity-rules'
+import { nextOrderQuantity, quantityProblem } from '../quantity-rules'
 import { groupStyles, quantityOf, type StyleRow } from './styles'
-import type { Account, Catalogue, Order, RunCommand } from './types'
+import type { Account, Catalogue, CatalogueItem, Order, RunCommand } from './types'
 import { useLocations } from './locations'
 import type { OfflineDraftQueue } from './offline-drafts'
 import { byAgent, clock, money as formatMoney, terms, town, when } from './types'
+import { BarcodeCamera } from './barcode-camera'
 
 interface Props {
   account: Account; accounts: Account[]; supplier: boolean; offlineRep?: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean; offlineDrafts: OfflineDraftQueue
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
+
+interface ScanFeedback { message: string; field?: 'search' | 'scanner' }
+
+// UPC-A and its zero-prefixed EAN-13 representation identify the same tag.
+const barcodeKey = (code: string) => /^0\d{12}$/.test(code) ? code.slice(1) : code
+const barcodeNotFound = 'Code not found. Search by SKU or style instead.'
 
 // The rep's order pad: one account, a large style card beside the size matrix, and the running total always in view.
 export function OrderPad({ account, accounts, supplier, offlineRep=false, canPurchase=true, draft, draftCount, commandError='', run, busy, offlineDrafts, onAccount, onDraft, onPrepared }: Props) {
@@ -47,7 +54,10 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
-  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [{ quantities, scanFeedback }, setCart] = useState<{ quantities: Record<string, string>; scanFeedback?: ScanFeedback }>({ quantities: {} })
+  function setQuantities(update: SetStateAction<Record<string, string>>) {
+    setCart(current => ({ quantities: typeof update === 'function' ? update(current.quantities) : update }))
+  }
   const [reference, setReference] = useState('')
   const [deliveryLocation, setDeliveryLocation] = useState('')
   // ACC-003: blank uses the account's default ship-to; the order keeps a copy of the address.
@@ -58,7 +68,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const [selected, setSelected] = useState('')
   const [collectionId, setCollectionId] = useState('')
   const [sku, setSku] = useState('')
-  const [skuMessage, setSkuMessage] = useState('')
+  const scannerInput = useRef<HTMLInputElement>(null)
   const cells = useRef(new Map<string, HTMLInputElement>())
   const live = useRef(true)
   const { online } = offlineDrafts
@@ -79,6 +89,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
     setValidationAttempt(0)
     setSplitCart(undefined)
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
+    setSku('')
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
   }, [draft?.id, account.id])
 
@@ -115,6 +126,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const lineTotals = offlinePricing.length ? offlinePricing : priced
   const total = lineTotals.reduce((sum,line)=>sum+line.lineCents,0)
   const inactive = (account.value.lifecycle ?? 'active') !== 'active'
+  const canScan = canPurchase && Boolean(catalogue) && !offlineCart && !inactive && !busy && !unitOrder && !importing && !fromList && !listing
   // PRI-003: suggested quantities are offered, never applied; the buyer picks one.
   const corrections = items.flatMap(item => { const quantity = quantityOf(quantities[item.sku]); const problem = quantity > 0 && Number.isSafeInteger(quantity) ? quantityProblem(String(quantity), item) : null; return problem ? [problem.below, problem.above].filter((value): value is string => Boolean(value)).map(value => ({ sku: item.sku, value })) : [] })
   const minimum = currentAccount.value.minimumCents, belowMinimum = chosen.length > 0 && total < minimum
@@ -183,15 +195,54 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       onPrepared()
     }
   }
+  function setScanFeedback(scanFeedback?: ScanFeedback) {
+    setCart(current => ({ ...current, scanFeedback }))
+  }
+  function scanBarcode(code: string, field?: ScanFeedback['field']) {
+    if (!canScan || !code) return
+    const matches = scanMatches(code)
+    if (matches.length !== 1) {
+      setScanFeedback({ message: barcodeNotFound, field })
+      return
+    }
+    const [item] = matches
+    setSelected(rows.find(row => Object.values(row.cells).includes(item))?.key ?? '')
+    setCollectionId('')
+    setCart(current => {
+      const prior = current.quantities[item.sku]
+      const priorProblem = cellProblem(item, prior)
+      if (priorProblem) return { ...current, scanFeedback: { field, message: `${item.sku}: ${priorProblem}` } }
+      const next = nextOrderQuantity(quantityOf(prior), item)
+      const problem = next ? cellProblem(item, next) : 'No quantity meets this SKU’s ordering rules.'
+      if (!next || problem) return { ...current, scanFeedback: { field, message: `${item.sku}: ${problem}` } }
+      return { quantities: { ...current.quantities, [item.sku]: next }, scanFeedback: { message: `${item.sku} added. Cart quantity ${next}.` } }
+    })
+  }
+  function scanMatches(code: string) {
+    const key = barcodeKey(code)
+    return items.filter(item => item.barcode && barcodeKey(item.barcode) === key)
+  }
+  function scanFromKeyboard(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    const input = event.currentTarget
+    scanBarcode(input.value.trim(), 'scanner')
+    input.value = ''
+  }
   function find(event: FormEvent) {
     event.preventDefault()
-    const wanted = sku.trim().toUpperCase()
-    if (!wanted) return
-    // ORD-001: a scanner types a Pier barcode into this field like a keyboard; it finds that item's cell.
-    const item = items.find(value => value.sku.toUpperCase() === wanted) ?? items.find(value => value.barcode === sku.trim())
-    const row = item ? rows.find(value => Object.values(value.cells).includes(item)) : rows.find(value => value.key.toUpperCase() === wanted || value.key.toUpperCase().endsWith(`-${wanted}`))
-    if (!row) { setSkuMessage(`${sku.trim()} is not on this account’s price list.`); return }
-    setSkuMessage(''); setSku(''); setSelected(row.key); setCollectionId('')
+    const code = sku.trim()
+    if (!code) return
+    const wanted = code.toUpperCase()
+    const exactSku = items.find(value => value.sku === code) ?? items.find(value => value.sku.toUpperCase() === wanted)
+    const matches = exactSku ? [] : scanMatches(code)
+    const item = exactSku ?? (matches.length === 1 ? matches[0] : undefined)
+    const row = matches.length > 1 ? undefined : item ? rows.find(value => Object.values(value.cells).includes(item)) : rows.find(value => value.key.toUpperCase() === wanted || value.key.toUpperCase().endsWith(`-${wanted}`))
+    if (!row) {
+      setScanFeedback({ message: barcodeNotFound, field: 'search' })
+      return
+    }
+    setScanFeedback(); setSku(''); setSelected(row.key); setCollectionId('')
     const target=(item ?? row.cells[row.sizes[0]]).sku
     requestAnimationFrame(()=>cells.current.get(target)?.focus())
   }
@@ -246,9 +297,12 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
         {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
       <div className="br-pad-find" role="search">
-        <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={skuMessage ? true : undefined} aria-describedby={skuMessage ? `${prefix}-sku-error` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
-          onChange={event => { setSku(event.target.value); setSkuMessage('') }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
-        {skuMessage && <p id={`${prefix}-sku-error`} className="br-sku-message" role="status">{skuMessage}</p>}
+        <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={scanFeedback?.field === 'search' || undefined} aria-describedby={scanFeedback?.field === 'search' ? `${prefix}-sku-message` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
+          onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
+        {canScan && <label className="br-sku"><span className="br-sr-only">Scan barcode to add</span><input key={draft?.id} ref={scannerInput} aria-invalid={scanFeedback?.field === 'scanner' || undefined} aria-describedby={scanFeedback?.field === 'scanner' ? `${prefix}-sku-message` : undefined}
+          placeholder="Scan barcode to add" autoComplete="off" spellCheck={false} onChange={() => setScanFeedback()} onKeyDown={scanFromKeyboard} /></label>}
+        {canScan && <BarcodeCamera key={draft?.id} onScan={scanBarcode} onClose={() => scannerInput.current?.focus()} />}
+        {scanFeedback && <p id={`${prefix}-sku-message`} className="br-sku-message" role="status">{scanFeedback.message}</p>}
       </div>
       {catalogue?.catalogSeason && <p>Seasonal assortment · {catalogue.catalogSeason.name}</p>}
       {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>setCollectionId(event.target.value)}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>setCollectionId('')}>Show the whole cart</button></p>}</section>}

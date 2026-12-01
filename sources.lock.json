@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "3206e67f38b822c77ae6f1a8d17b7aaf8c637a9240b4e4ba50ee31bcbac0c957",
+      "sha256": "00672b5a9d4aaeca483cde52071c0e4d96517c12f6e8cfd1709fd10f4f845cc4",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "6ae0dc463dd30e0aca9964cb3e5d89604a55520fc4fd21f5bcec2714683f10fe",
+      "sha256": "cc6fa3387156d528ae788856d0352cea02b233a6bf9a7e3c25cb48002a3bcbc5",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "e9d78237cae1e114e57d085c7d74e6c60693c7ce8a35d5cbec86b13e0a4f875e",
+      "sha256": "d33a07db89a01adf7dd4deebebb6b226e689c5462c1cc17a03efa9cd8bcdaa30",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -719,7 +719,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "163829663abbe3ee874957206d12227d84153e3ffc4ad58ff0e912f0d4b5a3f0",
+      "sha256": "4bd94bfabc4788a3c1e4a641ccd112eb450f96add30cdc68d8c61dd5eae0e762",
       "executable": false
     },
     "packaging.json": {
@@ -727,7 +727,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "1d49f3c5d43493baaad04d2ee5bab6f72a47ccea399b86f646589295b4b2a6d3",
+      "sha256": "da0f26a02250d33f2537bcecb64c1df386029961814f0304035e9cd417b4efae",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -771,7 +771,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "8b5dd672471f8b5987ef2f371f7895b86f73279fa767a197f4f0ac2cd39963d2",
+      "sha256": "c1567df2ea067240e31798c90145fe83e25e5908cc6e52fbe8b7ddbf995de116",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -2071,7 +2071,7 @@
       "executable": false
     },
     "src/barrow/cart-import.ts": {
-      "sha256": "5f75c231d262399b5f0a3c660e5a1884607c2ba696ca3d9f23699ae15313fc84",
+      "sha256": "064052409ca6f94370c81bb916e3752a0dec59397149ec0de2fc0c15c7f68811",
       "executable": false
     },
     "src/barrow/catalog-maintenance-http.ts": {
@@ -2655,7 +2655,7 @@
       "executable": false
     },
     "src/barrow/quantity-rules.ts": {
-      "sha256": "d5e4e8e291a6ed475838918ad7db7a3fbcacdf0116c843400dfadd4e4e58c8f1",
+      "sha256": "966026184936477b8f52bea84cbe33f4534058c288349cb1b098bae292b4cfe3",
       "executable": false
     },
     "src/barrow/quote-mail-base.d.mts": {
@@ -2918,6 +2918,10 @@
       "sha256": "608000849189a8cc7353c0857218c47da54514d16c1d72572001d2d36b18a118",
       "executable": false
     },
+    "src/barrow/ui/barcode-camera.tsx": {
+      "sha256": "2c0f2490a2fd86a7fae9b57be706b5609c20c37a2976537888b2ba5597220bce",
+      "executable": false
+    },
     "src/barrow/ui/brandboom-move-in.tsx": {
       "sha256": "1689c2f13c97002e12da3068d4c283d2150e96c75a5a8bc8eca37c0dc73aaee8",
       "executable": false
@@ -3127,7 +3131,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "3c6f0c7d102165fc88ea0caa3bc6215889628d9d9f603085481f892246b1d964",
+      "sha256": "697031c7cb34f1a4556004dfbbb4ac4a6c5d46315461fe9693f004a1541a0598",
       "executable": false
     },
     "src/barrow/ui/order-release-group.tsx": {
@@ -6586,6 +6590,10 @@
       "sha256": "f21a0c2794b2f11f3a9f9ab8ef425d0bfdde88b91736446d8d22760a80b7247b",
       "executable": false
     },
+    "tests/journeys/barcode-scanning.test.mjs": {
+      "sha256": "8e772f5062ed1c52913b78687212e7d3696eb92d1b7216c7b4cf3acb734d0471",
+      "executable": false
+    },
     "tests/journeys/browser-helpers.mjs": {
       "sha256": "3ded4a0fa838df2bc98e6ef2a8c27328aab3ff37c104326ccb6948420300321f",
       "executable": false
@@ -6791,7 +6799,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "1607d380c81fb9c6f0a88020b213bc1bddd7316bdc49d2976aa592f602db438b",
+      "sha256": "d0b3ca460ab2e4037f00f75bda5a4cdc17d1f24de4a7eab46da02ae18cef199f",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
