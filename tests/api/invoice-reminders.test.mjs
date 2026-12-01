@@ -105,6 +105,12 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  await runCron(h);
  assert.deepEqual(await outbox(h), [], 'The send date starts at supplier midnight.');
  await h.configure({BARROW_TEST_CLOCK:'2031-11-03T05:00:00Z'});
+ await h.db.exec("CREATE TRIGGER fail_reminder_outbox BEFORE INSERT ON rer_mail_development_outbox BEGIN SELECT RAISE(ABORT, 'test write failure'); END");
+ await runCron(h);
+ assert.deepEqual(await outbox(h), []);
+ assert.equal((await readReport()).reminders.find(item => item.orderId === eligible).status, 'scheduled');
+ assert.ok(!(await h.api('/api/barrow/audit?orderId=' + eligible)).events.some(event => event.action === 'invoice-reminder.local'));
+ await h.db.exec('DROP TRIGGER fail_reminder_outbox');
  await Promise.all([runCron(h),runCron(h)]);
  await runCron(h);
  const messages = await outbox(h);
@@ -135,6 +141,7 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  assert.ok(!JSON.stringify(exported.invoicereminders).includes(email));
  assert.match(await (await h.request('/api/barrow/export/invoicereminders.csv', finance)).text(), /INV-eligible/);
  assert.equal((await h.api('/api/barrow/export.json', undefined, buyer)).invoicereminders, undefined);
+ assert.deepEqual((await h.api('/api/barrow/export.json', undefined, foreign)).invoicereminders, []);
 
  // The hosted sender uses the same claim and offer even when concurrent cron deliveries overlap.
  await h.configure({AUTH_LOCAL:'false',BARROW_TEST_CLOCK:'2031-11-04T15:00:00Z',MAIL_PROVIDER:'resend'});
@@ -144,10 +151,25 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  assert.equal((await readReport()).reminders.find(item => item.orderId === hostedInvoice).status, 'accepted');
  assert.equal((await taskFor(hostedInvoice)).status, 'open');
 
+ const erasedInvoice = await invoice('erased-contact');
+ const erasedRow = (await readReport()).rows.find(item => item.orderId === erasedInvoice);
+ await h.command('invoice-reminder.schedule', {
+  accountId:'cedar',orderId:erasedInvoice,sourceRevision:erasedRow.sourceRevision,contactId:secondId,sendOn:'2031-11-04',
+ }, finance);
+ await runCron(h);
+ assert.ok((await outbox(h)).some(message => message.deliveryId === 'invoice-reminder:' + erasedInvoice));
+ const member = (await h.api('/api/barrow/company/members?accountId=cedar')).members.find(item => item.userId === secondId);
+ await h.command('company.erase', {memberId:member.id,revision:member.revision,confirm:'ERASE',reason:'Verified personal-data erasure.'});
+ assert.deepEqual((await outbox(h)).map(message => message.deliveryId), ['invoice-reminder:' + eligible]);
+ assert.equal((await readReport()).reminders.find(item => item.orderId === erasedInvoice).status, 'local');
+ assert.equal((await taskFor(erasedInvoice)).status, 'open');
+
  const copy = await installation({ bindings:{BARROW_TEST_CLOCK:'2031-11-06T15:00:00Z',MAIL_PROVIDER:'development'} });
  t.after(() => copy.close());
  await restore(copy, await archive(h));
- assert.equal((await copy.api(reportPath)).reminders.find(item => item.orderId === restoredInvoice).status, 'restored');
+ const restored = await copy.api(reportPath);
+ assert.equal(restored.reminders.find(item => item.orderId === restoredInvoice).status, 'restored');
+ assert.deepEqual(restored.reminders.find(item => item.orderId === eligible), reminders.get(eligible));
  await runCron(copy);
  assert.deepEqual(await outbox(copy), []);
 });

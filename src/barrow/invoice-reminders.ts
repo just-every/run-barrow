@@ -199,6 +199,17 @@ async function closeSettledFollowups(db: D1Database, stamp: string) {
   ])
  }
 }
+function reminderMessage(row: Reminder, basis: Basis, sender: string) {
+ const amount = new Intl.NumberFormat('en-US', {style:'currency',currency:row.currency,currencyDisplay:'code'}).format(row.outstanding_cents / 100)
+ const summary = `Invoice ${row.invoice_number} was due on ${basis.dueOn}. Outstanding balance: ${amount}.`
+ const instructions = 'Sign in to Barrow to review your account statement and manage billing email preferences.'
+ return {
+  deliveryId: taskId(row.order_id), from: sender, to: [basis.email!],
+  subject: 'Overdue Barrow invoice ' + row.invoice_number, headers: {},
+  text: summary + '\n\n' + instructions,
+  html: '<p>' + summary.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`) + '</p><p>' + instructions + '</p>',
+ }
+}
 export async function dispatchInvoiceReminders(env: Bindings) {
  const db = env.DB, at = await now(), stamp = at.toISOString()
  if (env.RER_DEMO === '1') return
@@ -215,42 +226,42 @@ export async function dispatchInvoiceReminders(env: Bindings) {
   const basis = snapshot ? JSON.parse(snapshot) as Basis : null
   const blocked = stopReason(basis, today, row)
   if (!blocked && (!env.MAIL_FROM || !local && !hosted)) continue
-  const revision = crypto.randomUUID(), reason = blocked ?? 'Submission claimed. Delivery is unknown until the sender responds.'
-  const [claim] = await db.batch([
-   db.prepare(`UPDATE bw_invoice_reminders SET status=?,reason=?,revision=?,updated_at=? WHERE order_id=? AND revision=?
-    AND status='scheduled' AND (${basisQuery}) IS ?`)
-    .bind(blocked ? 'stopped' : 'uncertain', reason, revision, stamp, row.order_id, row.revision, ...args, snapshot),
-   systemAudit(db, row, revision, blocked ? 'invoice-reminder.stopped' : 'invoice-reminder.claimed', reason),
-  ])
-  if (blocked || !claim.meta.changes) continue
-  const amount = new Intl.NumberFormat('en-US', {style:'currency',currency:row.currency,currencyDisplay:'code'}).format(row.outstanding_cents / 100)
-  const summary = `Invoice ${row.invoice_number} was due on ${basis!.dueOn}. Outstanding balance: ${amount}.`
-  const instructions = 'Sign in to Barrow to review your account statement and manage billing email preferences.'
-  const message = {
-   deliveryId: taskId(row.order_id), from: env.MAIL_FROM!, to: [basis!.email!],
-   subject: 'Overdue Barrow invoice ' + row.invoice_number, headers: {},
-   text: summary + '\n\n' + instructions,
-   html: '<p>' + summary.replace(/[&<>"']/g, character => `&#${character.charCodeAt(0)};`) + '</p><p>' + instructions + '</p>',
+  const revision = crypto.randomUUID()
+  const status = blocked ? 'stopped' : local ? 'local' : 'uncertain'
+  const reason = blocked ?? (local ? 'Recorded in the private local outbox.' : 'Submission claimed. Delivery is unknown until the sender responds.')
+  const update = db.prepare(`UPDATE bw_invoice_reminders SET status=?,reason=?,revision=?,updated_at=? WHERE order_id=? AND revision=?
+   AND status='scheduled' AND (${basisQuery}) IS ?`)
+   .bind(status, reason, revision, stamp, row.order_id, row.revision, ...args, snapshot)
+  const event = systemAudit(db, row, revision, 'invoice-reminder.' + (status === 'uncertain' ? 'claimed' : status), reason)
+  if (!blocked && local) {
+   // Reuse the outbox's validation and retention in the same D1 batch as the claim.
+   // A stale claim or failed capture rolls back the status, audit and message together.
+   const outbox = createD1DevelopmentOutbox({db: {
+    prepare: sql => db.prepare(sql),
+    batch: async statements => (await db.batch([
+     update, event, changed(db), ...statements as D1PreparedStatement[], db.prepare('DELETE FROM bw_guard'),
+    ])).slice(3, -1),
+   }})
+   try { await outbox.put(reminderMessage(row, basis!, env.MAIL_FROM!)) }
+   catch { /* A rolled-back local write remains eligible for the next scheduled run. */ }
+   continue
   }
-  let status: Reminder['status'] = 'uncertain', result = 'The sender outcome is unknown. Review the follow-up before contacting the buyer again.'
+  const [claim] = await db.batch([update, event])
+  if (blocked || !claim.meta.changes) continue
+  let outcomeStatus: Reminder['status'] = 'uncertain', result = 'The sender outcome is unknown. Review the follow-up before contacting the buyer again.'
   try {
-   if (local) {
-    await createD1DevelopmentOutbox({db}).put(message)
-    status = 'local'; result = 'Recorded in the private local outbox.'
-   } else {
-    const sent = await operatorMail(env)?.send(message)
-    if (sent?.status === 'accepted') {
-     status = 'accepted'; result = 'The mail provider accepted the reminder.'
-    } else if (sent?.status === 'rejected' || sent?.status === 'rate_limited') {
-     status = 'failed'; result = 'The mail provider did not accept the reminder. Review the follow-up.'
-    }
+   const sent = await operatorMail(env)?.send(reminderMessage(row, basis!, env.MAIL_FROM!))
+   if (sent?.status === 'accepted') {
+    outcomeStatus = 'accepted'; result = 'The mail provider accepted the reminder.'
+   } else if (sent?.status === 'rejected' || sent?.status === 'rate_limited') {
+    outcomeStatus = 'failed'; result = 'The mail provider did not accept the reminder. Review the follow-up.'
    }
   } catch { /* An interrupted submission is never automatically repeated. */ }
   const outcome = crypto.randomUUID()
   await db.batch([
    db.prepare('UPDATE bw_invoice_reminders SET status=?,reason=?,revision=?,updated_at=? WHERE order_id=? AND revision=?')
-    .bind(status, result, outcome, (await now()).toISOString(), row.order_id, revision),
-   systemAudit(db, row, outcome, 'invoice-reminder.' + status, result),
+    .bind(outcomeStatus, result, outcome, (await now()).toISOString(), row.order_id, revision),
+   systemAudit(db, row, outcome, 'invoice-reminder.' + outcomeStatus, result),
   ])
  }
 }

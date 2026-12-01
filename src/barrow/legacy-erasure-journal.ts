@@ -48,6 +48,8 @@ export async function replayLegacyErasure(env:Bindings,operation:LegacyErasure,f
   put('DELETE FROM bw_order_notice_reads WHERE user_id=?',id)
   put('DELETE FROM bw_order_notice_preferences WHERE user_id=?',id)
   put('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?',accountId,id)
+  put(`DELETE FROM rer_mail_development_outbox WHERE json_extract(message,'$.deliveryId') IN (
+   SELECT 'invoice-reminder:'||order_id FROM bw_invoice_reminders WHERE account_id=? AND contact_id=?)`,accountId,id)
   put('UPDATE bw_invoice_reminders SET contact_id=NULL WHERE account_id=? AND contact_id=?',accountId,id)
   for(const table of ['bw_stock_watches','bw_stock_notices'])put(`DELETE FROM ${table} WHERE user_id=?`,id)
   put("DELETE FROM rer_mail_event_receipts WHERE event_namespace='quotes' AND json_extract(event_json,'$.providerMessageId') IN (SELECT provider_message_id FROM bw_quote_mail WHERE recipient_id=?)",id)

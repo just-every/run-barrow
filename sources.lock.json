@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "cd6c072ae51e72f30d59f7cede3609eb66dada89bbe4bfea62642fe9677a5acf",
+      "sha256": "cb0b958b0fe839618fc230fc9c427ce61680ba9bb19d21aaae85d7040bddd05d",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "1396cbac9a1dafd82f05167f4227a393670c07b1da0590c3adfbc58ceba3d30a",
+      "sha256": "cc302d2a2d87dfe88c9b520ea382b0224d2c25fe883ca3598f193f46ee7a49b6",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "41ffa3bdc554b28dbe8dd133d0be6c771e8a76acfabeafc0ec11aa60a1947963",
+      "sha256": "b5b9bfb9aaf29551720de6966028c738d7a7968f957cef1f60f8d55237f2d462",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -1815,7 +1815,7 @@
       "executable": false
     },
     "src/barrow/account-erasure.ts": {
-      "sha256": "f84d6cef375c15d55f50ffd79d630711323837575a1d9abc067b58f6d240b207",
+      "sha256": "08b09f4df9ac2a1a321b027ec7a6347d530cd9d0496272fe74b7157b08c10882",
       "executable": false
     },
     "src/barrow/account-followup-sources.ts": {
@@ -2107,7 +2107,7 @@
       "executable": false
     },
     "src/barrow/company-members.ts": {
-      "sha256": "bfd502d3f6ec1c0d8ab8b58b31593dec4c92ae31fd31faee0bffe936c8a53e28",
+      "sha256": "3ec2be714b3ad02c0c2b3ce88953aaa7b0e17e00fce44c004a8186a0180774cb",
       "executable": false
     },
     "src/barrow/company-policy.ts": {
@@ -2455,7 +2455,7 @@
       "executable": false
     },
     "src/barrow/invoice-reminders.ts": {
-      "sha256": "21255da5cdcdc18ec6df4311caa9939f8a0b7a9ee8c4c6e8aa2988b9f5b1223c",
+      "sha256": "85390d571394a8c2061f9b721fb8bf1cad0e0f46c06098e83bf757b4db1bec3a",
       "executable": false
     },
     "src/barrow/invoice.ts": {
@@ -2463,7 +2463,7 @@
       "executable": false
     },
     "src/barrow/legacy-erasure-journal.ts": {
-      "sha256": "9858fde1ab5bdf70f500f732f775837da549d4bad8efbfc505f3560d642ec685",
+      "sha256": "8832a85a76873e50970d330e8d9d3560fed5a5b4a58057f015715e671e145197",
       "executable": false
     },
     "src/barrow/line-sheets.ts": {
@@ -6127,7 +6127,7 @@
       "executable": false
     },
     "tests/api/invoice-reminders.test.mjs": {
-      "sha256": "0a7f60333cbe7548d9370c593f4ac1259902c55aacedcf5476c6c82187914db6",
+      "sha256": "00ad4ac69fb051affc149731d25143e0b9180b41980772cb9829fc582f29f916",
       "executable": false
     },
     "tests/api/line-sheet-fixture.mjs": {
