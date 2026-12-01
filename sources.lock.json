@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d4cf15d8b232b9d7210076617d86db67efc766b852c9ac4fcb9b0c45ab861e79",
+      "sha256": "41ffa4249ec0cafe9a5d9ee50337476ceedf43aa6330a13810cf9a192c4db18d",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "5b3897f7271a196d2636ee84108d02bb472d89703a96e2819d6df821f89454f3",
+      "sha256": "9c15e5b33a9e0acca79fc6f1e27bf8a514680e53e2746f387d4dc6522a96d11b",
       "executable": false
     },
     "DEMO.md": {
@@ -207,7 +207,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "5baaa51ebfc9cf26e3689cdeb74002d79c651ec833e3a163d38c9fd434840f3d",
+      "sha256": "1f28b7fe0848a19a967fba7f90aa4516fefbed51d4e3a260dcf6f3c7579237a5",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -271,7 +271,7 @@
       "executable": false
     },
     "docs/ORDER-SEARCH.md": {
-      "sha256": "5672476c25d21eb455e898333adbcf96680a000f61b99198efde7241bf5284ab",
+      "sha256": "b71a57bda021c8d9a80382a477b856d8b7f9559f30c6d1ec9cc4c766fdc92b9d",
       "executable": false
     },
     "docs/ORDERS.md": {
@@ -323,7 +323,7 @@
       "executable": false
     },
     "docs/SHIPMENT-TRACKING.md": {
-      "sha256": "2a972c50bd8237fd109f3724a6a221c214d046681ba67269f006ded03306b29c",
+      "sha256": "ffa07667932585c1126c14d742425556d50a706bcece8185549cebf827079636",
       "executable": false
     },
     "docs/SOURCES.md": {
@@ -391,7 +391,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "9256001755c930963344338f80aeb8daf925778bd3e9202c0acafdac654a2657",
+      "sha256": "54157339040e1b5895fb96e517686a7118d121fdabb1727e4ea0d4a561390188",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -736,6 +736,10 @@
     },
     "migrations/core/0086_resale_certificates.sql": {
       "sha256": "1b84b6870128329dc777a52bcbc11f033155deedc9f87b9fbe7cf368c1efe504",
+      "executable": false
+    },
+    "migrations/core/0087_tracking_number_search.sql": {
+      "sha256": "d4f4299e54985e7e51a970c36a5ac10b03c8b4da4a84fa87a29485356149cb17",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -2607,7 +2611,7 @@
       "executable": false
     },
     "src/barrow/order-search.ts": {
-      "sha256": "91efbeff0fb9272511986d8ec433f10575d9052687c23b4a4a69bb44df7b8379",
+      "sha256": "d1c739dad298c33685b825dae98670c80cd89fc687270a07f23a6a3cfe97e4db",
       "executable": false
     },
     "src/barrow/orders.ts": {
@@ -3215,7 +3219,7 @@
       "executable": false
     },
     "src/barrow/ui/order-search.tsx": {
-      "sha256": "25fc9ff4420195cdb9c441432549cc35a426cdaa9365e747877b1f88f522342f",
+      "sha256": "095164d2e56955e8b48e1527f961cdf4ed3608c3a696e813033cd0faa5f1d2fc",
       "executable": false
     },
     "src/barrow/ui/order-shipping.tsx": {
@@ -6439,7 +6443,7 @@
       "executable": false
     },
     "tests/api/order-search.test.mjs": {
-      "sha256": "a38e329e3d9cd289759f7409dcba3537a39c0234da1a8578200750b7377aee6c",
+      "sha256": "7a066050c217275abff290fd395319d83c358ebe85276420eb24e59d7ad76628",
       "executable": false
     },
     "tests/api/payment-promises.test.mjs": {
@@ -6735,7 +6739,7 @@
       "executable": false
     },
     "tests/journeys/confirmations.test.mjs": {
-      "sha256": "6049bb5a74e9b19d7b2bd93ac8cb9d44a5c30522d15278114aebcd808d20c107",
+      "sha256": "d73c3e7dfc1e622e70c922383699ebc8aadd43b766ef5a1404b6143592eb11b6",
       "executable": false
     },
     "tests/journeys/connector-review.test.mjs": {
@@ -6834,6 +6838,10 @@
       "sha256": "527ab8cf4cab1c9ca6766146261f7f24fa92011a53201eb4ab0ab177e66bfa29",
       "executable": false
     },
+    "tests/journeys/order-search.test.mjs": {
+      "sha256": "07adb13845120bfd900fc03f7be2cde63cdb6d213776ee2762e8b9f28b3a4d34",
+      "executable": false
+    },
     "tests/journeys/payment-promises.test.mjs": {
       "sha256": "aefa944dd3136d015cfe6fd85d2c9fc58a6723bcb413f61962937eea0a13f62a",
       "executable": false
@@ -6923,7 +6931,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "917a4f4fd02adaf228d5747516566727d5676b28ee5708f1c752846c9143d098",
+      "sha256": "ecb5f9d91fcbf82179d2bfcf2b23a5681c198d6440c0fa4d368c7e803ed7e61c",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

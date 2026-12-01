@@ -526,6 +526,12 @@
       "name": "0086_resale_certificates.sql",
       "sha256": "1b84b6870128329dc777a52bcbc11f033155deedc9f87b9fbe7cf368c1efe504",
       "sql": "CREATE TABLE bw_resale_certificates (\n id TEXT PRIMARY KEY,\n account_id TEXT NOT NULL,\n reference TEXT NOT NULL,\n state TEXT NOT NULL,\n effective_on TEXT NOT NULL,\n expires_on TEXT NOT NULL CHECK(expires_on >= effective_on),\n ship_to_ids TEXT NOT NULL CHECK(json_valid(ship_to_ids)),\n registered_by TEXT NOT NULL,\n registered_at TEXT NOT NULL,\n revision TEXT NOT NULL,\n review_status TEXT NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending','approved','declined')),\n reviewed_by TEXT,\n reviewed_at TEXT,\n review_reason TEXT\n);\nCREATE INDEX bw_resale_certificates_account ON bw_resale_certificates(account_id, state);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0087_tracking_number_search.sql",
+      "sha256": "d4f4299e54985e7e51a970c36a5ac10b03c8b4da4a84fa87a29485356149cb17",
+      "sql": "-- RPT-006: exact, ASCII case-insensitive lookup of a recorded parcel number.\nCREATE INDEX bw_tracking_code ON bw_tracking_packages(lower(json_extract(value_json,'$.code')));\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

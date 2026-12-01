@@ -2,6 +2,8 @@
 
 Open Package tracking on an accepted order. Supplier sales managers and operations staff may link an existing EasyPost tracker to an acknowledged Pier shipment within their current account and warehouse grant. Buyers can read packages for orders they can already open and report a missing package. Agents cannot bind, refresh or dispute packages.
 
+Use [operational order search](ORDER-SEARCH.md) in Orders to find a recorded parcel and its order by tracking number, including when the original provider is offline.
+
 The installation owner provisions `EASYPOST_API_KEY` as a private optional Worker secret. It is never a public variable, browser field, archive entry or export. The adapter makes an authenticated GET to the fixed EasyPost tracker endpoint, refuses redirects and bounds the response to five seconds and 256 KiB. This feature reads existing trackers; label purchase, carrier enrollment, label voiding and live provider qualification belong to SHIP-002.
 
 Use `GET /api/barrow/orders/<order-id>/tracking` to read packages and source availability. Submit these commands through `POST /api/barrow/commands`:

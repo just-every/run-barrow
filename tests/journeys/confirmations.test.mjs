@@ -94,7 +94,7 @@ async function verifyFixedDeposit(t) {
  await expect(card.getByText('submitted',{exact:true})).toBeVisible();
 }
 
-test('owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone',async t=>{
+async function verifySeasonalMatrix(t) {
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,season=`Spring ${year}`;
  const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
  const owner=await signedContext(browser,h);t.after(()=>owner.close());const page=await owner.newPage();await app(page,h);
@@ -154,7 +154,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  const matrix=csvRows(await readFile(await matrixFile.path(),'utf8'));
  assert.equal(matrix.rows.reduce((sum,row)=>sum+['S','M','3XL'].reduce((qty,size)=>qty+Number(row[size]||0),0),0),11);
  await shot(page,bulk,'confirmation-matrix-layout');
-});
+}
 
 async function verifySeasonalCommitment(t) {
  const {prebookFixture}=await import('../api/prebook-fixture.mjs');
@@ -205,6 +205,7 @@ test('Seasonal commitments and invoice delivery in Orders', async t => {
  await runScenarios(t, [
   ['supplier sends an issued invoice from Orders and sees its send status after reload', verifyInvoiceDelivery],
   ['buyer books a spring season with a deposit and two windows; supplier closes intake, releases once and records a delayed style visible to buyer and operations', verifySeasonalCommitment],
+  ['owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone', verifySeasonalMatrix],
   ['supplier publishes a fixed deposit and buyer reviews both dated balances before submitting a prebook', verifyFixedDeposit],
  ]);
 });

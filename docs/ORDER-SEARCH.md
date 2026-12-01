@@ -1,12 +1,20 @@
 # Operational order search (RPT-006 partial)
 
 In Orders, open **Operational order search**. Enter company, PO reference,
-external order ID or SKU and press **Search**. Filters combine with AND;
-multiple identities within one field combine with OR. Text is a literal
+external order ID, SKU or tracking number and press **Search**. Filters combine
+with AND; multiple identities within one field combine with OR. Company, PO,
+external order ID and SKU use a literal
 substring, with ASCII case folding: `%`, `_` and quotes have no wildcard or SQL
 meaning. Company matches the order's recorded customer name or the current
 account name. External order ID matches the recorded Pier order ID, Pier
 reference or issued invoice number. SKU matches recorded order lines.
+
+Tracking number matches the full recorded parcel number with ASCII case folding
+and ignores leading and trailing whitespace. Each order appears once and shows
+its matching parcels with carrier, recorded number, Pier shipment and parcel
+ID. Buyers see parcels on orders they can open. Warehouse-scoped staff see only
+parcels with at least one recorded source warehouse and with every source
+warehouse in their current grant. Restored records are searchable as history.
 
 Each page contains at most 25 summaries. Next and Previous retain the applied
 filters even if the form has been edited. Newest/oldest sort by recorded
@@ -16,22 +24,25 @@ reads the current database, so a concurrent order change can move a row between
 pages. Superseded drafts are excluded. No full order bodies or attachments are
 loaded for a search page. Expand a result to fetch that exact order through its
 ordinary authorized door and inspect its lines, revision, timeline and
-confirmation references. Existing owner/admin and exact account-buyer scope
-apply; agents cannot use this person-only search.
+confirmation references. The same account, role and buyer-location scope applies
+as for order search generally. Agents cannot use this person-only search.
 
-`GET /api/barrow/orders/search` takes `company`, `po`, `externalId`, `sku`,
+`GET /api/barrow/orders/search` takes `company`, `po`, `externalId`, `sku`, `trackingNumber`,
 `sort` (`newest`, `oldest`, `ship-asc`, `ship-desc`) and `page` (1–999999).
 Search fields accept at most 160 characters. The response contains `rows`,
-`page`, `pageSize` and `hasNext`; private results use `Cache-Control: no-store`.
+`page`, `pageSize` and `hasNext`. Each row contains `matchingParcels`, which is
+empty for searches without a tracking number. Private results use
+`Cache-Control: no-store`.
 Amounts retain their recorded ISO currency and integer cents, including legacy
 AUD. Searching does not read an upstream provider or change any commercial fact.
 
 The named RPT-006 HTTP journey seeds 400 companies and 20,000 historical orders
 across three seasonal date cohorts, and measures twenty first-page requests
-per PO, SKU and ship-window sort against the two-second p95 requirement. It
-also exercises combined filters, literal input, stable tie ordering, buyer
-isolation, agent/anonymous refusal, empty and invalid requests, and source
-record reconciliation. This is test data, never application data.
+per PO, SKU, tracking number and ship-window sort against the two-second p95
+requirement. It also exercises combined filters, literal input, stable tie
+ordering, account and warehouse isolation, agent/anonymous refusal, empty and
+invalid requests, and source record reconciliation. The browser journey checks
+parcel lookup and order detail at desktop and phone widths.
 
 The original workspace and order history are also bounded. `GET /api/barrow/state`
 returns at most 25 order bodies in `orders` and page metadata/counts in
@@ -66,9 +77,9 @@ Saved monthly sales and invoice-aging definitions, exact-staff delivery, frozen
 source-linked downloads and revocation now ship in **Data → Saved monthly reports**.
 See [Scheduled reports](SCHEDULED-REPORTS.md) for the recipient checks and schedule.
 
-RPT-006 remains partial. Carrier tracking search and its performance point,
-broader report types and functional finance/rep recipient
-acceptance remain missing. There is no connected carrier tracking source.
+RPT-006 remains partial. Broader report types and functional finance/rep
+recipient acceptance remain open. Live carrier qualification is tracked in
+SHIP-002.
 
 
 Account cards and selectors also page the directory. `GET /api/barrow/accounts`

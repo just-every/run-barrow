@@ -92,6 +92,7 @@
         "node scripts/edition-authoring/cli.mjs check",
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=4/4 pnpm run test:api",
+        "node --test --test-concurrency=1 tests/journeys/order-search.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-order-followthrough-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/return-claims.test.mjs"
       ]
     },
