@@ -1,5 +1,8 @@
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
+import { offlinePrices, type OfflineDraft } from '../offline-draft'
+import { applyPromotions } from '../promotion-pricing'
+import { prepareLines } from '../unit-lines'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
@@ -13,15 +16,16 @@ import { quantityProblem } from '../quantity-rules'
 import { groupStyles, quantityOf, type StyleRow } from './styles'
 import type { Account, Catalogue, Order, RunCommand } from './types'
 import { useLocations } from './locations'
+import type { OfflineDraftQueue } from './offline-drafts'
 import { byAgent, clock, money as formatMoney, terms, town, when } from './types'
 
 interface Props {
-  account: Account; accounts: Account[]; supplier: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean
+  account: Account; accounts: Account[]; supplier: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean; offlineDrafts: OfflineDraftQueue
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
 
 // The rep's order pad: one account, a large style card beside the size matrix, and the running total always in view.
-export function OrderPad({ account, accounts, supplier, canPurchase=true, draft, draftCount, commandError='', run, busy, onAccount, onDraft, onPrepared }: Props) {
+export function OrderPad({ account, accounts, supplier, canPurchase=true, draft, draftCount, commandError='', run, busy, offlineDrafts, onAccount, onDraft, onPrepared }: Props) {
   const prefix = useId()
   const [validationAttempt, setValidationAttempt] = useState(0)
   const currency=account.value.currency??'USD'
@@ -35,6 +39,8 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   // ORD-007 buyer SKU aliases carried in from an upload, kept as written on each line.
   const [aliases,setAliases] = useState<Record<string,string>>({})
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
+  const [review, setReview] = useState<OfflineDraft>()
+  const [queueError, setQueueError] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
@@ -52,18 +58,21 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const [skuMessage, setSkuMessage] = useState('')
   const cells = useRef(new Map<string, HTMLInputElement>())
   const live = useRef(true)
+  const { online } = offlineDrafts
+  const queued = offlineDrafts.entries.filter(({ payload }) => payload.accountId === account.id && payload.profileId === account.buyingProfile?.id)
   useEffect(() => {
     live.current = true
     let current = true
     setLoading(true); setError(''); setCatalogue(null)
-    void request<Catalogue>(`/api/barrow/catalogue?${new URLSearchParams({accountId:account.id,...(account.buyingProfile?{profileId:account.buyingProfile.id}:{})})}`)
+    void request<Catalogue>(`/api/barrow/catalogue?${new URLSearchParams({accountId:account.id,...(canPurchase?{offline:'1'}:{}),...(account.buyingProfile?{profileId:account.buyingProfile.id}:{})})}`)
       .then(data => { if (current) setCatalogue(data) })
       .catch(error => { if (current) setError(errorMessage(error)) })
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false; live.current = false }
-  }, [account.id, refresh])
+  }, [account.id, canPurchase, refresh])
   // Opening a draft fills the pad with its quantities; a new order starts empty.
   useEffect(() => {
+    if (review) return
     setValidationAttempt(0)
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
@@ -75,6 +84,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const visibleRows = collection ? groupStyles(items.filter(item=>collection.skus.includes(item.sku)),currency).rows : rows
   const priceDisplay = catalogue?.storefront?.priceDisplay ?? 'wholesale'
   const currentAccount = catalogue?.account ?? account
+  const termsDays = catalogue?.offline?.termsDays ?? currentAccount.value.termsDays
   const draftCurrency = draft?.currency ?? 'AUD'
   const changes: Record<string, PriceChange> = {}
   for (const line of draft?.lines ?? []) {
@@ -82,13 +92,25 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     if (item && (item.unitCents !== line.unitCents || draftCurrency !== currency)) changes[line.sku] = { from: line.unitCents, to: item.unitCents, currency: draftCurrency }
   }
   const missing = (draft?.lines ?? []).filter(line => catalogue && !items.some(item => item.sku === line.sku))
+  const reviewedOffers = (review?.prices ?? []).filter(line => catalogue && quantityOf(quantities[line.sku]) > 0)
+    .map(previous => ({ previous, current: items.find(item => item.sku === previous.sku) }))
+  const missingOffline = reviewedOffers.filter(offer => !offer.current)
   const chosen = items.filter(item => quantityOf(quantities[item.sku]) > 0)
   const units = chosen.reduce((sum, item) => sum + quantityOf(quantities[item.sku]), 0)
-  let pricingProblem=''
-  const priced = chosen.flatMap(item=>{try{return [{sku:item.sku,...priceLine(quantityOf(quantities[item.sku]),item.unitCents,item.pricing,supplierDate(new Date(catalogue!.observedAt)))}]}catch(error){pricingProblem=error instanceof Error?error.message:'Check quantities.';return []}})
-  const total = priced.reduce((sum,line)=>sum+line.lineCents,0)
-  const inactive = (account.value.lifecycle ?? 'active') !== 'active'
+  const today = catalogue ? supplierDate(new Date(catalogue.observedAt)) : ''
+  const offlineCart = !online || Boolean(review)
+  const padCart: CartLine[] = chosen.map(item => ({ sku: item.sku, quantity: quantityOf(quantities[item.sku]), ...(aliases[item.sku] ? { buyerSku: aliases[item.sku] } : {}) }))
   const invalid = items.some(item => cellProblem(item, quantities[item.sku]))
+  let pricingProblem=''
+  const priced = chosen.flatMap(item=>{try{return [{sku:item.sku,...priceLine(quantityOf(quantities[item.sku]),item.unitCents,item.pricing,today)}]}catch(error){pricingProblem=error instanceof Error?error.message:'Check quantities.';return []}})
+  let offlinePricing: OfflineDraft['prices'] = []
+  if (offlineCart && catalogue?.offline && chosen.length && !invalid) {
+    try { offlinePricing = offlinePrices(applyPromotions(prepareLines(padCart, items, today, false), catalogue.offline.promotions, account.id, today)) }
+    catch (cause) { pricingProblem ||= errorMessage(cause) }
+  }
+  const lineTotals = offlinePricing.length ? offlinePricing : priced
+  const total = lineTotals.reduce((sum,line)=>sum+line.lineCents,0)
+  const inactive = (account.value.lifecycle ?? 'active') !== 'active'
   // PRI-003: suggested quantities are offered, never applied; the buyer picks one.
   const corrections = items.flatMap(item => { const quantity = quantityOf(quantities[item.sku]); const problem = quantity > 0 && Number.isSafeInteger(quantity) ? quantityProblem(String(quantity), item) : null; return problem ? [problem.below, problem.above].filter((value): value is string => Boolean(value)).map(value => ({ sku: item.sku, value })) : [] })
   const minimum = currentAccount.value.minimumCents, belowMinimum = chosen.length > 0 && total < minimum
@@ -97,7 +119,6 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const hint = !catalogue ? '' : !chosen.length ? 'Enter quantities to prepare a draft.' : pricingProblem ? pricingProblem : invalid ? 'Fix the highlighted quantities.' : belowMinimum ? `Add ${money(minimum - total)} to meet the minimum.` : unsettled.length ? 'Settle the price change first.' : ''
   const shown = visibleRows.find(row => row.key === selected) ?? visibleRows.find(row => row.sizes.some(size => quantityOf(quantities[row.cells[size].sku]) > 0)) ?? visibleRows[0]
 
-  const today = catalogue ? supplierDate(new Date(catalogue.observedAt)) : ''
   const requestedDateProblem = details.requestedDate && details.requestedDate < today ? 'Choose today or a future delivery date.' : ''
   const dateProblem = details.cancelAfter && details.cancelAfter < today ? 'Choose today or a future cancel date.' : details.requestedDate && details.cancelAfter && details.cancelAfter < details.requestedDate ? 'Choose a date on or after the requested delivery date.' : ''
   const orderQuantityProblem = validationAttempt && (belowMinimum || pricingProblem) && chosen[0] ? { sku: chosen[0].sku, message: pricingProblem || `Add ${money(minimum - total)} to meet the minimum.` } : undefined
@@ -116,13 +137,40 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   async function prepare(event: FormEvent) {
     event.preventDefault()
     if (!canPurchase || busy || unitOrder || unitDraft) return
+    setQueueError('')
     if (blocked || requestedDateProblem || dateProblem) { setCollectionId(''); setValidationAttempt(value => value + 1); return }
+    const payload = {
+      accountId: account.id, ...(account.buyingProfile ? { profileId: account.buyingProfile.id } : {}), reference, deliveryLocation,
+      ...(shipToId ? { shipToId } : {}), ...Object.fromEntries(Object.entries(details).filter(([, value]) => value.trim())),
+      lines: padCart.map(({ sku, quantity, buyerSku }) => ({ sku, quantity, ...(buyerSku ? { buyerSku } : {}) })),
+    }
+    if (offlineCart) {
+      if (draft || !catalogue?.offline || missingOffline.length || review && !online) return
+      if (!offlinePricing.length || offlinePricing.length > 100) {
+        setQueueError(pricingProblem || 'Choose between one and 100 lines.')
+        return
+      }
+      if (!offlineDrafts.save({ ...payload, currency: catalogue.currency, creditRevision: catalogue.offline.creditRevision, termsDays: catalogue.offline.termsDays, prices: offlinePricing }, review?.key)) return
+      setReview(undefined); setQueueError(''); setValidationAttempt(0)
+      setQuantities({}); setAliases({}); setReference(''); setDeliveryLocation(''); setShipToId('')
+      setDetails({ requestedDate: '', cancelAfter: '', instructions: '' })
+      return
+    }
     // A draft opened here is replaced by the order prepared from it, so it never waits in Drafts again.
-    const prepared = await run('order.prepare', { accountId: account.id, ...(account.buyingProfile?{profileId:account.buyingProfile.id}:{}), reference, deliveryLocation, ...(shipToId ? { shipToId } : {}), ...Object.fromEntries(Object.entries(details).filter(([, value]) => value.trim())), ...(draft ? { replaces: draft.id } : {}), lines: chosen.map(item => ({ sku: item.sku, quantity: quantityOf(quantities[item.sku]), ...(aliases[item.sku] ? { buyerSku: aliases[item.sku] } : {}) })) })
+    const prepared = await run('order.prepare', { ...payload, ...(draft ? { replaces: draft.id } : {}) })
     if (prepared) {
       if (live.current) { setQuantities({}); setAliases({}); setReference(''); setDeliveryLocation('') }
       onPrepared()
     }
+  }
+  function reviewOffline(payload: OfflineDraft) {
+    onDraft('')
+    setUnitOrder(false); setUnitLines(undefined); setReview(payload); setQueueError(''); setValidationAttempt(0)
+    setQuantities(Object.fromEntries(payload.lines.map(line => [line.sku, String(line.quantity)])))
+    setAliases(Object.fromEntries(payload.lines.flatMap(line => line.buyerSku ? [[line.sku, line.buyerSku]] : [])))
+    setReference(payload.reference); setDeliveryLocation(payload.deliveryLocation); setShipToId(payload.shipToId ?? '')
+    setDetails({ requestedDate: payload.requestedDate ?? '', cancelAfter: payload.cancelAfter ?? '', instructions: payload.instructions ?? '' })
+    setKept(new Set()); setCollectionId(''); setSelected(''); setRefresh(value => value + 1)
   }
   // ORD-004: the cart becomes a quote request; the supplier proposes prices and terms, nothing is reserved.
   async function requestQuote() {
@@ -152,25 +200,40 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   function remove(row: StyleRow) {
     setQuantities(current => { const next = { ...current }; for (const size of row.sizes) delete next[row.cells[size].sku]; return next })
   }
-  const padCart: CartLine[] = chosen.map(item => ({ sku: item.sku, quantity: quantityOf(quantities[item.sku]), ...(aliases[item.sku] ? { buyerSku: aliases[item.sku] } : {}) }))
   const draftTotal = draft && draftCurrency === currency && catalogue && Object.keys(changes).length ? total - draft.totalCents : 0
 
   if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
 
-  return <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
+  return <>
+  {canPurchase && (queued.length > 0 || !online || offlineDrafts.error) && <section className="br-card br-stack" aria-label="Offline drafts">
+    <h2>Offline drafts</h2>
+    {!online && <p role="status">Offline. Save drafts on this device and Barrow will sync them when you reconnect.{draft && ' Select New order to write an offline draft.'}</p>}
+    {offlineDrafts.error && <p role="alert">{offlineDrafts.error}</p>}
+    {queued.length > 0 && <ul className="br-stack">{queued.map(entry => <li key={entry.payload.key}>
+      <strong>{entry.payload.reference || `Draft from ${when(entry.writtenAt)}`}</strong>
+      <p role="status">{entry.status === 'synced' ? `Synced as draft ${entry.orderId}` : entry.status === 'blocked' ? 'Needs review' : offlineDrafts.syncing === entry.payload.key ? 'Syncing…' : 'Queued'}</p>
+      {entry.status === 'blocked' && <p>{entry.message}</p>}
+      <div className="br-actions">
+        {entry.status === 'blocked' && <button type="button" className="br-secondary" disabled={!online || busy} onClick={() => reviewOffline(entry.payload)}>Review draft</button>}
+        {entry.status === 'synced' && <button type="button" className="br-secondary" disabled={!online || busy} onClick={() => { setReview(undefined); onDraft(entry.orderId) }}>Open synced draft</button>}
+        {entry.status === 'synced' && <button type="button" className="br-quiet" onClick={() => offlineDrafts.dismiss(entry)}>Dismiss</button>}
+      </div>
+    </li>)}</ul>}
+  </section>}
+  <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
     {inactive && <Notice error>This account is {account.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
     <div className="br-pad-head">
       <div className="br-pad-title">
         <h1>{currentAccount.value.name}{town(currentAccount.value) && <span className="br-pad-town"> · {town(currentAccount.value)}</span>}</h1>
         <div className="br-chips">
-          <span className="br-chip">{money(minimum)} minimum · {terms(currentAccount.value.termsDays)}</span>
-          {catalogue && <span className="br-chip">Pier stock {clock(catalogue.observedAt)} <span className="br-check" aria-label="observed">✓</span> · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</span>}
+          <span className="br-chip">{money(minimum)} minimum · {terms(termsDays)}</span>
+          {catalogue && <span className="br-chip">Pier stock {online ? '' : 'as of '}{clock(catalogue.observedAt)} <span className="br-check" aria-label="observed">✓</span> · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</span>}
         </div>
       </div>
       <div className="br-pad-pickers">
         {supplier && <AccountPicker accounts={accounts} value={account.id} onChange={id => id && onAccount(id)} />}
-        {shipTos.length > 0 && <label>Ship to<select value={shipToId} onChange={event => setShipToId(event.target.value)} disabled={busy}><option value="">Default ship-to</option>{shipTos.map(location => <option key={location.id} value={location.id}>{location.value.name} · {location.value.city}, {location.value.state}{location.isDefault ? ' (default)' : ''}</option>)}</select></label>}
+        {(shipTos.length > 0 || shipToId) && <label>Ship to<select value={shipToId} onChange={event => setShipToId(event.target.value)} disabled={busy}><option value="">Default ship-to</option>{shipToId && !shipTos.some(location => location.id === shipToId) && <option value={shipToId}>Previously selected ship-to</option>}{shipTos.map(location => <option key={location.id} value={location.id}>{location.value.name} · {location.value.city}, {location.value.state}{location.isDefault ? ' (default)' : ''}</option>)}</select></label>}
         <label>Delivery location label<input value={deliveryLocation} maxLength={240} onChange={event => setDeliveryLocation(event.target.value)} disabled={busy} placeholder="Store or delivery location" /></label>
         {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
@@ -182,26 +245,46 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>setCollectionId(event.target.value)}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>setCollectionId('')}>Show the whole cart</button></p>}</section>}
     </div>
     <div className="br-pad-send">
-      {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
-      {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
-      {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
-      {canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
-      <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft}>{busy ? 'Preparing…' : 'Prepare draft'}</button>
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
+      {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
+      <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
+        {review ? 'Sync reviewed draft' : !online ? 'Save offline draft' : busy ? 'Preparing…' : 'Prepare draft'}
+      </button>
       {hint && <p className="br-quiet-text">{hint}</p>}
       {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => { setQuantities(current => ({ ...current, [sku]: value })); cells.current.get(sku)?.focus() }}>Use {value} for {sku}</button>)}</div>}
     </div>
+    {queueError && <p className="br-pad-status" role="alert">{queueError}</p>}
+    {review && <section className="br-pad-status br-card br-stack" aria-label="Review offline draft">
+      <h2>Review offline draft{review.reference && ` · ${review.reference}`}</h2>
+      {missingOffline.map(({ previous: { sku } }) => <p key={sku}>{sku} is no longer offered. <button type="button" className="br-secondary"
+        onClick={() => setQuantities(current => ({ ...current, [sku]: '' }))}>Remove {sku}</button></p>)}
+      {reviewedOffers.map(({ previous, current }) => current && (previous.itemId !== current.itemId || previous.unit !== current.unit) &&
+        <p key={previous.sku}>{previous.sku} now refers to {current.name}, sold by {current.unit}. The saved selling unit was {previous.unit}. Verify the product and quantity before syncing.</p>)}
+      {review.termsDays !== undefined && catalogue?.offline && review.termsDays !== catalogue.offline.termsDays &&
+        <p>Saved terms {terms(review.termsDays)} · Current terms {terms(catalogue.offline.termsDays)}</p>}
+      {offlinePricing.map(current => {
+        const previous = review.prices.find(line => line.sku === current.sku)
+        return previous && (previous.lineCents !== current.lineCents || review.currency !== currency)
+          ? <p key={current.sku}>{current.sku} · Saved line total {formatMoney(previous.lineCents, review.currency as Catalogue['currency'])} · Reviewed line total {money(current.lineCents)}</p>
+          : null
+      })}
+      <p>Check current quantities, prices and credit. Syncing the revision saves a draft for the buyer to review.</p>
+      <button type="button" className="br-secondary" onClick={() => { setReview(undefined); setQueueError(''); setQuantities({}); setAliases({}); setReference(''); setDeliveryLocation(''); setShipToId(''); setDetails({ requestedDate: '', cancelAfter: '', instructions: '' }) }}>Close review</button>
+    </section>}
     <ErrorSummary className="br-pad-errors" problems={problems} attempt={validationAttempt} />
     {loading && <p role="status" className="br-pad-status br-card">Fetching live stock and agreed prices from Pier…</p>}
-    {error && <div className="br-pad-status"><Notice error><strong>Catalog unavailable</strong><p>{error}</p><p>No order can be prepared until live stock is available.</p><div><button type="button" className="br-secondary" onClick={() => setRefresh(value => value + 1)} disabled={busy}>Refresh stock</button></div></Notice></div>}
+    {error && <div className="br-pad-status"><Notice error><strong>Catalog unavailable</strong><p>{error}</p><p>Load the account catalog before writing a draft.</p><div><button type="button" className="br-secondary" onClick={() => setRefresh(value => value + 1)} disabled={busy || !online}>Refresh stock</button></div></Notice></div>}
     {catalogue && items.length === 0 && <div className="br-pad-status"><Empty title="No agreed products yet">Your supplier needs to add agreed SKU prices to this trade account before you can order.</Empty></div>}
     {catalogue && items.length > 0 && <>
 
       <StyleCard row={shown} priceDisplay={priceDisplay} observedAt={catalogue.observedAt} />
       <section className="br-matrix-card br-card" aria-label="Size matrix">
         {missing.length > 0 && <Notice>{missing.map(line => line.sku).join(', ')} {missing.length === 1 ? 'is' : 'are'} no longer on this account’s price list and {missing.length === 1 ? 'was' : 'were'} left out.</Notice>}
-        <StyleMatrix priceDisplay={priceDisplay} orderQuantityProblem={orderQuantityProblem} prefix={prefix} rows={visibleRows} columns={columns} quantities={quantities} busy={busy} selected={shown?.key ?? ''} customer={currentAccount.value.name} pricingReasons={Object.fromEntries(priced.filter(line=>line.pricing).map(line=>[line.sku,`${line.pricing!.reason} · ${money(line.lineCents)}`]))} lineCents={Object.fromEntries(priced.map(line=>[line.sku,line.lineCents]))} changes={changes} kept={kept} writtenAt={draft?.preparedAt} cells={cells}
+        <StyleMatrix priceDisplay={priceDisplay} orderQuantityProblem={orderQuantityProblem} prefix={prefix} rows={visibleRows} columns={columns} quantities={quantities} busy={busy} selected={shown?.key ?? ''} customer={currentAccount.value.name} pricingReasons={Object.fromEntries(priced.filter(line=>line.pricing).map(line=>[line.sku,`${line.pricing!.reason} · ${money(line.lineCents)}`]))} lineCents={Object.fromEntries(lineTotals.map(line=>[line.sku,line.lineCents]))} changes={changes} kept={kept} writtenAt={draft?.preparedAt} cells={cells}
           onQuantity={(key, value) => setQuantities(current => ({ ...current, [key]: value }))} onSelect={setSelected} onKeep={key => setKept(current => new Set(current).add(key))} onRemove={remove} />
-        <p className="br-quiet-text br-matrix-foot">{canPurchase?'Preparing creates a draft for review. Submit it from Orders when you are ready.':'Your approver rights allow company review in Orders; preparing purchases requires purchaser rights.'}<button type="button" className="br-quiet" onClick={() => setRefresh(value => value + 1)} disabled={loading || busy}>Refresh stock</button></p>
+        <p className="br-quiet-text br-matrix-foot">{canPurchase?'Preparing creates a draft for review. Submit it from Orders when you are ready.':'Your approver rights allow company review in Orders; preparing purchases requires purchaser rights.'}<button type="button" className="br-quiet" onClick={() => setRefresh(value => value + 1)} disabled={loading || busy || !online}>Refresh stock</button></p>
       </section>
       <label className="br-pad-ref">Your purchase order / reference<input value={reference} maxLength={100} onChange={event => setReference(event.target.value)} disabled={busy} placeholder="Purchase order or reference" /></label>
       <details className="br-details"><summary>Delivery dates & instructions</summary>
@@ -214,7 +297,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         {chosen.length > 0 && (belowMinimum
           ? <span className="br-pill br-pill-warn">Add {money(minimum - total)} to meet {money(minimum)} minimum</span>
           : <span className="br-pill br-pill-good"><span className="br-pill-check" aria-hidden="true">✓</span>Min {money(minimum)} met</span>)}
-        <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(currentAccount.value.termsDays)} from approval</span>
+        <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(termsDays)} from approval</span>
         {draftTotal !== 0 && <span className="br-hand">{`${draftTotal > 0 ? '+' : '−'}${money(Math.abs(draftTotal))} since draft`}</span>}
       </div>
     </>}
@@ -222,4 +305,5 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     {(importing || fromList) && catalogue && <CartImport profileId={account.buyingProfile?.id} accountId={account.id} cart={padCart} list={fromList} onApply={apply} onClose={() => { setImporting(false); setFromList(undefined) }} />}
     {listing && catalogue && <SavedLists accountId={account.id} cart={padCart} onAdd={list => { setListing(false); setFromList(list) }} onClose={() => setListing(false)} />}
   </form>
+  </>
 }

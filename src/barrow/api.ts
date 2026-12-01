@@ -19,7 +19,8 @@ import { requireActiveAccount } from './account-profile'
 import { seasons, seasonCommand } from './prebooks'
 import { faireState, faireConfigure, fairePoll, faireMatch, fairePreview } from './faire'
 import { promotionAdmin, promotionSettings, savePromotions, promotionPreview } from './promotions'
-import { readAccountCredit, creditPolicyCommand } from './credit-policy'
+import { creditPolicy, readAccountCredit, creditPolicyCommand } from './credit-policy'
+import type { OfflineDraftBasis } from './offline-draft'
 import { allocateCard,applyCredit,issueCredit,readCredit,readCredits } from './credit-notes'
 import { readRefund,refundCommand } from './credit-refunds'
 import { savedCardCommand,readSavedCards } from './saved-cards'
@@ -299,7 +300,20 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const attachment=/^\/api\/barrow\/quotes\/(Q-\d{1,9})\/attachments\/([-a-f0-9]{36})$/.exec(path)
   if(attachment && request.method==='GET') return await quoteAttachment(env,actor,attachment[1],attachment[2])
   if(path==='/api/barrow/catalogue/search' && request.method==='GET') {const id=url.searchParams.get('accountId')??'';await requireCompanyRight(env.DB,actor,id,'purchasing');return json(await searchCatalog(env,actor,url.searchParams))}
-  if(path==='/api/barrow/catalogue' && request.method==='GET') {const id=url.searchParams.get('accountId')??'';await requireCompanyRight(env.DB,actor,id,'purchasing');const result=await catalogue(env,(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,id),url.searchParams.get('profileId'))).selected);return json({...result,storefront:await storefrontCatalogue(env.DB,result.items.map(item=>item.sku))})}
+  if(path==='/api/barrow/catalogue' && request.method==='GET') {
+   const id=url.searchParams.get('accountId')??''
+   await requireCompanyRight(env.DB,actor,id,'purchasing')
+   const result=await catalogue(env,(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,id),url.searchParams.get('profileId'))).selected)
+   const skus=new Set(result.items.map(item=>item.sku))
+   let offline:OfflineDraftBasis|undefined
+   if(!actor.agent&&url.searchParams.get('offline')==='1') {
+    const [policy,settings]=await Promise.all([creditPolicy(env.DB,id),promotionSettings(env.DB)])
+    offline={creditRevision:policy?.revision??null,termsDays:policy?.termsDays??result.account.value.termsDays,promotions:settings.offers
+     .filter(offer=>offer.accounts.includes(id)&&(offer.kind==='fixed'?offer.skus.every(sku=>skus.has(sku)):offer.skus.some(sku=>skus.has(sku))))
+     .map(offer=>({...offer,accounts:[id],skus:offer.skus.filter(sku=>skus.has(sku))}))}
+   }
+   return json({...result,offline,storefront:await storefrontCatalogue(env.DB,[...skus])})
+  }
   const statement=/^\/api\/barrow\/statements\/([-a-zA-Z0-9._:]+?)(?:\.(csv|pdf))?$/.exec(path)
   if(statement && request.method==='GET') return await statementResponse(env.DB,actor,statement[1],(statement[2]??'json') as 'json'|'csv'|'pdf',url.searchParams)
   const invoice=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\.(csv|pdf)$/.exec(path)
@@ -453,7 +467,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(body.type==='variant.image')result=await saveVariantImage(env.DB,actor,body.payload)
    else if(['terms.publish','terms.assign'].includes(body.type)) result=await salesTermsCommand(env,actor,body.type,body.payload)
    else if(['account.save','account.invite','account.erase'].includes(body.type)) result=await accountCommand(request,env,actor,body.type,body.payload)
-   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.company-approve','order.submit','order.approve','order.refresh','order.cancel','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
+   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.sync-draft','order.company-approve','order.submit','order.approve','order.refresh','order.cancel','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
    else if(['substitution.preview','substitution.propose','substitution.accept','substitution.decline','substitution.execute'].includes(body.type)) result=await substitutionCommand(env,actor,body.type,body.payload)
    else if(body.type==='shipping.settings') result=await saveShipping(env,actor,body.payload)
    else if(['shipping.select','shipping.quote'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)

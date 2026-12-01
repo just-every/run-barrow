@@ -4,16 +4,12 @@ import { demoEffect } from '../modules/demo/index.mjs'
 import { demoPierOrigin } from '../demo-data'
 import { demoPierState, demoReservation, demoPierOrder, demoRelease } from './demo-pier'
 import { now } from './clock'
-import { sellingUnits } from './units'
+import { decimal, sellingUnits } from './units'
 // Decimal representation adapted from Pier model.ts at dcd4c591. Allocation stays in Pier.
 import { fail, Problem, type Account, type Line, type Order } from './model'
 import type { Bindings } from '../auth.server'
 const SCALE=1000000n
-export function decimal(value: string): bigint {
- if(typeof value!=='string'||!/^\d{1,10}(\.\d{1,6})?$/.test(value)) fail('PIER_RESPONSE','Pier returned an invalid quantity.',502)
- const [whole,fraction='']=value.split('.')
- return BigInt(whole)*SCALE+BigInt(fraction.padEnd(6,'0'))
-}
+export { decimal } from './units'
 export function format(value: bigint) { return `${value/SCALE}${value%SCALE ? '.'+(value%SCALE).toString().padStart(6,'0').replace(/0+$/,'') : ''}` }
 function origin(env: Bindings) {
  if(!env.PIER_ORIGIN || !env.PIER_SESSION) fail('PIER_UNAVAILABLE','Connect a Pier installation before browsing stock or approving orders.',503)

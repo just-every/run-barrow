@@ -33,6 +33,6 @@ export function DraftWorkspace({draftId,version,...props}: Props) {
    <option value="">New order</option>
    {options.map(value=><option key={value.id} value={value.id}>{orderNumber(value.id)} · {when(value.preparedAt)} · {money(value.totalCents,value.currency??'AUD')}</option>)}
   </select></label>
-  <OrderPad {...props} busy={props.busy||loading||Boolean(draftId&&!selected&&!error)} draft={selected}/>
+  <OrderPad {...props} busy={props.busy||Boolean(draftId&&!selected&&!error)} draft={selected}/>
  </div>
 }
