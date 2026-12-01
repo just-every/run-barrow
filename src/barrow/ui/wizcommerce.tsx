@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { errorMessage, request } from './api'
 import { JsonDetail, Notice } from './primitives'
+import type { PepperiReport } from '../imports/pepperi'
 
 type Counts = { documents: number; lines: number; lists: number; listLines: number }
 type Entities = { customers: number; contacts: number; addresses: number }
@@ -26,7 +27,7 @@ type Preview = {
   label: string
   invitationCandidates: Array<{ accountId: string; email: string; name: string }>
 }
-type Review = { input: Record<string, unknown>; report: Preview }
+type Review = { input: Record<string, unknown>; report: Preview | PepperiReport }
 type Applied = { invitations?: Array<{id:string;accountId:string;name:string;status:string}>; id?: string; fingerprint: string; replayed?: boolean }
 
 function SourceReview({ report, name }: { report: Preview; name:string }) {
@@ -76,8 +77,10 @@ function SourceReview({ report, name }: { report: Preview; name:string }) {
 export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   const [system,setSystem] = useState('wizcommerce')
   const companySource=system==='nuorder-companies'
-  const name=companySource?'NuORDER companies':system==='nuorder'?'NuORDER':'WizCommerce'
+  const pepperi=system==='pepperi'
+  const name=pepperi?'Pepperi':companySource?'NuORDER companies':system==='nuorder'?'NuORDER':'WizCommerce'
   const [source, setSource] = useState('')
+  const [workbook, setWorkbook] = useState<{ name: string; base64: string } | null>(null)
   const [review, setReview] = useState<Review | null>(null)
   const [reviewed, setReviewed] = useState(false)
   const [reason, setReason] = useState('')
@@ -86,8 +89,21 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   const [error, setError] = useState('')
   const lock = useRef(false)
 
+  function invalidateReview() {
+    setReview(null); setReviewed(false); setReason(''); setApplied(null); setError('')
+  }
   function changeSource(value: string) {
-    setSource(value); setReview(null); setReviewed(false); setReason(''); setApplied(null); setError('')
+    setSource(value); invalidateReview()
+  }
+  async function uploadPepperi(file: File) {
+    setWorkbook(null); invalidateReview()
+    if (!/\.xlsx?$/i.test(file.name) || !file.size || file.size > 1024 * 1024)
+      throw new Error('Choose a nonempty Pepperi XLS or XLSX workbook of at most 1 MiB.')
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    let binary = ''
+    for (let offset = 0; offset < bytes.length; offset += 0x8000)
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 0x8000))
+    setWorkbook({ name: file.name, base64: btoa(binary) })
   }
   async function act(action: () => Promise<void>) {
     if (lock.current) return
@@ -100,11 +116,12 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
     let input: unknown
     try { input = JSON.parse(source) } catch { throw new Error(`Supply valid JSON in ${name} source.`) }
     if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error(`The ${name} source must be a JSON manifest object.`)
-    const manifest = input as Record<string, unknown>
-    const report = await request<Preview>(`/api/barrow/imports/${system}/preview`, manifest)
+    const manifest = { ...input as Record<string, unknown>, ...(pepperi ? { workbook } : {}) }
+    const report = await request<Preview | PepperiReport>(`/api/barrow/imports/${system}/preview`, manifest)
     setReview({ input: manifest, report })
   }
-  const canApply = review && reviewed && reason.trim() && review.report.matches && review.report.errors.length === 0
+  const ready = review && review.report.errors.length === 0 && ('sourceRows' in review.report || review.report.matches)
+  const canApply = ready && reviewed && reason.trim()
   async function apply() {
     if (!review || !canApply) return
     const result = await request<Applied>(`/api/barrow/imports/${system}/apply`, { ...review.input, fingerprint: review.report.fingerprint, reason: reason.trim(),...(companySource?{approveInvitations:true}:{}) })
@@ -113,27 +130,59 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   }
   return <section className="br-card br-stack" aria-label={`${name} move-in`} aria-busy={busy}>
     <h2>{name} move-in</h2>
-    <label>Source system<select aria-label="Source system" value={system} disabled={busy} onChange={event=>{setSystem(event.target.value);changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option></select></label>
-    <p>Upload or paste a JSON manifest containing your real CSV exports or a workbook encoded as base64 (NuORDER also accepts binary XLS), source scope and explicit customer and product mappings. Preview and review the exact source before applying.</p>
+    <label>Source system<select aria-label="Source system" value={system} disabled={busy} onChange={event=>{setSystem(event.target.value);setWorkbook(null);changeSource('')}}><option value="wizcommerce">WizCommerce</option><option value="nuorder">NuORDER</option><option value="nuorder-companies">NuORDER companies and buyers</option><option value="pepperi">Pepperi accounts</option></select></label>
+    {pepperi ? <>
+      <p>In Pepperi Web Admin, open Accounts, click Import, then click the export arrow to download your Accounts workbook.</p>
+      <label>Pepperi Accounts workbook<input type="file" accept=".xls,.xlsx" disabled={busy} onChange={event => {
+        const file = event.target.files?.[0]
+        event.target.value = ''
+        if (file) void act(() => uploadPepperi(file))
+      }} /></label>
+      {workbook && <p>{workbook.name}</p>}
+      <p>Enter your Pepperi organization ID and the exact Pier customer ID for every account. Add an email in the mapping for any blank workbook email.</p>
+    </> : <p>Upload or paste a JSON manifest containing your real CSV exports or a workbook encoded as base64 (NuORDER also accepts binary XLS), source scope and explicit customer and product mappings. Preview and review the exact source before applying.</p>}
     <label>Choose {name} manifest<input type="file" accept=".json,application/json" disabled={busy} onChange={event => {
       const file = event.target.files?.[0]
       event.target.value = ''
       if (file) { changeSource(''); void act(async () => changeSource(await file.text())) }
     }} /></label>
-    <label>{name} source<textarea aria-label={`${name} source`} value={source} rows={9} spellCheck={false} disabled={busy} onChange={event => changeSource(event.target.value)} /></label>
-    <div className="br-actions"><button type="button" disabled={busy || !source.trim()} onClick={() => void act(preview)}>Preview {name} import</button></div>
+    <label>{pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`}<textarea value={source} rows={9} spellCheck={false} disabled={busy} placeholder={pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
+    <div className="br-actions"><button type="button" disabled={busy || !source.trim() || (pepperi && !workbook)} onClick={() => void act(preview)}>Preview {name} import</button></div>
     {error && <Notice error>{error}</Notice>}
-    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
+    {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {pepperi?'Review the imported trade accounts in Accounts.':system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}
     {applied?.invitations&&<div role="region" aria-label="Imported pending invitations"><h3>Pending buyer invitations</h3><ul>{applied.invitations.map(invitation=><li key={invitation.id}>{invitation.name} · {invitation.accountId} · {invitation.status==='requested'?'invitation requested':invitation.status}</li>)}</ul></div>}
     {review && <div className="br-stack" role="region" aria-label={`${name} preview`}>
       <h3>Review {name} import</h3>
-      <p>{review.report.label}</p>
-      <SourceReview report={review.report} name={name} />
+      {'sourceRows' in review.report ? <PepperiReview report={review.report} /> : <>
+        <p>{review.report.label}</p><SourceReview report={review.report} name={name} />
+      </>}
       <label>{name} reviewed fingerprint<input value={review.report.fingerprint} readOnly className="br-mono" /></label>
       <label>{name} approval reason<textarea value={reason} rows={3} maxLength={1000} disabled={busy || !!applied} onChange={event => { setReason(event.target.value); setReviewed(false) }} /></label>
-      <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={reviewed} disabled={busy || !review.report.matches || review.report.errors.length > 0} onChange={event => setReviewed(event.target.checked)} />I reviewed this {name} source, native entities, mappings, totals, missing fields and exact fingerprint.{companySource?' I explicitly approve each listed zero-limit purchaser invitation.':''}</label>
-      <p>Applying creates only the native entities named in this preview and retains source history. {companySource?'Applying explicitly requests the listed pending invitations.':'Review invitations separately.'} Any source edit requires a fresh preview and approval.</p>
+      <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={reviewed} disabled={busy || !ready} onChange={event => setReviewed(event.target.checked)} />{pepperi ? 'I reviewed the accounts, Pier mappings, retained fields and fingerprint.' : `I reviewed this ${name} source, native entities, mappings, totals, missing fields and exact fingerprint.`}{companySource?' I explicitly approve each listed zero-limit purchaser invitation.':''}</label>
+      <p>{pepperi ? 'Applying creates the listed accounts on hold. Set prices and terms in Accounts before activating them. Send invitations separately.' : `Applying creates only the native entities named in this preview and retains source history. ${companySource?'Applying explicitly requests the listed pending invitations.':'Review invitations separately.'}`} Any source edit requires a fresh preview and approval.</p>
       <div className="br-actions"><button type="button" disabled={busy || !canApply} onClick={() => void act(apply)}>{applied ? `Replay reviewed ${name} import` : `Apply reviewed ${name} import`}</button></div>
     </div>}
   </section>
+}
+
+function PepperiReview({ report }: { report: PepperiReport }) {
+  const { source, planned, repeatedRows } = report.reconciliation
+  return <div className="br-stack">
+    <p>{source.rows} source rows, {source.accounts} distinct source accounts and {planned.accounts} accounts to create. {repeatedRows} repeated rows skipped.</p>
+    <p>This accounts-only import has no currency totals. Set up locations, prices and terms separately.</p>
+    {report.duplicates.length > 0 && <ul>{report.duplicates.map(message => <li key={message}>{message}</li>)}</ul>}
+    {report.skippedFields.length > 0 && <details>
+      <summary>Workbook fields retained only in the original</summary>
+      <ul>{report.skippedFields.map(({ column, heading, populatedRows }) =>
+        <li key={column}>{heading || `Unnamed column ${column}`} ({populatedRows} populated rows)</li>)}</ul>
+    </details>}
+    <div className="br-table-wrap"><table>
+      <caption>Pepperi accounts and Pier mappings</caption>
+      <thead><tr><th scope="col">Row</th><th scope="col">Account ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">City / state</th><th scope="col">Pier customer ID</th></tr></thead>
+      <tbody>{report.companies.map(({ id, code, row, value }) => <tr key={id}>
+        <td>{row}</td><th scope="row">{code}</th><td>{value.name}</td><td>{value.email}</td><td>{[value.city, value.state].filter(Boolean).join(', ')}</td><td>{value.pierCustomerId}</td>
+      </tr>)}</tbody>
+    </table></div>
+    {report.errors.length > 0 && <Notice error><ul>{report.errors.map(message => <li key={message}>{message}</li>)}</ul></Notice>}
+  </div>
 }
