@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "60b72a2f8cb6768dad9efd98065a83d2b790667d76758b77398fef465fda2f93",
+      "sha256": "9131c2bcb45538b5fd1a8a93a810ff5351b65b21b3025fd68e63954726c45f44",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "af886d598c4c90e7f6d453d1a055645378a6971256579e002c5711333355447b",
+      "sha256": "a6b2648294c36b137ee4b93bf099b5757b7bb1a58b6eb31d4903720dfe0242ec",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "d9e1c7c54d0b14e734ca2151beef4334aa61dc0c731d69101a0dae4be7006e7d",
+      "sha256": "818aab24708c0f4f551b5922772affdcbf3d77f621d467a53b6a0db6dff22eb1",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2519,7 +2519,7 @@
       "executable": false
     },
     "src/barrow/prebook-intake.ts": {
-      "sha256": "c90478ddb9bbbe93bc6588ea2c62d209200e5ae49d4e5f337ab2df6f36da3377",
+      "sha256": "d0f77ea4cad9e4886a278200f73ffb454e78607f061dbe0983bc6486675041cc",
       "executable": false
     },
     "src/barrow/prebook-view.ts": {
@@ -2751,7 +2751,7 @@
       "executable": false
     },
     "src/barrow/style-impact.ts": {
-      "sha256": "b2fb27ac47885ff55f11d2aef3a4d36f82dbdd6539704b952316cb7d91bc2ea6",
+      "sha256": "c50a51c1f967a9839e0f9570e14ee78b13aee99460df2c5b27a68df744c52ec7",
       "executable": false
     },
     "src/barrow/substitution-preview.ts": {
@@ -3183,7 +3183,7 @@
       "executable": false
     },
     "src/barrow/ui/style-impact.tsx": {
-      "sha256": "8478b90671b0c4d4a3ce28a70ffcca58e81dd834ddcf159e464c83a1abd07cba",
+      "sha256": "fdb481a3723599c750f9bd4a1f3602ec8cb2a0c972d9623b4ad721caf7b9ac89",
       "executable": false
     },
     "src/barrow/ui/style-matrix.tsx": {
@@ -6311,7 +6311,7 @@
       "executable": false
     },
     "tests/api/style-impact-proof.mjs": {
-      "sha256": "261a2458325e58d2cbc7e038034580ff010cb62ea4c48c3bc373717a0a5001af",
+      "sha256": "58597d55f09ca29395666c8c54d444de7448e08c42a1763b058f3db15414cf51",
       "executable": false
     },
     "tests/api/substitutions.test.mjs": {

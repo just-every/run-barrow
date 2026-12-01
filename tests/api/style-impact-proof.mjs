@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { accountValue, activateStaff, installation } from './harness.mjs';
+import { accountValue, activateStaff, archive, installation, restore } from './harness.mjs';
 
 export async function proveStyleImpact(t) {
  const origin = 'https://inventory.example.test', orders = [];
@@ -24,12 +24,13 @@ export async function proveStyleImpact(t) {
   }
   assert.equal(url.pathname, '/api/pier/commands');
   const { type, commandId, payload } = await request.json();
+  mutations++;
+  if (type === 'order.cancel') return new Response(null, { status: 503 });
   assert.equal(type, 'order.create');
   const order = { id: commandId, reference: commandId, customerId: payload.customerId, promiseDate: payload.promiseDate,
    lines: payload.lines.map(line => ({ ...line, id: line.itemId, reserved: shortfall ? '6' : line.quantity,
     backorder: shortfall ? '4' : '0', dispatched: '0', cancelled: '0' })) };
   orders.push(order);
-  mutations++;
   return Response.json({ ok: true, result: order });
  };
  const h = await installation({ bindings: { PIER_ORIGIN: origin, PIER_SESSION: 'fixture-session', BARROW_TEST_CLOCK: '2031-06-01T15:00:00Z' }, networkEdge });
@@ -72,7 +73,7 @@ export async function proveStyleImpact(t) {
  const book = await h.command('prebook.prepare', { accountId: 'wren', seasonId: intake.id, lines: [
   { sku: prices[0].sku, quantity: 2, requestedDate, cancelAfter: '2031-06-15' },
  ] }, wren);
- await h.command('prebook.commit', { prebookId: book.id, revision: book.revision }, wren);
+ const committed = await h.command('prebook.commit', { prebookId: book.id, revision: book.revision }, wren);
  await h.command('prebook.close', { id: season.id, revision: published.revision, reason: 'Intake finished' });
  await h.configure({ BARROW_TEST_CLOCK: '2031-06-02T15:00:00Z' });
  const release = await h.command('prebook.release', { orderId: parent.id, windowId: 'early', revision: parent.revision, reason: 'Release the early window' });
@@ -99,9 +100,16 @@ export async function proveStyleImpact(t) {
  assert.deepEqual((await read({ match: 'sku', product: prices[0].sku, from: nextWindow, to: nextWindow })).orders.map(row => row.id), [outside.id]);
  const fulfillment = (await h.api('/api/barrow/reports/fulfillment')).lines.find(row => row.orderId === partial.id);
  assert.deepEqual([fulfillment.shipped, fulfillment.allocated, fulfillment.backordered, fulfillment.outstanding], ['3', '3', '4', '7']);
- // Recorded variant descriptions on orders survive a later catalog edit.
- await h.command('variant.attributes', { revision: attributes.revision, variants: [{ ...variants[0], color: 'Green' }] });
- assert.deepEqual((await read()).orders.map(row => row.id).sort(), [partial.id, release.releaseId].sort());
+ // Orders and committed intake prebooks keep their variant descriptions after a catalog edit.
+ const edited = await h.command('variant.attributes', { revision: attributes.revision, variants: [{ ...variants[0], color: 'Green' }] });
+ assert.deepEqual((await read()).orders.map(row => row.id).sort(), [partial.id, release.releaseId, book.id].sort());
+ assert.deepEqual((await read({ color: 'Green' })).orders, []);
+ const target = await installation();
+ t.after(() => target.close());
+ await restore(target, await archive(h));
+ assert.deepEqual(await target.api('/api/barrow/prebooks/' + book.id), committed);
+ const restored = await target.api(query());
+ assert.deepEqual(restored.orders.find(row => row.id === book.id), preview.orders.find(row => row.id === book.id));
 
  const policy = { accounts: ['cedar'], warehouses: 'all', reports: [], discountLimitCents: 0, stockExceptionLimitCents: 0 };
  const manager = await activateStaff(h, 'sales-manager@example.test', { ...policy, role: 'sales-manager' });
@@ -109,14 +117,30 @@ export async function proveStyleImpact(t) {
  const scoped = await read({ match: 'sku', product: prices[0].sku, color: '', size: '' }, manager.who);
  assert.deepEqual(scoped.orders.map(row => row.id).sort(), [partial.id, release.releaseId].sort());
  assert.deepEqual(scoped.accounts.map(row => row.accountId), ['cedar']);
+ const warehouseManager = await activateStaff(h, 'warehouse-manager@example.test', { ...policy, role: 'sales-manager', warehouses: ['Main'] });
+ await read({}, { ...warehouseManager.who, status: 403 });
  await read({}, { ...rep.who, status: 403 });
  await read({}, { ...cedar, status: 403 });
  await read({}, { as: '', status: 401 });
  await read({ from: '2031-02-29' }, { status: 400 });
  await read({ from: nextWindow }, { status: 400 });
+ await h.command('variant.attributes', { revision: edited.revision, variants: [variants[0]] });
+ const undated = await submit(await prepare('NO-SHIP-DATE', { requestedDate: undefined }));
+ assert.deepEqual((await read()).issues.map(({ id, reason }) => [id, reason]),
+  [[undated.id, 'No ship date is recorded, so the line cannot be placed in this window.']]);
+
+ shortfall = true;
+ const pending = await approve(await submit(await prepare('PENDING-CANCELLATION')));
+ await h.command('order.cancel', { orderId: pending.id, reason: 'Buyer requested cancellation' }, { status: 503 });
+ assert.equal((await h.api('/api/barrow/orders/' + pending.id)).status, 'releasing');
+ assert.deepEqual((await read()).orders.find(row => row.id === pending.id).quantities, [{ unit: 'each', quantity: '10' }]);
+ Object.assign(orders.find(order => order.id === pending.pierOrderId).lines[0], { reserved: '0', backorder: '0', cancelled: '10' });
+ assert.ok(!(await read()).orders.some(row => row.id === pending.id));
+ await h.command('order.refresh', { orderId: pending.id });
+
  unavailable = true;
  const incomplete = await read();
- assert.deepEqual(incomplete.orders.map(row => row.id), [release.releaseId]);
- assert.deepEqual(incomplete.issues.map(row => row.id), [partial.id]);
- assert.equal(incomplete.currencies[0].wholesaleCents, 4800);
+ assert.deepEqual(incomplete.orders.map(row => row.id).sort(), [release.releaseId, book.id].sort());
+ assert.deepEqual(incomplete.issues.map(row => row.id).sort(), [partial.id, undated.id].sort());
+ assert.equal(incomplete.currencies.find(row => row.currency === 'USD').wholesaleCents, 4800);
 }

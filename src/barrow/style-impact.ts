@@ -1,7 +1,8 @@
 import type { Bindings } from '../auth.server'
 import { fulfillmentQuantities } from './fulfillment-lines'
 import { fail, requireSupplier, text, type Actor, type Line, type Order } from './model'
-import { decimal, pierOrigin, pierState } from './pier'
+import { decimal, pierOrigin, pierReadOnlyState } from './pier'
+import type { IntakePrebook } from './prebook-intake'
 import { prebookBaseQuantity, prebookLineRows } from './prebook-view'
 import { deliveryDay } from './shipping-rules'
 import { staffScope } from './staff-access'
@@ -12,8 +13,8 @@ type Currency = NonNullable<Order['currency']>
 type ImpactLine = { sku: string; shipDate: string; quantity: string; unit: string; wholesaleCents: number }
 type Demand = { id: string; accountId: string; account: string; reference: string; currency: Currency; kind: 'order' | 'prebook' | 'prebook-release'; prebookId?: string }
 type Issue = Demand & { sku: string; reason: string }
-type Intake = { id: string; accountId: string; currency: Currency; lines: Line[]; season: { name: string } }
 type Stored = { value_json: string; account: string }
+type Candidate = { line: Line; date?: string }
 
 function totals(lines: ImpactLine[]) {
  const units = new Map<string, bigint>()
@@ -55,7 +56,7 @@ export async function styleImpact(env: Bindings, actor: Actor, params: URLSearch
  const [orders, intake, { variants }] = await Promise.all([
   env.DB.prepare(`SELECT o.value_json, json_extract(a.value_json,'$.name') AS account
    FROM bw_orders o JOIN bw_accounts a ON a.id=o.account_id
-   WHERE json_extract(o.value_json,'$.status') IN ('submitted','reserving','shortfall','approved')
+   WHERE json_extract(o.value_json,'$.status') IN ('submitted','reserving','shortfall','approved','releasing')
    AND json_extract(o.value_json,'$.invoice') IS NULL${scope.sql} ORDER BY o.id`).bind(...scope.values).all<Stored>(),
   env.DB.prepare(`SELECT o.value_json, json_extract(a.value_json,'$.name') AS account
    FROM bw_prebooks o JOIN bw_accounts a ON a.id=o.account_id
@@ -79,7 +80,7 @@ export async function styleImpact(env: Bindings, actor: Actor, params: URLSearch
  }
  // Load the original Pier state once, only when a matching order has a recorded handoff.
  let source: Promise<{ origin: string | undefined; orders: Map<string, unknown> } | null> | undefined
- const readSource = () => source ??= Promise.all([pierOrigin(env), pierState(env)])
+ const readSource = () => source ??= Promise.all([pierOrigin(env), pierReadOnlyState(env)])
   .then(([origin, state]) => ({ origin, orders: new Map<string, unknown>(state.orders.map((order: {id: string}) => [order.id, order])) }))
   .catch(() => null)
 
@@ -95,20 +96,30 @@ export async function styleImpact(env: Bindings, actor: Actor, params: URLSearch
    continue
   }
 
-  const selected = order.lines.flatMap(line => {
-   const date = line.requestedDate || order.requestedDate
-   return inWindow(date) && matches(line) ? [{ line, date }] : []
+  const selected: Candidate[] = order.lines.flatMap(line => {
+   const date = line.requestedDate || order.requestedDate || undefined
+   return (!date || inWindow(date)) && matches(line) ? [{ line, date }] : []
   })
   if (!selected.length) continue
+  const unknown = (reason: string, entries: Candidate[] = selected) => {
+   for (const sku of new Set(entries.map(({ line }) => line.sku))) issues.push({ ...demand, sku, reason })
+  }
+  const lines: ImpactLine[] = []
+  const include = (entries: Candidate[], remaining?: bigint) => {
+   const undated: Candidate[] = []
+   for (const entry of entries) {
+    if (entry.date) lines.push(impactLine(entry.line, entry.date, remaining ?? decimal(prebookBaseQuantity(entry.line))))
+    else undated.push(entry)
+   }
+   unknown('No ship date is recorded, so the line cannot be placed in this window.', undated)
+  }
   if (order.status === 'submitted' && !order.pierOrderId) {
-   add(demand, selected.map(({ line, date }) => impactLine(line, date, decimal(prebookBaseQuantity(line)))))
+   include(selected)
+   add(demand, lines)
    continue
   }
   const live = order.pierOrderId ? await readSource() : null
   const upstream = live && order.pierOrigin === live.origin ? live.orders.get(order.pierOrderId!) : undefined
-  const unknown = (reason: string, entries = selected) => {
-   for (const sku of new Set(entries.map(({ line }) => line.sku))) issues.push({ ...demand, sku, reason })
-  }
   if (!upstream) {
    unknown('Current Pier fulfillment could not be confirmed.')
    continue
@@ -119,7 +130,6 @@ export async function styleImpact(env: Bindings, actor: Actor, params: URLSearch
    unknown('Pier quantities do not reconcile with the order.')
    continue
   }
-  const lines: ImpactLine[] = []
   for (const item of stock) {
    const matching = selected.filter(({ line }) => line.itemId === item.itemId)
    if (!matching.length || item.outstanding === 0n) continue
@@ -127,14 +137,12 @@ export async function styleImpact(env: Bindings, actor: Actor, params: URLSearch
     unknown('Pier combines the selling units for this SKU. The remaining quantity cannot be assigned to the individual lines.', matching)
     continue
    }
-   for (const { line, date } of matching) {
-    lines.push(impactLine(line, date, item.originals.length === 1 ? item.outstanding : decimal(prebookBaseQuantity(line))))
-   }
+   include(matching, item.originals.length === 1 ? item.outstanding : undefined)
   }
   add(demand, lines)
  }
  for (const row of intake.results) {
-  const book = JSON.parse(row.value_json) as Intake
+  const book = JSON.parse(row.value_json) as IntakePrebook
   add({ id: book.id, accountId: book.accountId, account: row.account, reference: book.season.name, currency: book.currency, kind: 'prebook' },
    book.lines.flatMap(line => inWindow(line.requestedDate) && matches(line)
     ? [impactLine(line, line.requestedDate, decimal(prebookBaseQuantity(line)))] : []))

@@ -28,7 +28,7 @@ export function StyleImpact() {
     event.preventDefault()
     if (!loading) void preview(event.currentTarget)
    }}>
-    <p className="br-quiet-text">Enter an exact style or SKU. The ship dates are inclusive. Leave color and size blank to include all matching variants.</p>
+    <p className="br-quiet-text">Enter an exact style or SKU. The preview uses recorded ship dates and the latest seasonal estimates. Both dates are inclusive. Leave color and size blank to include all variants.</p>
     <fieldset className="br-form-grid" disabled={loading} aria-label="Style and ship dates">
      <label>Match by<select name="match"><option value="style">Style</option><option value="sku">SKU</option></select></label>
      <label>Style or SKU<input name="product" maxLength={100} required /></label>
@@ -44,9 +44,9 @@ export function StyleImpact() {
    {result && <div className="br-stack">
     <p role="status">{result.orders.length ? `${result.orders.length} affected orders and prebooks with confirmed quantities.` : 'No affected quantities confirmed for these filters.'}</p>
     {result.issues.length > 0 && <div className="br-stack" role="status">
-     <h4>Quantities to verify</h4>
-     <p>Totals cover confirmed quantities only.</p>
-     <ul>{result.issues.map(issue => <li key={JSON.stringify([issue.id, issue.sku])}>{issue.account} · {issue.id} · {issue.sku}. {issue.reason}</li>)}</ul>
+    <h4>Matches to review</h4>
+    <p>Totals cover confirmed quantities within the selected dates.</p>
+    <ul>{result.issues.map(issue => <li key={JSON.stringify([issue.id, issue.sku, issue.reason])}>{issue.account} · {issue.id} · {issue.sku}. {issue.reason}</li>)}</ul>
     </div>}
     {result.orders.length > 0 && <>
      <h4>Total impact by currency</h4>
