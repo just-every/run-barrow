@@ -147,7 +147,11 @@ test('CAT-008: a named buyer previews a staged season, the assortment switches o
  assert.deepEqual((await h.api(seasons + '?accountId=cedar')).active, scheduled);
  const live = await h.api(catalogue('cedar'), undefined, cedar);
  assert.deepEqual(live.catalogSeason, scheduled);
- assert.deepEqual(live.items.map(item => item.sku), ['RYE-1']);
+ assert.deepEqual(live.items.map(item => [item.sku, item.style, item.color, item.size]), [['RYE-1', 'Spring crisps', 'Gold', 'Case']]);
+ const stockWatches = accountId => '/api/barrow/stock-watches?accountId=' + accountId;
+ assert.deepEqual((await h.api(stockWatches('cedar'), undefined, cedar)).skus, ['RYE-1']);
+ assert.deepEqual((await h.api(stockWatches('wren'), undefined, wren)).skus, ['OAT-1']);
+ assert.equal((await h.command('stock.watch', { accountId: 'cedar', sku: 'OAT-1', kind: 'prebook' }, { ...cedar, status: 404 })).error.code, 'NOT_FOUND');
  const pastSheet = await h.api(sheetUrl, undefined, cedar);
  assert.deepEqual(pastSheet.catalogSeason, winter);
  assert.deepEqual(pastSheet.items.map(item => [item.name, item.eligible]), [['Original toasted oat granola', false]]);

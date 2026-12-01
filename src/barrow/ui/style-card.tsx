@@ -8,6 +8,7 @@ import { StorefrontPrice } from './storefront-price'
 export function StyleCard({ row, observedAt, priceDisplay }: { row?: StyleRow; observedAt: string; priceDisplay: PriceDisplay }) {
   if (!row) return <aside className="br-style-card br-card" aria-label="Selected style"><p className="br-quiet-text">Choose a style to see its sizes and stock.</p></aside>
   const first = row.cells[row.sizes[0]], cells = row.sizes.map(size => row.cells[size])
+  const seasonal = cells.filter(item => item.catalogRevision)
   // The style's stock summed over its sizes, per Pier warehouse and per incoming promise date.
   const sum = (entries: [string, number][]) => [...entries.reduce((map, [key, value]) => map.set(key, (map.get(key) ?? 0) + value), new Map<string, number>())]
   const promised = new Set(cells.flatMap(cell => (cell.warehouses ?? []).filter(value => value.promised).map(value => value.warehouse)))
@@ -23,6 +24,9 @@ export function StyleCard({ row, observedAt, priceDisplay }: { row?: StyleRow; o
         <p className="br-style-sku">{row.key} · {first.unit}</p>
       </div>
     </div>
+    {seasonal.length > 0 && <dl aria-label="Seasonal variants">
+      {seasonal.map(item => <div key={item.sku}><dt>{item.sku}</dt><dd>{[item.style, item.color, item.size].filter(Boolean).join(' · ')}</dd></div>)}
+    </dl>}
     <div className="br-style-stock">
       <p className="br-label">Available to promise</p>
       <dl className="br-size-stock">{row.sizes.map(size => <div key={size}><dt>{size}</dt><dd>{row.cells[size].available}</dd></div>)}</dl>

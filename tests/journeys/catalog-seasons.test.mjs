@@ -18,6 +18,18 @@ test('supplier stages, previews and schedules a company assortment, then opens i
  const draft = await h.command('order.prepare', { accountId: 'cedar', reference: 'UI-OPEN-PO', lines: [{ sku: 'OAT-1', quantity: 2 }] }, buyer);
  await h.command('order.submit', { orderId: draft.id, revision: draft.revision }, buyer);
 
+ const seasons = '/api/barrow/catalog-maintenance/seasons';
+ const starter = await h.request('/api/barrow/catalog-maintenance/export.xlsx');
+ assert.equal(starter.status, 200);
+ const winterWorkbook = editSeasonalWorkbook(new Uint8Array(await starter.arrayBuffer()), { C2: 'Winter oats', D2: 'Natural', E2: 'Case', J3: 'removed' });
+ const winter = await h.api(seasons + '/stage', {
+  accountId: 'cedar', name: 'Winter Merchandising', revision: null, effectiveAt: new Date(Date.now() + 15000).toISOString(),
+  workbook: { name: 'winter-assortment.xlsx', base64: winterWorkbook.toString('base64') },
+ });
+ const winterReview = { accountId: 'cedar', revision: winter.revision, buyerId: (await h.api('/api/barrow/state', undefined, buyer)).actor.id };
+ const { fingerprint } = await h.api(seasons + '/preview', winterReview);
+ await h.api(seasons + '/schedule', { ...winterReview, fingerprint });
+
  const browser = await chromium.launch({
   headless: true, ...(process.env.BARROW_CHROMIUM_PATH ? { executablePath: process.env.BARROW_CHROMIUM_PATH } : {}),
   args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'],
@@ -30,6 +42,7 @@ test('supplier stages, previews and schedules a company assortment, then opens i
   await page.getByRole('checkbox').check();
   await page.getByRole('button', { name: 'Finish setup', exact: true }).click();
  }
+ await expect.poll(async () => (await h.api(seasons + '?accountId=cedar')).active?.revision, { timeout: 20000 }).toBe(winter.revision);
  await page.getByRole('button', { name: 'Move in', exact: true }).click();
  const download = page.waitForEvent('download');
  await page.getByRole('link', { name: 'Download XLSX workbook', exact: true }).click();
@@ -63,4 +76,13 @@ test('supplier stages, previews and schedules a company assortment, then opens i
  await review.getByRole('button', { name: /Review Spring Merchandising/ }).click();
  await expect(page.getByRole('heading', { name: 'Open orders and prebooks to review' })).toBeVisible();
  await expect(page.getByText('OAT-1 · Original toasted oat granola · 2 case open', { exact: true })).toBeVisible();
+
+ const buyerContext = await signedContext(browser, h, buyer.as); t.after(() => buyerContext.close());
+ const buyerPage = await buyerContext.newPage();
+ await buyerPage.setViewportSize({ width: 390, height: 1000 });
+ await buyerPage.goto(h.origin + '/app');
+ await buyerPage.getByRole('button', { name: 'Catalog', exact: true }).click();
+ await expect(buyerPage.getByText('Seasonal assortment · Winter Merchandising', { exact: true })).toBeVisible();
+ await expect(buyerPage.getByText('Winter oats · Natural · Case', { exact: true })).toBeVisible();
+ await expect(buyerPage.getByLabel('Product for stock notice').getByRole('option')).toHaveText(['OAT-1']);
 });
