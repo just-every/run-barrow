@@ -14,9 +14,15 @@ curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-barro
 
 Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-barrow` does the same. The [getting-started guide](https://run-barrow.com/docs/getting-started) walks through the first launch.
 
-`rer dev just-every/run-barrow` clones Barrow and starts it; to start Barrow again later, run `cd run-barrow && rer dev`. `rer dev` installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. Allow several minutes. Open its private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Keep sign-in links private. `rer dev --stop` stops this checkout's server.
+Already cloned Barrow to work on a branch? From that checkout, run `rer dev --detach`. If `rer` is missing, install it first with `curl -fsSL https://runeditrun.com/install.sh | sh`, then add `$HOME/.local/bin` to `PATH`. This keeps your chosen branch and installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. See [runtime download recovery](RUN-LOCALLY.md#recover-runtime-downloads) if the first start cannot fetch pnpm or Node.
+
+Allow up to ten minutes on the first start. `RER_READY` is the installed app, and `RER_SITE` is the separate public run site. Open the private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Pier is optional for opening the app and configuring accounts and settings. Live inventory and reservation require a Pier connection. `rer dev --stop` stops this checkout's server.
 
 For a real owner installation, run `npx -y @runeditrun/rer install just-every/run-barrow`, then `rer setup --owner-email you@example.com` and `rer dev` from the checkout. Local review uses the private automatic sign-in link.
+
+## Adapt Barrow for your business
+
+Start with the [adaptation guide](docs/ADAPT-BARROW.md) for buyer-facing branding, account categories and order rules. The [Brightpath Physio example](examples/brightpath-physio/README.md) configures a supplies portal for four Leeds clinics using those settings.
 
 ## Public site and guides
 
@@ -24,7 +30,7 @@ The separate run site is built with `rer build --site` into `dist/site`. It intr
 
 ## Connect the stock desk
 
-You need an existing [Pier](https://github.com/just-every/run-pier) installation with items, sellable stock in bins and a customer party. Barrow does not create a second stock ledger. Pier compatibility is exercised against commit `dcd4c5916a96b3237eafbec6abd6591df5c75dcd`.
+For live inventory and reservations, connect an existing [Pier](https://github.com/just-every/run-pier) installation with items, sellable stock in bins and a customer party. The [test fixture](tests/pier-source.mjs) declares the exact Pier revision used in verification.
 
 1. In Pier, sign in as an owner or stock operator. Open `/api/pier/state` to find exact customer IDs and SKUs. Use Pier's normal purchase order / receipt workflow to receive stock.
 2. Save that signed-in request's **Cookie header** from browser developer tools in a private file outside the checkout. It is an expiring credential; give it mode `0600` with `chmod 600 PATH`. Never commit it or paste it into a command argument.
@@ -40,7 +46,7 @@ Use Pier's actual origin and port. Hosted Pier requires HTTPS. The helper checks
 
 ## Do the first jobs
 
-- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order cents, and SKU prices. Prices are integer cents, shown in US dollars; quantities are whole sell units. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
+- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order and SKU prices. The price book defaults to USD and also accepts CAD, EUR and GBP. Enter amounts in integer minor units for the selected currency. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
 - **Trade shows:** In Order pad → Walk-up prospects, the owner or admin publishes a USD show assortment using active Pier SKUs. Reps open the form while online, then can capture company details, a resale certificate photo and a show basket offline. Keep the signed-in tab open until it syncs. The prospect verifies their email before staff review possible duplicates under Accounts → Trade applications. Approval creates the buyer’s draft. The buyer reviews and submits it in Orders. Supplier order approval requests stock from Pier.
 - **Customer Catalog:** enter quantities and a PO reference, prepare a draft, then review and submit it in **Orders**. Other accounts and prices are inaccessible to the customer.
 - **Seasonal assortments.** Open Move in → Bulk catalog maintenance and download the catalog workbook. Upload the complete assortment for one company, stage it with a UTC effective time, and preview it as an active named buyer using their standard price book. The listed SKUs go live at that time wherever the company’s approved price books include them. In Orders → Review seasonal retirements, review affected open orders and prebooks with their original product descriptions.
@@ -78,7 +84,7 @@ The Pier connection is optional at setup. Add it later with `rer deploy --set-se
 
 ## Development
 
-`rer check --profile first-party` checks the command contract. Before running Verify locally, install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). `rer verify` builds, typechecks, runs the small HTTP/D1 integration suite including email-link confirmation at the mail provider network boundary, and checks hosted assets. The tests obtain pinned public Pier source under `.cache/pier-source`; this is test infrastructure, never a production stock fallback. CI runs one Verify workflow per push. See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
+`rer check --profile first-party` checks the command contract. Before running Verify locally, install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). `rer verify` builds, typechecks, then runs the push and nightly shards declared in [verification.json](verification.json) and checks hosted assets. Give the full suite a separate run from [short adaptation checks](RUN-LOCALLY.md#check-an-adaptation). Inventory tests use the pinned public Pier source under `.cache/pier-source`, or an unpacked source archive via `BARROW_PIER_SOURCE`. See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
 
 ## Release listing
 

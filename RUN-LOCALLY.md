@@ -43,6 +43,86 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+## Recover runtime downloads
+
+If rer reports `pnpm 10.12.4 could not be fetched` but npm can reach its registry,
+install the same pinned version into a private tools directory. From the checkout:
+
+```sh
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$HOME/.local/bin:$PATH"
+rer dev --detach
+```
+
+If the official Node fetch then fails and npm is available, put Barrow's pinned
+Node on `PATH` for the entire launch, including its child processes:
+
+```sh
+npm exec --yes --package=node@22.20.0 -- rer dev --detach
+```
+
+Use the same Node wrapper for subsequent work commands such as `rer verify`.
+Both fallbacks keep the checkout and lockfile intact.
+
+If the launcher says `Your application is running locally failed (Error)` after
+claiming the local owner, check the private setup log for `First owner claimed`
+or `An owner is already claimed`. With that checkpoint reached, start the
+managed server through the installed checkout pin:
+
+```sh
+npm exec --yes --package=node@22.20.0 -- node node_modules/@runeditrun/rer/bin/rer.mjs dev --detach
+```
+
+This uses the existing local owner and data. Check `RER_READY`'s `/health` route,
+then open the private `RER_OPEN` link locally and finish setup if prompted before
+testing signed-in pages. Keep launch logs private.
+
+Run Barrow in a Linux container with an init process that reaps children if
+you control the container configuration. In a container without a reaper,
+`rer dev --stop` can leave a zombie and a stale `.wrangler/local-operation/active.json`
+record. If the next command names that stopped server's PID, confirm that it
+belongs to this checkout, `ps -p PID -o stat=` starts with `Z`, the listener is
+closed and no other operation is running. Then move that record aside within
+`.wrangler/local-operation/` before retrying. Keep the database and settings in place.
+
+## Check an adaptation
+
+Stop dev first. For changes like the Brightpath example, run:
+
+```sh
+pnpm exec rer check --profile first-party
+pnpm exec playwright install chromium
+pnpm run build
+pnpm run typecheck
+node --test tests/journeys/brightpath-physio.test.mjs
+pnpm exec rer build --site
+node --test tests/site.test.mjs
+```
+
+`rer verify` adds the full push and nightly verification plan. Tests that use
+inventory fetch the exact Pier revision in `tests/pier-source.mjs` into the
+checkout cache. If your environment supplies a trusted unpacked archive of that
+revision, set `BARROW_PIER_SOURCE` to its absolute directory and put the pinned
+commit in `.rer-source-revision` there. The harness checks that marker and
+installs the archive's locked dependencies as needed. The checks above run on
+Barrow without a Pier checkout.
+
+## Scan a publication candidate
+
+Use a clean worktree for the exact commit. With the checkout's pinned RER
+package installed, run its Base publication scanner and point `--repo` at that
+worktree. The scanner needs Python 3 and Gitleaks 8.30.1 on `PATH`.
+
+```sh
+node node_modules/@runeditrun/rer/scripts/publish-check.mjs \
+  --repo /absolute/path/to/clean-worktree --ref HEAD \
+  --public-base 'https://github.com/just-every/run-barrow.git#main'
+```
+
+Repository visibility checks use the GitHub CLI. On a Git-only runner, the
+scanner cannot complete those checks. A successful local Gitleaks run verifies
+secret detection for its input and does not provide a full publication result.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable
@@ -72,18 +152,10 @@ this computer set differently (each distinct pin keeps its own copy), and about
 a checkout on another volume than your home folder, where pnpm cannot clone
 packages from its store.
 
-After `RER_READY`, a seed with dev identity normally prints `RER_SIGNED_IN EMAIL`
-and `RER_OPEN URL`: open that URL on this computer and the app opens signed in
-as the owner, at `/setup` until first-run is finished. With `rer dev --login`,
-open the printed `RER_OPEN` URL at `/__dev/key`: it exchanges the fragment's dev
-key for a cookie, then opens `/__dev/outbox`. Treat `RER_OPEN` as a credential;
-do not share it. A fresh browser needs that exchange before the outbox can open.
-For seeds without dev identity, open the printed `RER_SIGN_IN` URL directly.
-In the outbox, follow the newest ordinary sign-in link and finish first-run setup
-at `/setup`. Until first-run completion is stored durably, app routes send the
-signed-in owner to `/setup`; signed-out visitors sign in and return there.
-Once complete, `/setup` opens the app or settings. The local outbox sends no
-external email.
+After `RER_READY`, Barrow prints `RER_SIGNED_IN EMAIL` and `RER_OPEN URL`. Open
+the private URL on this computer. It opens as the owner, at `/setup` until
+first-run is finished. Once complete, `/setup` opens the app. Treat `RER_OPEN`
+as a credential and keep it private. Local development sends no external email.
 
 The saved local port is used; a first setup saves the first free port from 8787. Explicit ports are decimal
 integers from 1 through 65535 and must be free; a busy requested port fails
@@ -136,13 +208,9 @@ after the application health check. With dev identity it then prints
 checkout's dev key in its fragment: opening it signs the browser in through a
 real dev session, and the key is removed from the address bar and kept only as a
 host-only cookie. Treat that line as a credential and open it only on this
-computer. A dev-only badge switches between the owner, signed out and the
-seed's personas (`admin@dev.localhost` and so on). `rer dev --as PERSONA` starts as
-another persona or `signed-out`; `rer dev --login` turns dev identity off and uses
-the outbox: it prints `RER_SIGN_IN URL` and a `RER_OPEN` URL that opens that
-outbox. Choose the newest ordinary sign-in message and follow its link. No
-external email is sent. A successful sign-in consumes the link once. Seeds
-without dev identity print only `RER_SIGN_IN URL` for the local outbox.
+computer. The dev persona switcher offers the owner, `admin@dev.localhost`,
+`member@dev.localhost` and signed-out review. `rer dev --as member` prints a
+private entry link for the member. Barrow's pinned CLI has retired `rer outbox`.
 
 Dev and preview are managed servers. In a terminal the first invocation stays
 active while serving; without one, `rer dev` returns once the app is ready and

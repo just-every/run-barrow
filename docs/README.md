@@ -8,6 +8,8 @@ Take a stockist's order from its agreed price list to an invoice CSV. Barrow kee
 2. [Add a trade account and invite its buyer](ACCOUNTS.md).
 3. [Prepare, submit and approve the first order](ORDERS.md).
 
+Use the [adaptation guide](ADAPT-BARROW.md) to configure buyer-facing branding, account tags and ordering rules for your business.
+
 ## Bring your existing work
 
 - [Move in trade accounts and agreed prices](IMPORT-ACCOUNTS.md): review a CSV dry run, apply it and inspect or undo its journal.
