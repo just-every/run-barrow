@@ -1,4 +1,5 @@
 // Built Worker, native synthetic sessions, real pinned Pier. Screenshots stay outside the public tree.
+import { runScenarios } from '../api/scenarios.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import {sheetFixture,csvRows} from '../api/line-sheet-fixture.mjs';
 import {withExif} from '../fixtures/confirmation-image.mjs';
 import {captureRegionWidths,signedContext} from './browser-helpers.mjs';
 import {invoiceDocumentsJourney} from './invoice-documents.mjs';
+import {invoiceDeliveryFixture} from '../api/invoice-delivery-fixture.mjs';
 async function app(page,h) {
  await page.goto(h.origin+'/app');
  if(new URL(page.url()).pathname==='/setup'){
@@ -15,6 +17,44 @@ async function app(page,h) {
  await page.getByRole('button',{name:'Orders',exact:true}).waitFor();
 }
 const shot=(page,region,name)=>captureRegionWidths(page,region,name);
+
+async function verifyInvoiceDelivery(t) {
+ const {h,order,account} = await invoiceDeliveryFixture(t,{built:true});
+ const browser = await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
+ t.after(()=>browser.close());
+ const owner = await signedContext(browser,h);
+ t.after(()=>owner.close());
+ const page = await owner.newPage();
+ await app(page,h);
+ await h.configure({MAIL_PROVIDER:'none'});
+ async function openDelivery() {
+  await page.getByRole('button',{name:'Orders',exact:true}).click();
+  const card = page.getByRole('article').filter({hasText:order.reference});
+  const panel = card.locator('details').filter({has:page.getByText('Invoice delivery',{exact:true})});
+  await panel.getByText('Invoice delivery',{exact:true}).click();
+  return panel;
+ }
+ let panel = await openDelivery();
+ await expect(panel.getByText('Invoice email is unavailable. An outbound mail sender must be configured.')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Send invoice email'})).toHaveCount(0);
+ await h.configure({MAIL_PROVIDER:'resend'});
+ await page.reload();
+ panel = await openDelivery();
+ await expect(panel.getByRole('status')).toContainText('No invoice email attempts recorded');
+ await panel.getByLabel('Buyer finance contact').selectOption({label:`Trade buyer · ${account.value.email}`});
+ const button = panel.getByRole('button',{name:'Send invoice email'});
+ await button.click();
+ await expect(panel.getByRole('status')).toContainText('Accepted by mail provider');
+ await expect(button).toHaveCount(0);
+ await page.reload();
+ panel = await openDelivery();
+ await expect(panel.getByRole('status')).toContainText('Trade buyer');
+ await expect(panel.getByRole('status')).toContainText('Accepted by mail provider');
+ await page.setViewportSize({width:390,height:844});
+ await expect(panel.getByRole('status')).toBeVisible();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.equal(h.mail.requests.filter(row=>row.message.subject==='Your Barrow invoice is ready').length,1);
+}
 
 test('owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone',async t=>{
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,season=`Spring ${year}`;
@@ -78,7 +118,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  await shot(page,bulk,'confirmation-matrix-layout');
 });
 
-test('buyer books a spring season with a deposit and two windows; supplier closes intake, releases once and records a delayed style visible to buyer and operations',async t=>{
+async function verifySeasonalCommitment(t) {
  const {prebookFixture}=await import('../api/prebook-fixture.mjs');
  const f=await prebookFixture(t,{built:true}),{h,pier,product,po,buyer,publication}=f;
  const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
@@ -117,4 +157,11 @@ test('buyer books a spring season with a deposit and two windows; supplier close
  for(const region of [report])assert.equal(await region.locator('button,a,[role=button]').evaluateAll(elements=>elements.filter(element=>element.getBoundingClientRect().width>0&&!/[A-Za-z0-9]/.test(element.textContent??'')&&!element.getAttribute('aria-describedby')).length),0);
  const sales=await h.api('/api/barrow/reports/sales?from=2027-01-01&to=2027-12-31');assert.equal(sales.totals[0].bookedCents,70000);assert.equal(sales.rows.filter(row=>row.bookingType==='prebook').length,2);assert.equal(sales.rows.filter(row=>row.bookingType==='prebook-release').length,1);
  await invoiceDocumentsJourney(t);
+}
+
+test('Buyer books a spring season and supplier sends an issued invoice from Orders', async t => {
+ await runScenarios(t, [
+  ['supplier sends an issued invoice from Orders and sees its send status after reload', verifyInvoiceDelivery],
+  ['buyer books a spring season with a deposit and two windows; supplier closes intake, releases once and records a delayed style visible to buyer and operations', verifySeasonalCommitment],
+ ]);
 });

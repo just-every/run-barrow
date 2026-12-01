@@ -115,6 +115,7 @@ import { fulfillmentReport } from './fulfillment'
 import { catalogue, pierConfigured, pierState } from './pier'
 import { invoiceCsv } from './invoice'
 import { invoicePdf } from './invoice-pdf'
+import { readInvoiceDelivery, sendInvoice } from './invoice-delivery'
 import { Problem,fail,requirePerson,requireSupplier,supplier,text } from './model'
 import { dryRunAccountImport,applyAccountImport,listAccountImports,getAccountImport,undoAccountImport,type PierSkus } from './imports'
 import { previewCutover,applyCutover,listCutovers,readCutover,undoCutover } from './imports/cutover-service'
@@ -342,6 +343,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   }
   const statement=/^\/api\/barrow\/statements\/([-a-zA-Z0-9._:]+?)(?:\.(csv|pdf))?$/.exec(path)
   if(statement && request.method==='GET') return await statementResponse(env.DB,actor,statement[1],(statement[2]??'json') as 'json'|'csv'|'pdf',url.searchParams)
+  const invoiceDelivery=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\/delivery$/.exec(path)
+  if(invoiceDelivery && request.method==='GET') return json(await readInvoiceDelivery(env,actor,invoiceDelivery[1]))
   const invoice=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\.(csv|pdf)$/.exec(path)
   if(invoice && request.method==='GET') {
    if(actor.agent) fail('FORBIDDEN','A person must download invoice exports.',403)
@@ -461,6 +464,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(body.type.startsWith('promise.'))return json({result:await paymentPromiseCommand(env,actor,body.type,body.payload)})
    if(body.type==='invoice-reminder.schedule')return json({result:await scheduleInvoiceReminder(env,actor,body.payload)})
    if(body.type==='invoice-reminder.consent')return json({result:await setInvoiceReminderPreference(env,actor,body.payload)})
+   if(body.type==='invoice.send')return json({result:await sendInvoice(env,actor,body.payload)})
    if(['credit-policy.save','credit-policy.hold','credit-policy.release','credit-policy.request'].includes(body.type))return json({result:await creditPolicyCommand(env,actor,body.type,body.payload)})
    if(body.type==='card.allocate')return json({result:await allocateCard(env,actor,body.payload)})
    if(body.type==='credit.issue')return json({result:await issueCredit(env,actor,body.payload)})

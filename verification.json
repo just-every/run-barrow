@@ -128,7 +128,7 @@
         "BARROW_TEST_SHARD=5/16 pnpm run test:api",
         "BARROW_TEST_SHARD=13/16 pnpm run test:api",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-credit-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/credit-payments.test.mjs tests/journeys/credit-policy.test.mjs tests/journeys/deposits.test.mjs",
-        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-prebook-screens timeout 1200 node --test --test-concurrency=1 --test-name-pattern='buyer books a spring season' tests/journeys/confirmations.test.mjs",
+        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-prebook-screens timeout 1200 node --test --test-concurrency=1 --test-name-pattern='Buyer books a spring season and supplier sends an issued invoice from Orders' tests/journeys/confirmations.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-accessibility-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/buyer-accessibility.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-connector-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/connector-review.test.mjs tests/journeys/delta-cutover.test.mjs",
         "node --test --test-concurrency=1 tests/journeys/catalog-search.test.mjs",
