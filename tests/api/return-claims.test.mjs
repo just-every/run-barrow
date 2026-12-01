@@ -6,6 +6,130 @@ import {expireServiceOrder,returnClaimsFixture} from './return-claims-fixture.mj
 import {activateStaff,archive,installation,restore} from './harness.mjs';
 const stockFacts=state=>Object.fromEntries(['orders','movements','returns','shipments','commands','positions','stockPositions','warehouseStocks','companyStocks'].map(key=>[key,state[key]]));
 
+async function verifyInspectedCredit(t) {
+ const f=await returnClaimsFixture(t),{h,pier,buyer,other,order}=f;
+ const policy={role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:13000};
+ const {who:finance,id:financeId}=await activateStaff(h,['synthetic-barrow-968','example.test'].join('@'),policy);
+ const {who:limited}=await activateStaff(h,['synthetic-barrow-969','example.test'].join('@'),{...policy,creditLimitCents:12999});
+ const {who:foreignFinance}=await activateStaff(h,['synthetic-barrow-970','example.test'].join('@'),{...policy,accounts:['wren']});
+ let claim=await f.request();
+ claim=await h.command('return.decide',{id:claim.id,revision:claim.revision,orderRevision:order.revision,quantity:2,instructions:'Bring two damaged units to the return desk.',reason:'Third unit remains disputed.'});
+ const received=await f.receive(2);
+ const inspect={id:claim.id,returnId:received.id,acceptedQuantity:2,reason:'Both received units match the documented damage.'};
+ const issue={orderId:order.id,claimId:claim.id,returnId:received.id,amountCents:13000,reason:'Credit both inspected units at the original invoice price.'};
+ await h.command('return.inspect',{...inspect,revision:claim.revision},{status:409});
+ await h.command('return.reconcile',{id:claim.id,revision:claim.revision,receipts:[{returnId:received.id,quantity:1},{returnId:' '+received.id,quantity:1}]},{status:400});
+ claim=await h.command('return.reconcile',{id:claim.id,revision:claim.revision,receipts:[{returnId:received.id,quantity:2}]});
+ const matchedRevision=claim.revision;
+ await h.command('credit.issue',{...issue,claimRevision:matchedRevision},{...finance,status:409});
+ await h.command('credit.issue',{orderId:order.id,returnId:received.id,lines:[{line:1,quantity:2}],reason:'Missing claim inspection.'},{...finance,status:409});
+ await h.command('return.inspect',{...inspect,revision:matchedRevision},{...buyer,status:403});
+ await h.command('return.inspect',{...inspect,revision:matchedRevision},{...finance,status:403});
+ await h.command('return.inspect',{...inspect,revision:matchedRevision,acceptedQuantity:3},{status:400});
+ claim=await h.command('return.inspect',{...inspect,revision:matchedRevision});
+ assert.equal(claim.receipts[0].inspection.acceptedQuantity,2);
+ const payload={...issue,claimRevision:claim.revision};
+ assert.equal((await f.claims(finance)).claims[0].receipts[0].canIssue,true);
+ assert.equal((await f.claims(limited)).claims[0].receipts[0].canIssue,false);
+ await h.api(`/api/barrow/orders/${order.id}/return-claims`,undefined,{...foreignFinance,status:404});
+ await h.command('credit.issue',payload,{...foreignFinance,status:404});
+ await h.command('credit.issue',payload,{...buyer,status:403});
+ await h.command('credit.issue',payload,{...limited,status:403});
+ await h.command('credit.issue',{...payload,claimRevision:matchedRevision},{...finance,status:409});
+ await h.command('credit.issue',{...payload,amountCents:12999},{...finance,status:409});
+ await h.command('credit.issue',{...payload,lines:[{line:1,quantity:3}]},{...finance,status:400});
+ await h.configure({PIER_SESSION:undefined});
+ await h.command('credit.issue',payload,{...finance,status:409});
+ await h.configure({PIER_SESSION:pier.cookie});
+ const financialPath='/api/barrow/credits?orderId='+order.id;
+ assert.equal((await h.api(financialPath)).credits.length,0);
+ const physical=stockFacts(await pier.api('/api/pier/state'));
+ const concurrent=await Promise.all([1,2].map(()=>h.request('/api/barrow/commands',{method:'POST',as:finance.as,body:{type:'credit.issue',payload}})));
+ assert.ok(concurrent.some(response=>response.ok));
+ assert.ok(concurrent.every(response=>[200,409].includes(response.status)));
+ const credit=await h.command('credit.issue',payload,finance);
+ assert.deepEqual(await h.command('credit.issue',payload,finance),credit);
+ await h.command('credit.issue',{...payload,reason:'Change the issued note.'},{...finance,status:409});
+ await h.command('credit.issue',{...payload,lines:[{line:1,quantity:3}]},{...finance,status:400});
+ assert.equal(credit.returnClaimId,claim.id);assert.equal(credit.returnId,received.id);
+ assert.equal(credit.returnInspectionRevision,claim.receipts[0].inspection.revision);
+ assert.equal(credit.actorId,financeId);assert.equal(credit.currency,'USD');assert.equal(credit.amountCents,13000);
+ assert.deepEqual(credit.lines.map(row=>[row.line,row.quantity,row.basis.lineCents]),[[1,2,39000]]);
+ const financial=await h.api(financialPath);
+ assert.deepEqual(financial.credits.map(row=>row.id),[credit.id]);
+ assert.deepEqual(financial.applications.map(row=>[row.creditId,row.amountCents]),[[credit.id,13000]]);
+ assert.equal(financial.outstandingCents,order.totalCents-13000);
+ const statement=(await h.api('/api/barrow/statements/cedar',undefined,buyer)).sections.find(row=>row.currency==='USD');
+ assert.equal(statement.creditedCents,13000);assert.equal(statement.closingCents,order.totalCents-13000);
+ assert.deepEqual(statement.entries.filter(row=>row.kind==='credit-note').map(row=>[row.id,row.amountCents]),[[credit.id,-13000]]);
+ assert.ok((await (await h.request('/api/barrow/statements/cedar.csv',buyer)).text()).includes(credit.id));
+ const visible=(await f.claims(buyer)).claims[0];
+ assert.equal(visible.receipts[0].credit.id,credit.id);assert.equal(visible.receipts[0].credit.quantity,2);
+ assert.equal(visible.receipts[0].inspection.by,'supplier');assert.equal(visible.receipts[0].canIssue,false);
+ assert.equal(visible.disputedQuantity,1);assert.equal(visible.disputeOpen,true);assert.deepEqual(visible.tasks,[]);
+ const {tasks}=(await f.claims()).claims[0];
+ assert.equal(tasks.find(row=>row.id===`return:${claim.id}`).status,'closed');
+ assert.equal(tasks.find(row=>row.id===`return-dispute:${claim.id}`).status,'open');
+ await h.api(`/api/barrow/orders/${order.id}/return-claims`,undefined,{...other,status:404});
+ assert.deepEqual(stockFacts(await pier.api('/api/pier/state')),physical);
+ const audit=await h.api('/api/barrow/audit?search='+claim.id);
+ assert.equal(audit.events.find(row=>row.action==='return.inspect').source,received.id);
+ assert.equal(audit.events.filter(row=>row.action==='return.credited'&&row.source===credit.id).length,1);
+ const exported=await h.api('/api/barrow/export.json',undefined,buyer);
+ assert.equal(exported.creditnotes.find(row=>row.id===credit.id).returnClaimId,claim.id);
+ assert.equal(JSON.parse(exported.returnclaims[0].receipts)[0].inspection.revision,credit.returnInspectionRevision);
+ const csv=await (await h.request('/api/barrow/export/creditnotes.csv',buyer)).text();
+ assert.ok(csv.includes(claim.id)&&csv.includes(credit.returnInspectionRevision));
+ const returnCsv=await (await h.request('/api/barrow/export/returnclaims.csv',buyer)).text();
+ assert.ok(returnCsv.includes(credit.returnInspectionRevision));
+
+ const sourceExport=await h.api('/api/barrow/export.json');
+ const restored=await installation();t.after(()=>restored.close());
+ await restore(restored,await archive(h));
+ const restoredExport=await restored.api('/api/barrow/export.json');
+ const sourceClaim=sourceExport.returnclaims.find(row=>row.id===claim.id);
+ assert.deepEqual(restoredExport.returnclaims.find(row=>row.id===claim.id),{...sourceClaim,restored:true});
+ for(const kind of ['creditnotes','creditlines','creditapplications']) {
+  assert.deepEqual(restoredExport[kind],sourceExport[kind]);
+ }
+ const restoredClaim=(await restored.api(`/api/barrow/orders/${order.id}/return-claims`)).claims[0];
+ assert.equal(restoredClaim.receipts[0].credit.id,credit.id);
+ assert.equal(restoredClaim.receipts[0].canIssue,false);
+ assert.equal(restoredClaim.disputeOpen,true);
+}
+
+async function verifyReceiptCreditCap(t) {
+ const f=await returnClaimsFixture(t),{h,buyer,order}=f;
+ const authorize=async quantity=>{
+  const claim=await f.request(quantity);
+  return h.command('return.decide',{id:claim.id,revision:claim.revision,orderRevision:order.revision,quantity,instructions:'Bring the authorized units.',reason:'Authorize a physical inspection.'});
+ };
+ const received=await f.receive(5);
+ const inspect=async (claim,quantity,acceptedQuantity)=>{
+  claim=await h.command('return.reconcile',{id:claim.id,revision:claim.revision,receipts:[{returnId:received.id,quantity}]});
+  return h.command('return.inspect',{id:claim.id,revision:claim.revision,returnId:received.id,acceptedQuantity,reason:'Inspection recorded the condition of the received units.'});
+ };
+ const issue=claim=>h.command('credit.issue',{orderId:order.id,claimId:claim.id,claimRevision:claim.revision,returnId:received.id,amountCents:13000,reason:'Credit the accepted portion.'});
+ const first=await inspect(await authorize(3),3,2);
+ const firstCredit=await issue(first);
+ const second=await inspect(await authorize(2),2,2);
+ const secondCredit=await issue(second);
+ assert.notEqual(firstCredit.id,secondCredit.id);
+ assert.deepEqual([firstCredit,secondCredit].map(note=>[note.returnId,note.lines[0].quantity]),[[received.id,2],[received.id,2]]);
+ assert.deepEqual(await issue(first),firstCredit);
+ assert.deepEqual(await issue(second),secondCredit);
+ const buyerView=async()=> (await f.claims(buyer)).claims.find(row=>row.id===first.id);
+ const open=await buyerView();
+ assert.equal(open.disputedQuantity,0);
+ assert.equal(open.inspectionRejectedQuantity,1);
+ assert.equal(open.inspectionReviewOpen,true);
+ assert.equal(open.receipts[0].credit.quantity,2);
+ const task=(await f.claims()).claims.find(row=>row.id===first.id).tasks.find(row=>row.id===`return:${first.id}`);
+ await h.command('followup.update',{id:task.id,revision:task.revision,close:true,resolution:'The supplier and buyer resolved the condition of the remaining unit.'});
+ assert.equal((await buyerView()).inspectionReviewOpen,false);
+ assert.equal((await buyerView()).inspectionRejectedQuantity,1);
+}
+
 async function verifyReplacementReturn(t) {
  let pier, orderId;
  const attempts=[];
@@ -251,6 +375,8 @@ async function returnNarrativeErasure(t) {
  claim=await h.command('return.decide',{id:claim.id,revision:claim.revision,orderRevision:order.revision,quantity:2,instructions,reason:decisionReason});
  const receipt=await f.receive(2);
  claim=await h.command('return.reconcile',{id:claim.id,revision:claim.revision,receipts:[{returnId:receipt.id,quantity:2}]});
+ const inspectionReason='synthetic-barrow-972 private inspection finding';
+ claim=await h.command('return.inspect',{id:claim.id,revision:claim.revision,returnId:receipt.id,acceptedQuantity:2,reason:inspectionReason});
  const commercial={id:claim.id,createdBy:claim.createdBy,orderId:claim.orderId,basis:claim.basis,quantity:claim.quantity,receipts:claim.receipts};
  const audit=()=>h.api('/api/barrow/audit?orderId='+order.id+'&limit=200');
  const originalAudit=(await audit()).events.filter(row=>row.subjectId===claim.id);
@@ -272,7 +398,7 @@ async function returnNarrativeErasure(t) {
  await erase(revisedBy);
  shown=await current();assert.equal(shown.reason,'[Erased return text]');assert.equal(shown.condition,'[Erased return text]');assert.equal(shown.decision.reason,decisionReason);
  assert.equal(shown.decision.instructions,instructions);assert.equal(shown.restored,true);
- assert.deepEqual(Object.fromEntries(Object.keys(commercial).map(key=>[key,shown[key]])),commercial);
+ assert.deepEqual(Object.fromEntries(Object.keys(commercial).map(key=>[key,shown[key]])),{...commercial,receipts:commercial.receipts.map(row=>({...row,proposedCents:null,canIssue:false}))});
  events=(await audit()).events;assert.ok(!JSON.stringify(events).includes(revisedReason));
  // Audit provenance and the controlled reconciliation observation survive redaction.
  for(const before of originalAudit){const after=events.find(row=>row.id===before.id);assert.ok(after);for(const key of ['subjectId','actorId','action','createdAt','accountId','orderId','revision'])assert.equal(after[key],before[key]);}
@@ -289,13 +415,15 @@ async function returnNarrativeErasure(t) {
  await h.command('retention.erase-account',{accountId:'cedar',accountRevision:preview.accountRevision,requestRevision:preview.requestRevision,policyRevision:preview.policyRevision,reviewHash:preview.reviewHash,confirm:'ERASE',reason:'Remove personal return text and its audit copies.'});
  shown=(await h.api('/api/barrow/export.json')).returnclaims.find(row=>row.id===claim.id);
  assert.equal(JSON.parse(shown.decision).reason,'[Erased return text]');assert.equal(JSON.parse(shown.decision).instructions,'[Erased return text]');assert.ok(shown.receipts.includes(receipt.id));
- events=(await audit()).events;assert.ok(!JSON.stringify(events).includes(decisionReason));
+ assert.deepEqual(JSON.parse(shown.receipts)[0].inspection,{...commercial.receipts[0].inspection,reason:'[Erased return text]'});
+ events=(await audit()).events;assert.ok(!JSON.stringify(events).includes(decisionReason));assert.ok(!JSON.stringify(events).includes(inspectionReason));
  const csv=await(await h.request('/api/barrow/audit.csv?orderId='+order.id)).text();assert.ok(!csv.includes(decisionReason));assert.ok(csv.includes(claim.id));
  const accountReplay=await installation();t.after(()=>accountReplay.close());await restore(accountReplay,saved,{journalSource:h});
  replayAudit=await accountReplay.api('/api/barrow/audit?orderId='+order.id+'&limit=200');
- for(const reason of [originalReason,revisedReason,decisionReason])assert.ok(!JSON.stringify(replayAudit).includes(reason));
+ for(const reason of [originalReason,revisedReason,decisionReason,inspectionReason])assert.ok(!JSON.stringify(replayAudit).includes(reason));
  restored=(await accountReplay.api('/api/barrow/export.json')).returnclaims.find(row=>row.id===claim.id);
  assert.equal(restored.reason,'[Erased return text]');assert.equal(restored.condition,'[Erased return text]');assert.equal(JSON.parse(restored.decision).instructions,'[Erased return text]');assert.ok(restored.receipts.includes(receipt.id));
+ assert.deepEqual(JSON.parse(restored.receipts)[0].inspection,{...commercial.receipts[0].inspection,reason:'[Erased return text]'});
 }
 
 async function noPersonalNoticeState(h,userId) {
@@ -307,5 +435,7 @@ test("Return claims keep receipts, disputes, and no-charge replacements tied to 
  await runScenarios(t, [
   ["SHIP-005: buyer acceptance creates one no-charge order and approval retries the same real Pier reservation", verifyReplacementReturn],
   ["return requests bind partial authorization to current revisions, reconcile real receipts once and retain separately owned disputed quantities without moving stock or money", verifyPartialReturn],
+  ['authorized finance issues exactly two inspected units from a three-unit Pier return claim, once on retry', verifyInspectedCredit],
+  ['an inspection can decline authorized units and two claims can credit their distinct portions of one Pier receipt', verifyReceiptCreditCap],
  ])
 })

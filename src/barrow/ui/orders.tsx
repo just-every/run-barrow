@@ -186,7 +186,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
           {order.status==='approved'&&!order.fromReturn&&(!order.prebook||order.prebook.depositCents>0)&&finance&&<CardPaymentPanel orderId={order.id} deposit={Boolean(order.prebook)} merchant={supplier} canAct={canOperate}/>}
           {!!order.invoice&&!supplier&&(canPurchase||companyApprover)&&<ReturnClaims order={order}/>}
           <CancellationRequest order={order} canRequest={!supplier&&canPurchase} canDecide={canOperate} busy={busy} run={run} />
-          {!!order.invoice&&supplier&&canQuote&&<ReturnClaims order={order}/>}
+          {!!order.invoice&&supplier&&(finance||canQuote)&&<ReturnClaims order={order}/>}
           {['approved','cancelled'].includes(order.status)&&!!order.invoice&&finance&&<CreditPanel order={order}/>}
           {!order.fromReturn&&!order.prebook?.paymentSchedule&&<OrderShipping order={order} supplier={canQuote} canSelect={canPurchase} busy={busy} run={run} />}
           <p id={`order-result-${order.id}`} tabIndex={-1} role="status" className="br-order-explain">{checkoutRestored?'Restored checkout. Ask the supplier to check the original reservation in Pier.':checkoutPending?'Checkout is recorded. Pier has yet to confirm stock for this order.':order.checkout&&order.status==='approved'?'Order placed on net terms. Pier reserved the stock.':order.prebook?'Seasonal commitment recorded; stock allocation is confirmed on each linked release.':order.status === 'reserving' && !order.pierOrderId ? 'Approval is recorded, but the reservation result is not confirmed. Retry the reservation for this same order.' :order.status==='approved'&&(order.fromReturn||!finance)?'Stock is reserved in full.':explanations[order.status]}</p>

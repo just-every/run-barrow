@@ -177,7 +177,8 @@ async function verifyReplacementExecution(t) {
  returnClaim=await h.command('return.reconcile',{id:returnClaim.id,revision:returnClaim.revision,receipts:[{returnId:receivedReturn.id,quantity:1}]});
  assert.equal(returnClaim.creditProposal.amountCents,4200);assert.deepEqual(returnClaim.basis,executed.lines[0]);
  const returnExport=(await h.api('/api/barrow/export.json',undefined,buyer)).returnclaims.find(row=>row.id===returnClaim.id);assert.deepEqual(JSON.parse(returnExport.original),executed.lines[0].substitutedFrom);assert.equal(returnExport.orderId,executed.id);
- const credit=await h.command('credit.issue',{orderId:executed.id,returnId:receivedReturn.id,lines:[{line:1,quantity:1}],reason:'Credit the exact buyer-accepted replacement basis.'});
+ returnClaim=await h.command('return.inspect',{id:returnClaim.id,revision:returnClaim.revision,returnId:receivedReturn.id,acceptedQuantity:1,reason:'The returned replacement unit is damaged.'});
+ const credit=await h.command('credit.issue',{orderId:executed.id,claimId:returnClaim.id,claimRevision:returnClaim.revision,returnId:receivedReturn.id,amountCents:4200,reason:'Credit the exact buyer-accepted replacement basis.'});
  assert.equal((await h.api(`/api/barrow/orders/${executed.id}/return-claims`)).claims[0].creditProposal,null);
  assert.equal(credit.amountCents,4200);assert.deepEqual(credit.lines[0].original,executed.lines[0].substitutedFrom);assert.deepEqual(credit.lines[0].basis,executed.lines[0]);
  const creditExport=await h.api('/api/barrow/export.json',undefined,buyer);assert.equal(JSON.parse(creditExport.creditlines.find(row=>row.creditId===credit.id).original).orderId,original.id);assert.ok((await(await h.request('/api/barrow/export/creditlines.csv',buyer)).text()).includes(original.id));

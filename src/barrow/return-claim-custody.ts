@@ -5,6 +5,7 @@ export function eraseReturnNarrative(value:any,userId?:string) {
  return {...value,...(authored?{reason:'[Erased return text]',condition:'[Erased return text]',restored:true}:{}),
   decision:value.decision&&(!userId||value.decision.by===userId)?{...value.decision,reason:'[Erased return text]',instructions:'[Erased return text]'}:value.decision,
   replacement:value.replacement&&(!userId||value.replacement.by===userId)?{...value.replacement,reason:'[Erased return text]'}:value.replacement,
+  receipts:value.receipts.map((receipt:any)=>receipt.inspection&&(!userId||receipt.inspection.by===userId)?{...receipt,inspection:{...receipt.inspection,reason:'[Erased return text]'}}:receipt),
   history:value.history.map((event:any)=>!userId||event.by===userId?{...event,reason:'[Erased return text]'}:event)}
 }
 
@@ -21,6 +22,6 @@ export function eraseServiceSnapshot(value:unknown,redactText:(value:string)=>st
 
 /** Erasure removes intake and decision text while retaining opaque audit attribution. */
 export function eraseReturnAudit(context:any,action:string) {
- return ['return.request','return.revise','return.decide','return.offer-replacement'].includes(action)
+ return ['return.request','return.revise','return.decide','return.inspect','return.offer-replacement'].includes(action)
   ? {...context,reason:'[Erased return text]'} : context
 }
