@@ -224,7 +224,7 @@ activate a current book and remain unchanged when a supplied current book change
 
 After applying, use the native Line sheets publishing door to rebuild a CAT-003
 recipient document from the imported SKU assortment, current book, season and ship
-window. Its PDF retains that recipient snapshot. The optional **Presentation collections** field rebuilds editorial text and product collections on that same recipient share. Its hotspots link to eligible native products, its PDF embeds the approved primary JPEGs, and price, stock, current book and share-revocation checks remain active. This rebuild does not copy incumbent private layouts. CAT-004 still owns broader video, editorial-media composition and its complete lookbook capability.
+window. Its PDF retains that recipient snapshot. The optional **Presentation collections** field rebuilds editorial text and product collections on that same recipient share. Its hotspots link to eligible native products, its PDF embeds the approved primary JPEGs, and price, stock, current book and share-revocation checks remain active. For new editorial images, video and positioned hotspots, use the [native shoppable lookbook editor](LINE-SHEETS.md#publish-a-private-shoppable-lookbook).
 
 For example, publish the imported SKU assortment with this optional presentation:
 
