@@ -16,7 +16,7 @@ function ExceptionReview({ task, people, busy, update }: { task: Task; people: R
  return <article className="br-card br-stack" aria-label={task.title}>
   <h4>{task.title}</h4><p>Last recorded reason: {task.reason}</p>
   <p>{task.status} · owner {people[task.ownerId] ?? 'Former staff member'} · next contact {task.nextContactDate}</p>
-  <a href={task.sourcePath}>Inspect exception source</a>
+  {'parcelId' in task ? <a href={`#parcel-${task.parcelId}`}>Inspect parcel observation</a> : <a href={task.sourcePath}>Inspect exception source</a>}
   {task.nextActionDraft && <p>Reviewed next action: {task.nextActionDraft.body} · {people[task.nextActionDraft.reviewedBy] ?? 'Former staff member'} · {task.nextActionDraft.reviewedAt}</p>}
   {task.status === 'closed' ? <p>Resolution: {task.resolution}{task.resolvedBy ? ` · ${people[task.resolvedBy] ?? 'Former staff member'} · ${task.resolvedAt}` : ' · source verified'}</p> : <>
    <label>Next contact date<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
@@ -54,7 +54,7 @@ export function OrderFollowthrough({ order, run }: { order: Order; run: RunComma
     {trace.stock.lines.map(line => <div className="br-card" key={line.sku}><p><strong>{line.sku}</strong> · ordered {line.ordered} {line.unit} · dispatched {line.shipped} · allocated {line.allocated} · backordered {line.backordered} · cancelled {line.cancelled}</p><p>Pier promise: {line.promisedDate ?? 'Unknown'} · warehouses: {line.warehouses.map(row => `${row.warehouse}: ${row.allocated} allocated, ${row.shipped} dispatched`).join('; ') || 'Unknown'} · unassigned backorder {line.unassignedBackorder}</p></div>)}
     {trace.windows.map(window => <p key={window.id}>{window.name} · current promised date {window.promisedDate ?? 'Unknown'} · release {window.releaseId ?? 'Not released'}</p>)}
     {trace.linked.length > 0 && <><h4>Linked commitment and releases</h4><ul>{trace.linked.map(item => <li key={item.id}><a href={item.path}>{item.id}</a> · {item.status} · {item.label} · acknowledgment {item.acknowledgment ?? 'Unknown'} · requested {item.requestedDate ?? 'Unknown'} · invoice {item.invoice?.number ?? 'Not issued'}</li>)}</ul></>}
-    {trace.parcels.length > 0 && <><h4>Recorded carrier status</h4><ul>{trace.parcels.map(parcel => <li key={parcel.id}>
+    {trace.parcels.length > 0 && <><h4>Recorded carrier status</h4><ul>{trace.parcels.map(parcel => <li key={parcel.id} id={`parcel-${parcel.id}`}>
      <strong>{parcel.carrier} {parcel.code}</strong> · {parcelState[parcel.status] ?? parcel.status}
      {parcel.observation && <> · {parcel.observation.at} · {parcel.observation.message}</>}
      {parcel.restored && <> · Restored tracking history</>}

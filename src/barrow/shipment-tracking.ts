@@ -10,9 +10,21 @@ import { readTracker, type CarrierObservation } from './tracker-edge'
 import type { FollowupSource } from './followup-sources'
 import type { FollowupTask } from './followups'
 export type TrackingPackage = { id: string; orderId: string; accountId: string; shipmentId: string; sourceOrigin: string; trackerId: string; carrier: string; code: string; link: string | null; estimatedDate: string | null; lines: { itemId: string; sku: string; quantity: string }[]; warehouses: string[]; events: CarrierObservation[]; checkedAt: string | null; restored?: boolean; revision: string }
-const parse = (row: { value_json: string; revision: string }): TrackingPackage => ({ ...JSON.parse(row.value_json), revision: row.revision })
+type StoredTracking = { value_json: string; revision: string }
+const parse = (row: StoredTracking): TrackingPackage => ({ ...JSON.parse(row.value_json), revision: row.revision })
+const packageQuery = (db: D1Database, orderId: string) => db.prepare('SELECT value_json,revision FROM bw_tracking_packages WHERE order_id=? ORDER BY id').bind(orderId)
 export async function trackingPackages(db: D1Database, orderId: string) {
- return (await db.prepare('SELECT value_json,revision FROM bw_tracking_packages WHERE order_id=? ORDER BY id').bind(orderId).all<{value_json:string;revision:string}>()).results.map(parse)
+ return (await packageQuery(db, orderId).all<StoredTracking>()).results.map(parse)
+}
+export async function orderTrackingRecords(db: D1Database, order: Order) {
+ const [packages, tasks] = await db.batch<StoredTracking>([
+  packageQuery(db, order.id),
+  db.prepare("SELECT value_json,revision FROM bw_followups WHERE account_id=? AND json_extract(value_json,'$.kind')='tracking' AND json_extract(value_json,'$.sourceId')=? ORDER BY id").bind(order.accountId, order.id),
+ ])
+ return {
+  packages: packages.results.map(parse).filter(parcel => parcel.accountId === order.accountId),
+  tasks: tasks.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as FollowupTask),
+ }
 }
 export function deliveryEvent(p: TrackingPackage) { return p.events.filter(event => event.status === 'delivered').sort((a,b) => a.at.localeCompare(b.at))[0] }
 export function packageObservation(p: TrackingPackage) { return deliveryEvent(p) ?? [...p.events].sort((a,b) => a.at.localeCompare(b.at) || a.id.localeCompare(b.id)).at(-1) }
@@ -64,7 +76,7 @@ async function reconcileTasks(env: Bindings, p: TrackingPackage, actor: Actor, a
 }
 export async function trackingView(env: Bindings, actor: Actor, id: string) {
  requirePerson(actor)
- const order=await readOrder(env.DB,actor,id), packages=await trackingPackages(env.DB,id)
+ const order=await readOrder(env.DB,actor,id), {packages,tasks}=await orderTrackingRecords(env.DB,order)
  for(const p of packages)warehouseAuthority(actor,p.warehouses)
  let available=true, shipments:{id:string;reference:string}[]=[]
  try {
@@ -74,7 +86,6 @@ export async function trackingView(env: Bindings, actor: Actor, id: string) {
   const warehouses=[...new Set<string>(sourceShipments.flatMap((s:any)=>s.lines.flatMap((l:any)=>(l.reservations??[]).map((r:any)=>state.locations?.find((loc:any)=>loc.id===r.locationId)?.warehouse??'Unknown warehouse'))))];warehouseAuthority(actor,warehouses)
   shipments=sourceShipments.map((s:any)=>({id:s.id,reference:s.reference}))
  }catch(error){if((error as {status?:number})?.status===403)throw error;available=false}
- const tasks=(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE account_id=? AND json_extract(value_json,'$.kind')='tracking' AND json_extract(value_json,'$.sourceId')=?").bind(order.accountId,id).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}) as FollowupTask)
  return {orderId:id,sourceAvailable:available,shipments,canManage:supplier(actor)&&(!actor.staff||['sales-manager','operations'].includes(actor.staff.role)), packages:packages.map(p=>({...p,status:packageStatus(p),deliveredAt:deliveryEvent(p)?.at??null})),tasks:supplier(actor)?tasks:tasks.map(t=>({id:t.id,status:t.status,title:t.title,resolution:t.resolution,owner:'Supplier',reason:t.reason})),note:'Pier confirms dispatch quantities. Carrier observations show the last authenticated status and observation time. Labels and estimated dates do not confirm delivery. Retained observations are historical when either source is unavailable.'}
 }
 export async function trackingCommand(env: Bindings, actor: Actor, type: string, input: any) {

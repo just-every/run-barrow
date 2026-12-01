@@ -32,11 +32,12 @@ export async function proveShipmentTracking(t) {
  ]);
  const open=trace.tasks.filter(task=>task.status==='open');assert.deepEqual(open.map(task=>task.id),['carrier:'+second.id]);
  const [exception]=open;assert.ok(trace.people[exception.ownerId]&&exception.nextContactDate);
- assert.equal(exception.reason,'Carrier reports delayed; delivery is unverified.');
+ assert.equal(exception.parcelId,second.id);assert.equal(exception.reason,'Carrier reports delayed; delivery is unverified.');
  assert.match(exception.suggestedDraft,/UPS parcel synthetic-barrow-2.*delayed as of 2031-01-15T11:00:00/);
  assert.equal((await h.request(exception.sourcePath)).status,200);
  await h.command('followup.update',{id:exception.id,revision:exception.revision,nextActionDraft:{body:exception.suggestedDraft,reviewed:false}},{status:400});
- const reviewed=await h.command('followup.update',{id:exception.id,revision:exception.revision,nextActionDraft:{body:exception.suggestedDraft,reviewed:true}});
+ const mail=h.mail.requests.length,reviewed=await h.command('followup.update',{id:exception.id,revision:exception.revision,nextActionDraft:{body:exception.suggestedDraft,reviewed:true}});
+ assert.equal(h.mail.requests.length,mail);
  assert.equal(reviewed.nextActionDraft.reviewedBy,exception.ownerId);
  await refresh(2);
  const afterReview=await f.trace();assert.equal(afterReview.job,'unresolved');assert.equal(afterReview.settlement,'unknown');

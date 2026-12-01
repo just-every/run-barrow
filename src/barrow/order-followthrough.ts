@@ -6,7 +6,7 @@ import { pierOrigin, pierState } from './pier'
 import { fulfillmentLines } from './fulfillment-lines'
 import { calendarDate, reportZone } from './report-zone'
 import { staffTaskAllowed } from './staff-access'
-import { packageObservation, parcelStatus, trackingPackages } from './shipment-tracking'
+import { orderTrackingRecords, packageObservation, parcelStatus } from './shipment-tracking'
 import type { FollowupSource } from './followup-sources'
 import type { FollowupTask } from './followups'
 import type { CardPayment } from './card-model'
@@ -64,15 +64,17 @@ export async function orderFollowthrough(env: Bindings, actor: Actor, id: string
   const events = await env.DB.prepare('SELECT value_json FROM bw_card_events WHERE payment_id=? ORDER BY created_at,id').bind(payment.id).all<{ value_json: string }>()
   return { id: payment.id, path: `/api/barrow/payments/${payment.id}`, state: payment.state, currency: payment.currency, amountCents: payment.amountCents, surchargeCents: payment.surchargeCents, exception: payment.exception ?? null, events: events.results.map(row => JSON.parse(row.value_json)) }
  }))
- const parcels = (await trackingPackages(env.DB, order.id))
-  .filter(parcel => parcel.accountId === order.accountId && staffTaskAllowed(actor, { ...parcel, kind: 'tracking' }))
+ const tracking = await orderTrackingRecords(env.DB, order)
+ const parcels = tracking.packages
+  .filter(parcel => staffTaskAllowed(actor, { accountId: parcel.accountId, warehouses: parcel.warehouses, kind: 'tracking' }))
   .map(parcel => {
    const observation = packageObservation(parcel)
    return { id: parcel.id, carrier: parcel.carrier, code: parcel.code, status: parcelStatus(observation), observation: observation ?? null, restored: parcel.restored ?? false }
   })
  const parcelByTask = new Map<string, typeof parcels[number]>(parcels.flatMap(parcel => [[`carrier:${parcel.id}`, parcel], [`dispute:${parcel.id}`, parcel]] as const))
- const taskRows = await env.DB.prepare('SELECT value_json,revision FROM bw_followups WHERE account_id=?').bind(order.accountId).all<{ value_json: string; revision: string }>()
- const tasks = taskRows.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as FollowupTask)
+ const taskRows = await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE account_id=? AND json_extract(value_json,'$.kind') IN ('fulfillment','card-payment')").bind(order.accountId).all<{ value_json: string; revision: string }>()
+ const nonTrackingTasks = taskRows.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as FollowupTask)
+ const tasks = [...nonTrackingTasks, ...tracking.tasks]
   .filter(task => staffTaskAllowed(actor, task) && (
    task.kind === 'fulfillment' && task.sourceId === order.id ||
    task.kind === 'card-payment' && payments.some(payment => payment.id === task.sourceId) ||
@@ -80,12 +82,13 @@ export async function orderFollowthrough(env: Bindings, actor: Actor, id: string
   ))
   .map(task => {
    const parcel = parcelByTask.get(task.id)
-   if (!parcel || task.status === 'closed') return task
+   if (!parcel) return task
+   if (task.status === 'closed') return { ...task, parcelId: parcel.id }
    const recordedStatus = parcel.observation
     ? `The recorded carrier status is ${parcel.status.replaceAll('_', ' ')} as of ${parcel.observation.at}.`
     : 'No carrier status has been recorded yet.'
    const issue = task.id.startsWith('dispute:') ? 'Thank you for reporting that your parcel has not arrived.' : ''
-   return { ...task, suggestedDraft: `${issue ? issue + ' ' : ''}An update on your ${parcel.carrier} parcel ${parcel.code}. ${recordedStatus} We will check with the carrier and follow up.` }
+   return { ...task, parcelId: parcel.id, suggestedDraft: `${issue ? issue + ' ' : ''}An update on your ${parcel.carrier} parcel ${parcel.code}. ${recordedStatus} We will check with the carrier and follow up.` }
   })
  const linkedRows = await env.DB.prepare("SELECT value_json,revision FROM bw_orders WHERE account_id=? AND (id=? OR json_extract(value_json,'$.prebookRelease.orderId')=? OR id=? OR json_extract(value_json,'$.poRelease.of')=?) ORDER BY id").bind(order.accountId, order.prebookRelease?.orderId ?? '', order.prebook ? order.id : '', order.poRelease?.of ?? order.id, order.poRelease?.of ?? order.id).all<{ value_json: string; revision: string }>()
  const linked = linkedRows.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as Order).filter(item => item.id !== order.id && (!actor.staff || actor.staff.role !== 'finance' || item.invoice)).map(item => ({ label: item.prebook ? 'Seasonal commitment' : item.prebookRelease ? `Ship window ${item.prebookRelease.windowId}` : item.poRelease ? `PO release ${item.poRelease.number}` : 'Original order', releaseNumber: item.poRelease?.number ?? null, id: item.id, status: item.status, path: orderTaskPath(item.id), windowId: item.prebookRelease?.windowId ?? null, acknowledgment: item.pierOrderId ?? null, requestedDate: item.requestedDate ?? null, invoice: item.invoice ?? null }))
