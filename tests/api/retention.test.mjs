@@ -155,8 +155,11 @@ test('ordered-account owner erasure revokes access, redacts personal classes, pr
 
 test('independent erasure journal reapplies after D1 rewind and old archive import; missing or incomplete journal refuses data and auth',async t=>{
  const h=await installation();t.after(()=>h.close());const f=await orderedAccountFixture(h);await verifiedRequest(h);
+ const shipTo=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:f.live.value},f.buyer);
+ const certificate=await h.command('resale-certificate.register',{accountId:'cedar',reference:'SC-4471',state:'SC',effectiveOn:'2026-11-01',expiresOn:'2027-11-01',shipToIds:[shipTo.id]},f.buyer);
  const archivedCard=await historicalCard(h,{id:'archived-personal-card',accountId:'cedar',orderId:'cedar-recent',at:'2016-02-29T12:34:56.789Z'});
  const before=await archive(h);
+ assert.ok(before.some(part=>part.items?.some(item=>item.table==='bw_resale_certificates'&&item.row.id===certificate.id)));
  // The old archive predates the card event. Replaying the erasure receipt must
  // retain the financial floor the owner actually reviewed, even on that copy.
  const laterCard=await historicalCard(h,{id:'later-financial-event',accountId:'cedar',orderId:'cedar-expired',at:'2024-02-29T12:34:56.789Z'});
@@ -165,6 +168,7 @@ test('independent erasure journal reapplies after D1 rewind and old archive impo
  const missing=await installation();t.after(()=>missing.close());
  const refused=await missing.api('/api/barrow/portability/imports',{manifest:before[0],confirmed:true},{status:400});assert.equal(refused.error.code,'ERASURE_JOURNAL_REQUIRED');assert.equal((await missing.api('/api/barrow/state')).accounts.length,0);
  const target=await installation();t.after(()=>target.close());await restore(target,before);
+ assert.deepEqual((await target.api('/api/barrow/resale-certificates?accountId=cedar')).certificates,[]);
  const state=await target.api('/api/barrow/state');assert.match(state.accounts[0].value.email,/@erased\.invalid$/);assert.equal((await target.api('/api/barrow/quotes/'+f.quotes[0].id)).thread.find(row=>row.id===f.message.id).body,'[Erased message]');assert.equal((await target.api('/api/barrow/retention')).accountReceipts.at(-1).id,receipt.id);assert.equal(target.mail.deliveries.length,0);
  assert.deepEqual(await target.api('/api/barrow/orders/cedar-expired'),f.orders[1]);assert.match((await target.api('/api/barrow/retention')).accountReceipts.at(-1).custody.stripe,/Stripe/);
  erasedCardHistory(await archive(target),archivedCard);assert.equal((await target.command('card.refresh',{paymentId:archivedCard.payment.id},{status:409})).error.code,'RESTORED');

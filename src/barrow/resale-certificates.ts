@@ -95,12 +95,12 @@ export async function resaleCertificateCommand(db: D1Database, actor: Actor, typ
 }
 
 /** Current evidence only. Use the order's ship-to snapshot and require it to still be active in the same state. */
-export async function withResaleCoverage(db: D1Database, orders: Order[]) {
+export async function orderResaleCoverage(db: D1Database, orders: Order[]): Promise<Record<string, ResaleCoverage>> {
  const places = orders.flatMap(order => order.shipTo?.state ? [{
   orderId: order.id, accountId: order.accountId, shipToId: order.shipTo.id, state: order.shipTo.state,
  }] : [])
  const coverage = new Map<string, ResaleCoverage>()
- if (!places.length) return orders.map(order => ({ ...order, resaleCoverage: undefined }))
+ if (!places.length) return {}
  const asOf = supplierDate(await now())
  const { results } = await db.prepare(`WITH candidates AS (
   SELECT json_extract(w.value,'$.orderId') AS order_id, c.reference, c.effective_on, c.expires_on,
@@ -119,5 +119,5 @@ export async function withResaleCoverage(db: D1Database, orders: Order[]) {
  for (const { orderId } of places) coverage.set(orderId, { status: 'uncovered', asOf })
  const statuses = { 1: 'covered', 2: 'pending', 3: 'not-yet-effective', 4: 'expired' } as const
  for (const row of results) coverage.set(row.order_id, { status: statuses[row.priority], asOf, reference: row.reference, effectiveOn: row.effective_on, expiresOn: row.expires_on })
- return orders.map(order => ({ ...order, resaleCoverage: coverage.get(order.id) }))
+ return Object.fromEntries(coverage)
 }

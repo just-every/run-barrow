@@ -102,7 +102,7 @@ export function OrderResaleCertificate({ coverage, location, onRenew, busy }: {
   coverage.status === 'pending' ? `Certificate ${coverage.reference} is awaiting supplier review.` :
   `Approved certificate ${coverage.reference} takes effect on ${coverage.effectiveOn}.`
  return <div className="br-stack">
-  <p className="br-quiet-text"><strong>Current resale coverage for {location}</strong> · {message} Tax is not calculated in Barrow.</p>
+  <p className="br-quiet-text"><strong>Current resale coverage for {location}</strong> · {message} Review tax in your accounting system.</p>
   {coverage.status === 'expired' && onRenew && <div className="br-actions"><button type="button" className="br-secondary" onClick={onRenew} disabled={busy}>Renew resale certificate</button></div>}
  </div>
 }

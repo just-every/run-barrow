@@ -22,6 +22,7 @@ import { OrderSearch } from './order-search'
 import { request, errorMessage } from './api'
 import { OrderTerms, type TermsChoice } from './sales-terms'
 import { OrderResaleCertificate, type CertificateRenewal } from './resale-certificates'
+import type { ResaleCoverage } from '../resale-certificates'
 
 const explanations: Record<Order['status'], string> = {
   'awaiting-company-approval':'Awaiting a different authorized company approver. No supplier submission or stock reservation yet.',
@@ -35,7 +36,7 @@ const explanations: Record<Order['status'], string> = {
   cancelled: 'Cancelled. Pier confirmed the stock release; this order holds no stock and has no invoice to download.',
 }
 const filters = [['All','all'], ['Drafts','draft'], ['Company approval','awaiting-company-approval'], ['In review','review'], ['Approved','approved'], ['Cancelled','cancelled']] as const
-type HistoryPage = {accountRevisions:Record<string,string>;orders:Order[];people:Record<string,string>;page:number;hasNext:boolean;counts:Record<string,number>;duplicatePOs:string[];completedReplacements:string[]}
+type HistoryPage = {accountRevisions:Record<string,string>;orders:Order[];people:Record<string,string>;page:number;hasNext:boolean;counts:Record<string,number>;duplicatePOs:string[];completedReplacements:string[];resaleCoverage:Record<string,ResaleCoverage>}
 
 // A superseded draft lives on only as the "Replaces" note of the order prepared from it.
 export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen, onRenewCertificate }: { focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void; onRenewCertificate?: (renewal: CertificateRenewal) => void }) {
@@ -101,9 +102,9 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
     {history && count('all') > 0 && !shown.length && <p className="br-quiet-text">No orders in this view.</p>}
     {shown.map(order => {
       const moved = order.status==='draft' && history?.accountRevisions[order.accountId] !== order.accountRevision, units = order.lines.reduce((sum, line) => sum + Number(line.baseQuantity??line.quantity), 0)
-      const coverage = order.resaleCoverage, shipTo = order.shipTo
-      const renew = coverage?.status === 'expired' && shipTo?.state && onRenewCertificate
-        ? () => onRenewCertificate({ accountId: order.accountId, reference: coverage.reference, state: shipTo.state!, shipToId: shipTo.id })
+      const coverage = history?.resaleCoverage?.[order.id], shipTo = order.shipTo, state = shipTo?.state
+      const renew = coverage?.status === 'expired' && shipTo && state && onRenewCertificate
+        ? () => onRenewCertificate({ accountId: order.accountId, reference: coverage.reference, state, shipToId: shipTo.id })
         : undefined
       return <article key={order.id} className={`br-card br-order${moved ? ' br-order-moved' : ''}`}>
         <div className="br-order-main">

@@ -690,6 +690,10 @@
       "sha256": "2e1e8b7bcef8b76b5cf75ab4135cba587323ed95c2ded98d4020fdff5689062a",
       "executable": false
     },
+    "migrations/core/0082_resale_certificates.sql": {
+      "sha256": "1b84b6870128329dc777a52bcbc11f033155deedc9f87b9fbe7cf368c1efe504",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "afbad85325b7a2d3c051346fc2b41a3c42dfa758ced0d3ea8ca35ad3d638ea42",
       "executable": false
@@ -1811,7 +1815,7 @@
       "executable": false
     },
     "src/barrow/account-erasure.ts": {
-      "sha256": "9588b1d5e26a32c27fe63bae49642ebb957c9b11e6cc3d5d71bfc506c3700613",
+      "sha256": "fae2239d8525a0de0857fda2780d0c68f38270ae7fa37a80f16a6669e62bbfd8",
       "executable": false
     },
     "src/barrow/account-followup-sources.ts": {
@@ -1903,7 +1907,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "fd5c47b431580283518a09ab6e5006a08786e8306688f8ff948b069a9729a3c8",
+      "sha256": "c90216fa4ba086cf93a1aa99865fa68f9e613035ad5ef6649a5f0b29fcf233d5",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2670,6 +2674,10 @@
       "sha256": "552fed317fe17bee54d52098cb6558050d650477d5fb8daa9c3f2b37b6b7cdd2",
       "executable": false
     },
+    "src/barrow/resale-certificates.ts": {
+      "sha256": "e1160c556f228094cea11152b8041e6162fa39ccd5c215678690a43686fd1645",
+      "executable": false
+    },
     "src/barrow/retention.ts": {
       "sha256": "4e8fac7e9812afecfeb48f98b37ae39ea1652cb68fe8f3e72d17b0f4df2845a3",
       "executable": false
@@ -3035,7 +3043,7 @@
       "executable": false
     },
     "src/barrow/ui/orders.tsx": {
-      "sha256": "df0147bec9e72eb916a9ddd9f811b625c788ced0e14a84258fa2c3b873718ae9",
+      "sha256": "cb53e9d2e12c77c25b4c4d1e30ca2662262efaf8e36c844ba2ec5408377812cc",
       "executable": false
     },
     "src/barrow/ui/payment-promises.tsx": {
@@ -3100,6 +3108,10 @@
     },
     "src/barrow/ui/rep-performance.tsx": {
       "sha256": "e0edcbfdd8d5e66a24bb6b6c38a098cfc98c3925a3184b2c010f362398dce89d",
+      "executable": false
+    },
+    "src/barrow/ui/resale-certificates.tsx": {
+      "sha256": "b4dd981d00978b69a2967d0c065b40902fed44f31d513b21e984c785e1fc28ca",
       "executable": false
     },
     "src/barrow/ui/retail-settings.tsx": {
@@ -3187,7 +3199,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "286a70289f700c759a22484b9153bad2389b79271ba1c3884b4aee6b6b9e2710",
+      "sha256": "dbac78c973366885667f510ae1a9981b5dbd1aff68f6b751c428875e7f20b61e",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -3259,7 +3271,7 @@
       "executable": false
     },
     "src/barrow/workspace-orders.ts": {
-      "sha256": "d17fd96f0a2cf7357c2f0d5d9bd56318d53bff46bd15b444b5b1f8d2fb4af856",
+      "sha256": "a7381ace139ee9e93fe3992dcbf3b93a0c2195f55cec14aba97c988898a9e889",
       "executable": false
     },
     "src/base/contract-filter.ts": {
@@ -6123,7 +6135,7 @@
       "executable": false
     },
     "tests/api/locations.test.mjs": {
-      "sha256": "bf6f6c24a9b9c057f610d5ad95ae1b2d4e05e94fb11dfbc13c414aa9ee57b721",
+      "sha256": "ef05a147ece6593b5497088d57f115574a65f5b5a651a9053f4c96fb626f575b",
       "executable": false
     },
     "tests/api/move-nuorder-companies.test.mjs": {
@@ -6239,7 +6251,7 @@
       "executable": false
     },
     "tests/api/retention.test.mjs": {
-      "sha256": "46b0c2b3ce0ef144e46b2c27649b1343c6962cb5bf15bcad0add3b0e0d016b54",
+      "sha256": "a5a4ac3ebeaec14390da955cc42fe25e2dc9dab2bb53d2a7225499169e72ae90",
       "executable": false
     },
     "tests/api/return-claims-fixture.mjs": {
@@ -6516,6 +6528,10 @@
     },
     "tests/journeys/rep-performance.test.mjs": {
       "sha256": "3f9b85f22e0fa1922f70e2d6197dfebcf50fb9aa55c80d89a381a2d1d480dd43",
+      "executable": false
+    },
+    "tests/journeys/resale-certificates.test.mjs": {
+      "sha256": "9f8750e797cf135e795bc3d4b594dd10e97aa169afef580008836efa61450ed4",
       "executable": false
     },
     "tests/journeys/retention.test.mjs": {
