@@ -36,7 +36,7 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
   await owner.waitFor(); await capture(first.page, `base-signin-${width}`); await owner.click();
   await first.page.getByRole('button', { name: 'Data', exact: true }).waitFor();
   await first.page.reload();
-  await first.page.getByRole('alert').filter({ hasText: 'Pier' }).waitFor();
+  await first.page.getByRole('alert').filter({ hasText: 'Pier', has: first.page.getByText('Catalog unavailable', { exact: true }) }).waitFor();
   await capture(first.page, `base-missing-connection-${width}`);
   await first.page.getByRole('button', { name: 'Data', exact: true }).click();
   const panel = first.page.getByRole('region', { name: 'Saved monthly reports' });
@@ -101,7 +101,7 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
   await restored.page.setViewportSize({ width, height: 1000 });
   await restored.page.goto(running.origin + '/app');
   await restored.page.getByRole('button', { name: 'Data', exact: true }).waitFor();
-  await restored.page.getByRole('alert').filter({ hasText: 'Pier' }).waitFor();
+  await restored.page.getByRole('alert').filter({ hasText: 'Pier', has: restored.page.getByText('Catalog unavailable', { exact: true }) }).waitFor();
   await capture(restored.page, `base-restored-${width}`);
  }
  await restored.context.close(); await running.stop(); running = null;
@@ -155,7 +155,11 @@ test('RPT-006: native account directory and selectors keep later-page accounts r
   await statement.getByText('Account page 1 · 25 shown',{exact:true}).waitFor();
   await statement.getByRole('button',{name:'Next accounts',exact:true}).click();await statement.getByText('Account page 2 · 25 shown',{exact:true}).waitFor();
   await statement.getByRole('button',{name:'Next accounts',exact:true}).click();await statement.getByText('Account page 3 · 5 shown',{exact:true}).waitFor();
-  await statement.getByLabel('Trade account',{exact:true}).selectOption('sample-54');await statement.getByText(/^Sample company 54 ·/).waitFor();await statement.getByText('No invoices in this period.',{exact:true}).waitFor();await shot('statement',statement);
+  await Promise.all([
+   page.waitForResponse(response=>new URL(response.url()).pathname==='/api/barrow/statements/sample-54'&&response.ok()),
+   statement.getByLabel('Trade account',{exact:true}).selectOption('sample-54'),
+  ]);
+  await statement.getByText(/^Sample company 54 ·/).waitFor();await statement.getByText('No recorded activity in this period.',{exact:true}).waitFor();await shot('statement',statement);
   await page.getByRole('button',{name:'Data',exact:true}).click();
   const fulfillment=page.locator('.br-card').filter({has:page.getByRole('heading',{name:'Fulfillment & backorders',exact:true})}).first();
   await fulfillment.getByLabel('Find trade accounts').fill('sample-54');await fulfillment.getByText('Account page 1 · 1 shown',{exact:true}).waitFor();await fulfillment.getByLabel('Trade account',{exact:true}).selectOption('sample-54');await shot('fulfillment',fulfillment);

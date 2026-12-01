@@ -6759,7 +6759,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "233e03118b15c235cae603d70e95019af492c80c213d6f1dc3d1b2dc5fded856",
+      "sha256": "b2a6090e4578570547507dfa0397011e4c39f2caa2d53257810b3aa21f086bc2",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {
