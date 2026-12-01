@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { editSeasonalWorkbook, seasonalPier } from '../fixtures/seasonal-catalog.mjs';
 import { accountValue, installation } from './harness.mjs';
 
 const seasons = '/api/barrow/catalog-maintenance/seasons';
@@ -11,41 +11,19 @@ const price = sku => ({ sku, unitCents: 6200, minQty: 1 });
 async function editedWorkbook(h, cells) {
  const response = await h.request(ownerWorkbook);
  assert.equal(response.status, 200);
- const files = unzipSync(new Uint8Array(await response.arrayBuffer()));
- const sheet = 'xl/worksheets/sheet1.xml';
- let xml = strFromU8(files[sheet]);
- for (const [cell, text] of Object.entries(cells)) {
-  const pattern = new RegExp(`<c r="${cell}"[^>]*>[\\s\\S]*?</c>`);
-  assert.match(xml, pattern);
-  xml = xml.replace(pattern, `<c r="${cell}" t="inlineStr"><is><t>${text}</t></is></c>`);
- }
- files[sheet] = strToU8(xml);
- return { name: 'seasonal-assortment.xlsx', base64: Buffer.from(zipSync(files)).toString('base64') };
+ const bytes = new Uint8Array(await response.arrayBuffer());
+ return { name: 'seasonal-assortment.xlsx', base64: editSeasonalWorkbook(bytes, cells).toString('base64') };
 }
 
 test('CAT-008: a named buyer previews a staged season, the assortment switches on time, and retired open lines retain their descriptions for review', async t => {
  const before = '2027-02-01T16:00:00.000Z';
  const effectiveAt = '2027-02-15T14:30:00.000Z';
- const pierOrigin = 'https://stock.example.test';
  const pierItems = [
   { id: 'oat', sku: 'OAT-1', name: 'Original toasted oat granola', unit: 'case' },
   { id: 'rye', sku: 'RYE-1', name: 'Seeded rye crisps', unit: 'case' },
  ];
- const h = await installation({
-  bindings: { PIER_ORIGIN: pierOrigin, PIER_SESSION: 'synthetic-pier-session', BARROW_TEST_CLOCK: before },
-  networkEdge: request => {
-   if (new URL(request.url).origin !== pierOrigin) return;
-   assert.equal(request.method, 'GET');
-   assert.equal(new URL(request.url).pathname, '/api/pier/state');
-   return Response.json({
-    items: pierItems,
-    parties: [{ id: 'cedar-pier', kind: 'customer' }, { id: 'wren-pier', kind: 'customer' }],
-    locations: [{ id: 'bin', kind: 'bin', warehouse: 'New York' }],
-    positions: pierItems.map(item => ({ itemId: item.id, locationId: 'bin', status: 'sellable', available: '24' })),
-    orders: [],
-   });
-  },
- });
+ const source = seasonalPier(pierItems, ['cedar-pier', 'wren-pier']);
+ const h = await installation({ ...source, bindings: { ...source.bindings, BARROW_TEST_CLOCK: before } });
  t.after(() => h.close());
 
  await h.command('account.save', { id: 'cedar', value: { ...accountValue('cedar-pier'), prices: [price('OAT-1'), price('RYE-1')] } });

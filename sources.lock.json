@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "01d057de83a548ce967ae778a2f2a9d3c44b29087ecc148148d0615f930ea123",
+      "sha256": "ffe105c43e4cc3cdac4052bc9190e30a87bbcb3672987dca5189a689750a155b",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "1c8ab8e2f7761c8ee9054421dab1e06be9d384ad827f6ff193c32779f55d3d5b",
+      "sha256": "5a70e22d1dd43b121e4be5fba70bc9fba28127f38436b924c2f1b475441a62ed",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "70b31f1390f156b75d6ecaddb9ec4ae9fec3c2d35527ea0bc32a319df31a9d96",
+      "sha256": "7c371666a6f5af0765eb52e6200fc9b0d4941da1bd75b90f56b7df4bfb4f8d5e",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2070,8 +2070,16 @@
       "sha256": "86c29c962d4e256dabeaf246ae08f6920554657d7a4cad7281a288e7473d0e72",
       "executable": false
     },
+    "src/barrow/catalog-retirements.ts": {
+      "sha256": "c50f719191e786b207e798291d1e8ec573ba6f15f63ce9776db867f23fefee50",
+      "executable": false
+    },
     "src/barrow/catalog-search.ts": {
       "sha256": "c4a8ba4982e7d66b8bec50e386d179dfd161c0113424e09db44fb283a1f9a21d",
+      "executable": false
+    },
+    "src/barrow/catalog-seasons.ts": {
+      "sha256": "60da432159d61245854c446b5f46b286a84fee8b9b405bd6303583d8e1ca1f23",
       "executable": false
     },
     "src/barrow/clock.ts": {
@@ -2872,6 +2880,10 @@
     },
     "src/barrow/ui/catalog-media.tsx": {
       "sha256": "c48929a6310a18bdce5df780bd420e12e5b5e39f8e6c011c651b0682cc09697b",
+      "executable": false
+    },
+    "src/barrow/ui/catalog-seasons.tsx": {
+      "sha256": "3bc7e8755dcf4fd14ef985eb54c6c3507123cd7588c3c24f94d3245eb6533009",
       "executable": false
     },
     "src/barrow/ui/commercial-audit.tsx": {
@@ -6026,6 +6038,10 @@
       "sha256": "d7634ab4e07ce7831d750d126285e8cab7ba4fefe9b67f6a9d40b22b558758dc",
       "executable": false
     },
+    "tests/api/catalog-seasons.test.mjs": {
+      "sha256": "7bc7d789ccec792d59ca6bd77510bf2cf5d8a2208dfd208b6974035f1d8350a1",
+      "executable": false
+    },
     "tests/api/clock.ts": {
       "sha256": "7d7617d6c65d8a2bfe72395549000b149b1db29b2c6dd693ac16e4d131b2a4b7",
       "executable": false
@@ -6370,6 +6386,10 @@
       "sha256": "0dd08c701ef31f3e43b8a67f2cd4cc05bdcba014b88ec5d8d9c9ee41c99d0e5b",
       "executable": false
     },
+    "tests/fixtures/seasonal-catalog.mjs": {
+      "sha256": "3a9201e336cdd127291c6032a955ffe16c540af161918b98d86c3715527dbd43",
+      "executable": false
+    },
     "tests/journeys/agent-proposals.test.mjs": {
       "sha256": "b23a5bbe1a9b1c117ccfe27f45a0a5378d988e23b0768aae570847808dcca584",
       "executable": false
@@ -6412,6 +6432,10 @@
     },
     "tests/journeys/catalog-search-scale.test.mjs": {
       "sha256": "69f69368e9a3586e03a3d9de906ce1e937124962669aceb2e3dd9b6b7b781b9c",
+      "executable": false
+    },
+    "tests/journeys/catalog-seasons.test.mjs": {
+      "sha256": "d37784e742f8b3a55929ec574a1e093210b1a0638bf87044ef03b243a847c673",
       "executable": false
     },
     "tests/journeys/company.test.mjs": {
@@ -6567,7 +6591,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "8d14020949e90eb516a15d95a543aca085ec56b43f123195c72fdf6702a49a49",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
