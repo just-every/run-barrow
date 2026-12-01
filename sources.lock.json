@@ -6659,7 +6659,7 @@
       "executable": false
     },
     "tests/journeys/agent-proposals.test.mjs": {
-      "sha256": "b23a5bbe1a9b1c117ccfe27f45a0a5378d988e23b0768aae570847808dcca584",
+      "sha256": "21870a5d90f1d2e2e6dd188edbc276651a73a637fa7c7e679f7dcb57877245fc",
       "executable": false
     },
     "tests/journeys/application-routing.test.mjs": {
@@ -6699,7 +6699,7 @@
       "executable": false
     },
     "tests/journeys/catalog-maintenance.test.mjs": {
-      "sha256": "d394ea5475456b2318958cbc1cbac335ca4d769bd64c327aabc599a663b7053b",
+      "sha256": "f0225cfb4e7c36e5226c775ddb9c5952ec75f3607daa32acaaec5488593bd9e9",
       "executable": false
     },
     "tests/journeys/catalog-media-access.test.mjs": {
@@ -6723,7 +6723,7 @@
       "executable": false
     },
     "tests/journeys/confirmations.test.mjs": {
-      "sha256": "03be9bdf1f9faa11074f9fda5ea48b81636e1da72095c75b8e1901755a17087b",
+      "sha256": "b1c363c0a500e2d4459adade59b7456ad2425066c5a60b9e72d093ba146988e6",
       "executable": false
     },
     "tests/journeys/connector-review.test.mjs": {
