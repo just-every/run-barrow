@@ -243,7 +243,7 @@
       "executable": false
     },
     "docs/LINE-SHEETS.md": {
-      "sha256": "55e2d6e98e62f0fff1bc6b0f40cc3d19d6af5e408881b85ad0242b6001b56fe4",
+      "sha256": "ccbd17f2fbc4dd61bd8001bb0f11acd9b098b30d2a3f29833a2cc4eb90d5091b",
       "executable": false
     },
     "docs/MOVE-IN.md": {
@@ -743,7 +743,7 @@
       "executable": false
     },
     "public/barrow/lists.css": {
-      "sha256": "582def661eefd7e9baa1e8f9380b4dfe0452b6965e162ee3e0ba79ee092b61c1",
+      "sha256": "044c97f403140bd384c61a5f80473f058596ccd6d9fad96a0949f80ad3af1dbc",
       "executable": false
     },
     "public/barrow/pad.css": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "0615904b3c7df61cf8dc83c098baaa7f3342955f4a544235e5c644a2cf94fa84",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2459,7 +2459,7 @@
       "executable": false
     },
     "src/barrow/line-sheets.ts": {
-      "sha256": "6b7a6b8ee40f8c8155c220b474f6f952fff7741b6f9adc1c2b41e049d6a9d82e",
+      "sha256": "f6e9893570f28fb9fadaa46b35f6926458434ed0d52d994d8ca3594d10e694f0",
       "executable": false
     },
     "src/barrow/lists.ts": {
@@ -2491,7 +2491,7 @@
       "executable": false
     },
     "src/barrow/orders.ts": {
-      "sha256": "f682f7e21e6c98ec1f0b71039adc69a7ea8ae0499d9ca8772dbf8d2b6458cb9b",
+      "sha256": "a6d51b76fb2c040d3f16cd06ae98557bc8a099a43ce4e20f09ba03d37b1b6078",
       "executable": false
     },
     "src/barrow/payment-promises.ts": {
@@ -2531,7 +2531,7 @@
       "executable": false
     },
     "src/barrow/presentation.ts": {
-      "sha256": "add71b06e3224e02073c3db27df41fb9d61fa2017970dd888b0ec76f6cef80b1",
+      "sha256": "0a82fa7ceade6e570470021f56f4ec37178ded93832edd419a4db87cd92cd1eb",
       "executable": false
     },
     "src/barrow/price-books.ts": {
@@ -2607,7 +2607,7 @@
       "executable": false
     },
     "src/barrow/quote-report.ts": {
-      "sha256": "f20d21d46c3b6c54fc9a31ff9747300ec152d40e3d56b918d808f716ce6c2cb1",
+      "sha256": "07c0dd1cabf26d6b63853b580b20dfe880db35478813d7d397341d39ce16ebb6",
       "executable": false
     },
     "src/barrow/quote-routing.ts": {
@@ -2991,7 +2991,7 @@
       "executable": false
     },
     "src/barrow/ui/line-sheets.tsx": {
-      "sha256": "bfed96d95e904f8efdbd793b3e87675de35066d39778e0be7bb29daf1639678c",
+      "sha256": "a41da9e6e0fcf4b6bd71c07cdd50da2d4605dbb961aff62c8b43f4173970b51f",
       "executable": false
     },
     "src/barrow/ui/locations.tsx": {
@@ -3075,7 +3075,7 @@
       "executable": false
     },
     "src/barrow/ui/quote-report.tsx": {
-      "sha256": "00510d0866157bf7fd0a553eda778e09b771966e8976f2c97ed2fcebeba36cc3",
+      "sha256": "485b55a0db814a9cb62e6cb8d662f1936830b3128b810f518e9ab70f04c374b4",
       "executable": false
     },
     "src/barrow/ui/quote-shipping.tsx": {
@@ -6358,6 +6358,10 @@
       "sha256": "cbcbbdd0b3e2dfe8b894468bd0c979ebb9cfb19f564042e5a9bed477a7d833d5",
       "executable": false
     },
+    "tests/fixtures/lookbook-clip.mp4": {
+      "sha256": "9e05abcf40aa397ad2b19d496c7bb1ba109a49ec628b9186c3eae85dc9714be0",
+      "executable": false
+    },
     "tests/fixtures/nuorder/orders.xls": {
       "sha256": "416fcf16dcc55e6029a88e6a11fa9e949279e320733a0d25e964db5073005779",
       "executable": false
@@ -6463,7 +6467,7 @@
       "executable": false
     },
     "tests/journeys/line-sheets.test.mjs": {
-      "sha256": "ea015856a664e23e28bf420996e02bac75cbd9b14ba854f5cbd41cc4bd88ed26",
+      "sha256": "7caea26a34457f0fd63f0eb28877dfe131b78a2d23042943665410a6d192f12d",
       "executable": false
     },
     "tests/journeys/move-nuorder-companies.test.mjs": {
@@ -6471,7 +6475,7 @@
       "executable": false
     },
     "tests/journeys/move-nuorder.test.mjs": {
-      "sha256": "af06c24f8aab35fc3ac10c251625d90c533ca8ef487b0573fa3c7ab41c2c3c02",
+      "sha256": "33791528e356ead0d1af920f6a5ecd921904443d2a9d68c19d589869ddac24ea",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {
@@ -6567,7 +6571,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "d91c756eeb992a48fc6b2d237f3bf2983a46679fc3b16462e4b9f2dd6f72870c",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

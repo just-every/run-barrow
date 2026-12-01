@@ -17,6 +17,12 @@
 .br-account .br-actions{margin-top:auto;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .br-account .br-actions .br-quiet{grid-column:1/-1;justify-self:start}
 .br-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px 20px}.br-form-grid>label{align-content:start}.br-full{grid-column:1/-1}
+.br-lookbook-image{position:relative;width:min(100%,42rem)}
+.br-lookbook-image img{display:block;width:100%;height:auto;border-radius:10px}
+.br-lookbook-video{display:block;width:min(100%,42rem);border-radius:10px;background:#162030}
+.barrow .br-lookbook-hotspot{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;min-width:32px;min-height:32px;border:2px solid white;border-radius:50%;background:var(--br-ultramarine);color:white;font-weight:700;text-decoration:none}
+.barrow .br-lookbook-hotspot:focus-visible{outline:3px solid var(--br-ultramarine);outline-offset:2px}
+.barrow .br-lookbook-unavailable{background:#4d5562}
 /* Orders */
 .br-segments{display:inline-flex;gap:2px;padding:3px;border:1px solid var(--br-rule);border-radius:12px;background:#fff}
 .barrow .br-segments button{min-height:34px;padding:6px 12px;border:0;border-radius:9px;background:transparent;color:var(--br-body);font-weight:500;box-shadow:none}
