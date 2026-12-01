@@ -8,6 +8,7 @@ const pending: Record<string, { state: string; action: string }> = {
  shortfall: { state: 'Reserved short in Pier', action: 'Refresh stock status' },
  releasing: { state: 'Release sent, not confirmed', action: 'Retry stock release' },
 }
+const handoffOwner = (order: Order) => order.status === 'releasing' ? order.release?.requestedBy : order.approvedBy ?? (order.checkout ? order.submittedBy : undefined)
 export async function diagnostics(env: Bindings, actor: Actor) {
  requireSupplier(actor)
  const checkedAt = new Date().toISOString(), origin = await pierOrigin(env)
@@ -18,18 +19,20 @@ export async function diagnostics(env: Bindings, actor: Actor) {
  }
  const rows = (await env.DB.prepare(`SELECT value_json FROM bw_orders WHERE json_extract(value_json,'$.status') IN ('reserving','shortfall','releasing') ORDER BY rowid`).all<{ value_json: string }>()).results
  const orders = rows.map(row => JSON.parse(row.value_json) as Order)
- const ids = [...new Set(orders.map(order => order.release?.requestedBy ?? order.approvedBy).filter((id): id is string => Boolean(id)))]
+ const ids = [...new Set(orders.map(handoffOwner).filter((id): id is string => Boolean(id)))]
  const names = ids.length ? Object.fromEntries((await env.DB.prepare('SELECT id,display_name FROM oa_operators WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: string; display_name: string }>()).results.map(row => [row.id, row.display_name])) : {}
  const handoffs = orders.map(order => {
-  const release = order.status === 'releasing', owner = release ? order.release?.requestedBy : order.approvedBy
+  const release = order.status === 'releasing', owner = handoffOwner(order)
   const moved = order.pierOrigin !== origin
+  const restored = order.status === 'reserving' && order.checkout?.restored
+  const awaitingRefresh = order.status === 'reserving' && order.pierOrderId
   return {
    orderId: order.id, accountId: order.accountId, customer: order.customerName,
    correlationId: release ? `barrow-release-${order.id}` : `barrow-${order.id}`, pierOrderId: order.pierOrderId ?? null,
-   state: moved ? 'Recorded for a different Pier origin' : order.status === 'reserving' && order.pierOrderId ? 'Reservation acknowledged, result pending refresh' : pending[order.status].state,
-   since: (release ? order.release?.requestedAt : order.approvedAt) ?? order.preparedAt,
+   state: moved ? 'Recorded for a different Pier origin' : restored ? 'Restored checkout, acknowledgment missing' : awaitingRefresh ? 'Reservation acknowledged, result pending refresh' : pending[order.status].state,
+   since: (release ? order.release?.requestedAt : order.checkout?.requestedAt ?? order.approvedAt) ?? order.preparedAt,
    owner: owner ? names[owner] ?? 'A former user' : 'Not recorded',
-   action: moved ? 'Reconnect the original Pier installation' : order.status === 'reserving' && order.pierOrderId ? 'Refresh stock status' : pending[order.status].action,
+   action: moved ? 'Reconnect the original Pier installation' : restored ? 'Check the original reservation in Pier' : awaitingRefresh ? 'Refresh stock status' : pending[order.status].action,
   }
  })
  // Barrow records an invitation request, not its delivery; INT-015 brings delivery states.

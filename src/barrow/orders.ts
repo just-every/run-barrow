@@ -3,7 +3,7 @@ import { preparePrebook, prebookAdmission, prebookWindowCommand, prebookCommissi
 import { digest } from './access'
 import { sellThroughReview, sellThroughDate, sellThroughBuyer, sellThroughOutcomes, type SellThroughAcceptance } from './sell-through'
 import { applyPromotions, promotionSettings } from './promotions'
-import { admitCredit, creditPolicy, creditPolicyGuard, creditSignature, assertCreditSignature } from './credit-policy'
+import { admitCredit, creditPolicy, creditPolicyGuard, creditSignature, assertCreditSignature, selfServiceEnabled } from './credit-policy'
 import { resolveBuyingProfile, orderBuyingProfile, buyingOrderGuards } from './buying-profiles'
 import { deltaEntryGuard, deltaMutationGuard } from './imports/delta-entry'
 import { linkedReplacementGuard } from './proposal-approval'
@@ -106,17 +106,18 @@ async function voidApproval(env:Bindings,actor:Actor,order:Order,reason:string) 
  await save(env,actor,{...backToDraft(order),approvalVoided:{at:(await now()).toISOString(),reason}},'order.company-approval-voided',[],`A material change voided the approvals on this request: ${reason}`)
 }
 /** The ship-to snapshot must still be the company's current location, unedited and unarchived. */
-async function assertSameAddress(db:D1Database,order:Order) {
- if(!order.shipTo)return
- const row=await db.prepare('SELECT revision,archived FROM bw_locations WHERE id=?').bind(order.shipTo.id).first<{revision:string;archived:number}>()
- if(!row||row.archived||row.revision!==order.shipTo.revision)fail('ADDRESS_CHANGED','The ship-to address changed after this request was prepared. The purchaser must prepare a new draft.')
+async function assertSameAddress(db:D1Database,order:Order,kind:'shipTo'|'billTo'='shipTo') {
+ const location=order[kind]
+ if(!location)return
+ const row=await db.prepare('SELECT revision,archived FROM bw_locations WHERE id=? AND account_id=?').bind(location.id,order.accountId).first<{revision:string;archived:number}>()
+ if(!row||row.archived||row.revision!==location.revision)fail('ADDRESS_CHANGED',`The ${kind==='shipTo'?'ship-to':'bill-to'} address changed after this request was prepared. The purchaser must prepare a new draft.`)
 }
 function checkoutAddressGuards(db:D1Database,order:Order) {
  return [order.shipTo,order.billTo].flatMap(location=>location?[db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_locations WHERE id=? AND account_id=? AND revision=? AND archived=0) THEN 1 ELSE 0 END').bind(location.id,order.accountId,location.revision)]:[])
 }
 async function checkoutPolicy(env:Bindings,order:Order) {
  const policy=await creditPolicy(env.DB,order.accountId)
- return policy?.selfService===true&&policy.currency===order.currency&&order.termsDays>0&&order.termsDays===policy.termsDays&&
+ return policy&&selfServiceEnabled(policy)&&policy.currency===order.currency&&
   !order.prebook&&!order.prebookRelease&&!order.quote&&!order.fromSubstitution&&!order.agentProposal ? policy : null
 }
 function checkoutBuyer(actor:Actor) {
@@ -131,8 +132,13 @@ export async function checkoutReview(env:Bindings,actor:Actor,id:string) {
  const order=await readOrder(env.DB,actor,id)
  await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
  if(order.status!=='draft'||!await checkoutPolicy(env,order))return {mode:'supplier-review' as const}
- try { await admitCredit(env,order) } catch(error) {
+ try {
+  await admitCredit(env,order)
+  await assertSameAddress(env.DB,order)
+  await assertSameAddress(env.DB,order,'billTo')
+ } catch(error) {
   if(error instanceof Problem&&['CREDIT_HOLD','CREDIT_LIMIT','CREDIT_RELEASE_STALE'].includes(error.code))return {mode:'finance-review' as const,message:error.message}
+  if(error instanceof Problem&&['CREDIT_CHANGED','ADDRESS_CHANGED'].includes(error.code))return {mode:'draft-changed' as const,message:error.message}
   throw error
  }
  if(!checkoutDelivery(order))return {mode:'delivery' as const}
@@ -276,6 +282,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
    if(!checkoutDelivery(order))fail('CHECKOUT_DELIVERY','Select a priced delivery option and confirm the delivery address or pickup before placing the order.')
    if(p.netTermsAcknowledged!==true)fail('CHECKOUT_ACCEPTANCE','Review and accept the net terms and total before placing the order.')
    await assertSameAddress(env.DB,order)
+   await assertSameAddress(env.DB,order,'billTo')
    if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original Pier installation before placing this order.')
   }
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
@@ -292,6 +299,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   const delivery=await acceptDelivery(env,actor,{currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes},order.delivery,p.deliveryAcknowledged)
   const at=(await now()).toISOString(),release=await purchaseRelease(env.DB,actor,order,p.release,at),terms=await termsAtSubmission(env,actor,selected,order.id,p.termsAcceptance,at)
   const submission=await companySubmission(env,actor,{...order,delivery,totalCents:deliveryTotal(order.lines,delivery),status:'submitted',submittedBy:actor.id,...(release.poRelease?{poRelease:release.poRelease}:{}),...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})})
+  if(p.expectCompanyApproval===true&&!submission.waiting)fail('CHECKOUT_APPROVAL_CHANGED','Company approval is no longer required. Review the available checkout options again.')
   const guards=[...prebookGuards,submission.guard,...(submission.routeGuard?[submission.routeGuard]:[]),activeAccountGuard(env.DB,selected),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements]
   if(policy) {
    if(submission.waiting)fail('CHECKOUT_APPROVAL','Request the company’s outstanding approval before this order can proceed.')

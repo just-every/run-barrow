@@ -1,9 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
-import { installation, stock, accountValue } from '../api/harness.mjs';
+import { installation, stock, accountValue, archive, restore } from '../api/harness.mjs';
 import pierEdge from '../agent-door/pier-edge.mjs';
 import { captureWidths, signedContext } from './browser-helpers.mjs';
+
+async function acceptCompanyInvitation(h, email) {
+ const buyer = { as: await h.signIn(email, 'existing') };
+ const invitation = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(email)).message;
+ const link = new URL(invitation.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ await h.command('company.accept', { invitationId: link.searchParams.get('companyInvitation'), token: link.searchParams.get('companyToken') }, buyer);
+ return buyer;
+}
 
 async function checkoutStock(t) {
  // The normal journey uses real, pinned Pier. The existing boundary fixture can
@@ -84,6 +92,7 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  await settings.getByLabel('Decision reason', { exact: true }).fill(policyInput.reason);
  await settings.getByRole('button', { name: 'Save credit settings', exact: true }).click();
  await expect(settings).toContainText('Credit decision recorded.');
+ assert.equal((await h.api(reviewPath(before), undefined, buyer)).mode, 'draft-changed');
 
  const draft = await prepare('Eligible checkout'), waiting = await prepare('Approval needed', 3), held = await prepare('Held checkout');
  assert.equal((await h.request(reviewPath(draft), other)).status, 404);
@@ -123,6 +132,29 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal((await read(draft)).invoice, undefined);
  const confirmations = () => h.api(`/api/barrow/orders/${draft.id}/confirmations`, undefined, buyer);
  assert.deepEqual((await confirmations()).confirmations, []);
+ const destination = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie }, async networkEdge(request) {
+  if (new URL(request.url).origin !== pier.origin) return;
+  assert.equal(request.method, 'GET', 'Restored checkout must not send a stock command');
+  return pier.forward(request);
+ } });
+ t.after(() => destination.close());
+ await restore(destination, await archive(h));
+ const restored = await destination.api('/api/barrow/account-credit?accountId=cedar');
+ assert.equal(restored.policy.selfService, true);
+ assert.equal(restored.policy.selfServiceRestored, true);
+ const restoredOrder = await destination.api(`/api/barrow/orders/${draft.id}`);
+ assert.deepEqual(restoredOrder.checkout, { ...(await read(draft)).checkout, restored: true });
+ assert.equal((await destination.command('order.approve', { orderId: draft.id }, { status: 409 })).error.code, 'RESTORED');
+ assert.equal((await destination.api('/api/barrow/diagnostics')).handoffs.find(item => item.orderId === draft.id).action, 'Check the original reservation in Pier');
+ await destination.command('account.invite', { accountId: 'cedar' });
+ const restoredBuyer = await acceptCompanyInvitation(destination, 'buyer@example.test');
+ assert.equal((await destination.api(reviewPath(waiting), undefined, restoredBuyer)).mode, 'supplier-review');
+ const saved = await destination.command('credit-policy.save', { ...policyInput, revision: restored.revision });
+ assert.equal(saved.policy.selfServiceRestored, true);
+ const reenabled = await destination.command('credit-policy.save', { ...policyInput, revision: saved.revision, selfService: true });
+ assert.equal(reenabled.policy.selfServiceRestored, undefined);
+ assert.equal((await destination.api(reviewPath(waiting), undefined, restoredBuyer)).mode, 'delivery');
+ assert.equal((await pier.state()).orders.length, 1);
  await order.getByRole('button', { name: 'Retry checkout' }).click();
  await expect(order.getByText('approved', { exact: true })).toBeVisible();
  await expect(order.getByRole('link', { name: 'Download invoice CSV' })).toBeVisible();
@@ -138,19 +170,24 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal(reserved[0].id, accepted.pierOrderId);
  assert.deepEqual(reserved[0].lines.map(line => line.reserved), ['2']);
  assert.deepEqual((await confirmations()).confirmations.map(record => record.stage), ['accepted']);
+ const exportedOrders = who => h.api('/api/barrow/export.json', undefined, who);
+ assert.deepEqual((await exportedOrders(buyer)).orders.find(row => row.id === draft.id).checkout, accepted.checkout);
+ assert.ok(!(await exportedOrders(other)).orders.some(row => row.id === draft.id));
+ const csv = await (await h.request('/api/barrow/export/orders.csv', buyer)).text();
+ assert.ok(csv.split(/\r?\n/, 1)[0].endsWith('"checkout"'));
+ assert.ok(csv.includes(accepted.checkout.policyRevision));
 
  const approverEmail = 'purchasing-lead@example.test';
  await h.command('company.invite', { accountId: 'cedar', email: approverEmail, name: 'Purchasing lead',
   policy: { rights: ['approver'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 200000 }, reason: 'Assign a separate company approver.' }, buyer);
- const approver = { as: await h.signIn(approverEmail, 'existing') };
- const invitation = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(approverEmail)).message;
- const invitationLink = new URL(invitation.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
- await h.command('company.accept', { invitationId: invitationLink.searchParams.get('companyInvitation'), token: invitationLink.searchParams.get('companyToken') }, approver);
+ const approver = await acceptCompanyInvitation(h, approverEmail);
  const approverId = (await h.api('/api/barrow/state', undefined, approver)).actor.id;
+ const needsApproval = await chooseDelivery(waiting);
+ assert.equal((await h.command('order.submit', { ...checkout(needsApproval), expectCompanyApproval: true }, { ...buyer, status: 409 })).error.code, 'CHECKOUT_APPROVAL_CHANGED');
+ assert.equal((await read(waiting)).status, 'draft');
  await h.command('company.route.save', { accountId: 'cedar', revision: null, rules: [{
   id: 'large', name: 'Large purchases', locations: 'all', aboveCents: 20000, steps: [{ label: 'Company review', approvers: [approverId] }],
  }], reason: 'Review larger purchases before requesting supplier approval.' }, buyer);
- const needsApproval = await chooseDelivery(waiting);
  assert.equal((await h.command('order.checkout', checkout(needsApproval), { ...buyer, status: 409 })).error.code, 'CHECKOUT_APPROVAL');
  const approvalCard = card(waiting);
  await approvalCard.getByRole('button', { name: 'Review net-terms checkout' }).click();
@@ -164,7 +201,7 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  const heldSelected = await chooseDelivery(held);
  const policy = await h.api('/api/barrow/account-credit?accountId=cedar');
  const ownerId = (await h.api('/api/barrow/state')).actor.id;
- await h.command('credit-policy.hold', { accountId: 'cedar', revision: policy.revision, kind: 'manual', expiresAt: '2099-12-31T12:00:00Z', ownerId, reason: 'Finance needs to review this account before new orders.' });
+ const hold = await h.command('credit-policy.hold', { accountId: 'cedar', revision: policy.revision, kind: 'manual', expiresAt: '2099-12-31T12:00:00Z', ownerId, reason: 'Finance needs to review this account before new orders.' });
  assert.equal((await h.command('order.checkout', checkout(heldSelected), { ...buyer, status: 409 })).error.code, 'CREDIT_HOLD');
  await page.setViewportSize({ width: 390, height: 1000 });
  const heldCard = card(held);
@@ -177,4 +214,12 @@ test('buyer reviews net terms and recovers one Pier reservation; company approva
  assert.equal((await pier.state()).orders.length, 1);
  assert.equal(reservationCommands.length, 2);
  await captureWidths(page, 'net-terms-credit-hold');
+ await h.command('credit-policy.release', { accountId: 'cedar', revision: hold.revision, exposureFingerprint: hold.fingerprint, orderId: held.id, ceilingCents: 200000, reason: 'Finance reviewed the exact delivered total and approved this order only.' });
+ await heldCard.getByRole('button', { name: 'Refresh checkout review' }).click();
+ await heldCard.getByLabel(/I accept Net 30 payment terms/).check();
+ await heldCard.getByRole('button', { name: 'Place order on net terms' }).click();
+ await expect(heldCard.getByText('approved', { exact: true })).toBeVisible();
+ assert.equal((await read(heldSelected)).totalCents, 14750);
+ assert.equal((await pier.state()).orders.length, 2);
+ assert.deepEqual(reservationCommands, [`barrow-${draft.id}`, `barrow-${draft.id}`, `barrow-${held.id}`]);
 });

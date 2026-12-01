@@ -18,6 +18,7 @@ const paymentAuthority = (actor: Actor) => !actor.staff || ['sales-manager', 're
 export async function orderStock(env: Bindings, order: Order, at: Date, state?: any) {
  const empty = { status: 'unknown' as const, lines: [] as ReturnType<typeof fulfillmentLines>, reason: 'The original inventory source is unavailable; no resolution is established.' }
  if (order.prebook) return { ...empty, reason: 'Seasonal commitment: inventory acknowledgment belongs to each linked release.' }
+ if (order.checkout?.restored) return { ...empty, reason: 'Checkout was restored with no acknowledgment. Check the original reservation directly in Pier.' }
  if (!order.pierOrderId) return { ...empty, reason: 'Inventory acknowledgment is not recorded. Retry the original durable command; do not prepare a replacement order.' }
  try {
   if (order.pierOrigin !== await pierOrigin(env)) return empty
@@ -38,7 +39,7 @@ export async function orderExceptionSources(env: Bindings, at: Date) {
  for (const order of orders) {
   const ack = `order-ack:${order.id}`, release = `order-release:${order.id}`, short = `order-shortfall:${order.id}`
   const source = (id: string, title: string, reason: string): FollowupSource => ({ id, kind: 'fulfillment', accountId: order.accountId, sourceId: order.id, sourcePath: orderTaskPath(order.id), title: `${title} ${order.reference || order.id}`, reason, priority: 1 })
-  if (order.status === 'reserving' && !order.pierOrderId) candidates.push(source(ack, 'Missing inventory acknowledgment', `Original command barrow-${order.id} awaits acknowledgment. Stock and invoice eligibility remain unresolved.`))
+  if (order.status === 'reserving' && !order.pierOrderId) candidates.push(source(ack, 'Missing inventory acknowledgment', `Original command barrow-${order.id} awaits acknowledgment. ${order.checkout?.restored ? 'Check the original reservation in Pier.' : 'Stock and invoice eligibility remain unresolved.'}`))
   if (order.pierOrderId) resolved.set(ack, `Inventory acknowledgment recorded as ${order.pierOrderId}; original order ${order.id} retained.`)
   if (order.status === 'releasing' && !order.release?.confirmedAt) candidates.push(source(release, 'Missing stock release acknowledgment', `Original command barrow-release-${order.id} awaits acknowledgment. A cancellation request does not prove released stock.`))
   if (order.release?.confirmedAt) resolved.set(release, `Pier stock release acknowledged at ${order.release.confirmedAt}.`)
@@ -75,7 +76,7 @@ export async function orderFollowthrough(env: Bindings, actor: Actor, id: string
   acknowledgment: order.pierOrderId ?? null, reservationIdentity: `barrow-${order.id}`, releaseIdentity: `barrow-release-${order.id}`, releaseAcknowledgedAt: order.release?.confirmedAt ?? null,
   stock, linked, windows: order.prebook?.windows.map(window => ({ id: window.id, name: order.prebook!.season.windows.find(item => item.id === window.id)?.name ?? window.id, promisedDate: window.estimatedDate ?? order.prebook!.season.windows.find(item => item.id === window.id)?.shipDate ?? null, releaseId: window.releaseId ?? null })) ?? [], invoice: order.invoice ? { ...order.invoice, currency: order.currency ?? 'AUD', amountCents: order.totalCents, path: `/api/barrow/invoices/${order.id}.csv` } : null,
   payments, tasks, delivery: 'unknown', settlement: 'unknown', job: 'unresolved',
-  nextActions: order.status === 'reserving' && !order.pierOrderId ? [{ type: 'order.approve', label: 'Retry stock reservation' }] : order.status === 'releasing' ? [{ type: 'order.cancel', label: 'Retry stock release' }, { type: 'order.refresh', label: 'Refresh release status' }] : order.status === 'shortfall' ? [{ type: 'order.refresh', label: 'Refresh stock status' }] : [],
+  nextActions: order.status === 'reserving' && !order.pierOrderId && !order.checkout?.restored ? [{ type: 'order.approve', label: 'Retry stock reservation' }] : order.status === 'releasing' ? [{ type: 'order.cancel', label: 'Retry stock release' }, { type: 'order.refresh', label: 'Refresh release status' }] : order.status === 'shortfall' ? [{ type: 'order.refresh', label: 'Refresh stock status' }] : [],
   canRecover: !actor.staff || ['sales-manager', 'operations'].includes(actor.staff.role) && stockAuthority(actor),
   note: 'Review drafts before acting. Revised promises, cancellations, refunds and collection messages retain their separate human approvals. A resolved payment task, dispatch, label or contact cannot establish delivery or close this job. No message is sent here.',
  }
