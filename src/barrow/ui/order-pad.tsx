@@ -4,10 +4,12 @@ import { supplierDate } from '../model'
 import { offlinePrices, type OfflineDraft } from '../offline-draft'
 import { applyPromotions } from '../promotion-pricing'
 import { prepareLines } from '../unit-lines'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
 import { OrderReleasePad } from './order-release-pad'
+import { CatalogSearch } from './catalog-search'
+import type { CatalogSearchPage } from '../catalog-search'
 import { UnitDraft } from './unit-draft'
 import { UnitOrder } from './unit-order'
 import { CartImport, type CartLine } from './cart-import'
@@ -26,6 +28,7 @@ interface Props {
   account: Account; accounts: Account[]; supplier: boolean; offlineRep?: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean; offlineDrafts: OfflineDraftQueue
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
+const browsePageSize = 25
 
 interface ScanFeedback { message: string; field?: 'search' | 'scanner' }
 
@@ -37,7 +40,8 @@ const barcodeNotFound = 'Code not found. Search by SKU or style instead.'
 export function OrderPad({ account, accounts, supplier, offlineRep=false, canPurchase=true, draft, draftCount, commandError='', run, busy, offlineDrafts, onAccount, onDraft, onPrepared }: Props) {
   const prefix = useId()
   const [validationAttempt, setValidationAttempt] = useState(0)
-  const currency=account.value.currency??'USD'
+  const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
+  const currency=catalogue?.currency??account.value.currency??'USD'
   const money=(cents:number,code=currency as 'USD'|'AUD'|'CAD'|'EUR'|'GBP')=>formatMoney(cents,code)
   const unitDraft=Boolean(draft?.lines.some(line=>line.unit && line.unit!==line.baseUnit))
   const [splitCart, setSplitCart] = useState<CartLine[]>()
@@ -48,10 +52,10 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const [unitLines,setUnitLines] = useState<CartLine[] | undefined>()
   // ORD-007 buyer SKU aliases carried in from an upload, kept as written on each line.
   const [aliases,setAliases] = useState<Record<string,string>>({})
-  const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const [review, setReview] = useState<OfflineDraft>()
   const [queueError, setQueueError] = useState('')
   const [error, setError] = useState('')
+  const [selectionError, setSelectionError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
   const [{ quantities, scanFeedback }, setCart] = useState<{ quantities: Record<string, string>; scanFeedback?: ScanFeedback }>({ quantities: {} })
@@ -67,22 +71,39 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const [kept, setKept] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState('')
   const [collectionId, setCollectionId] = useState('')
+  const [browsePage, setBrowsePage] = useState(1)
+  const [showCart, setShowCart] = useState(false)
   const [sku, setSku] = useState('')
   const scannerInput = useRef<HTMLInputElement>(null)
+  const [focusTarget, setFocusTarget] = useState<{ sku: string }>()
   const cells = useRef(new Map<string, HTMLInputElement>())
+  const variantToLoad = useRef<string>(undefined)
   const live = useRef(true)
   const { online } = offlineDrafts
   const queued = offlineDrafts.entries.filter(({ payload }) => payload.accountId === account.id && payload.profileId === account.buyingProfile?.id)
   useEffect(() => {
     live.current = true
     let current = true
-    setLoading(true); setError(''); setCatalogue(null)
+    const target = variantToLoad.current
+    variantToLoad.current = undefined
+    setLoading(true); setError(''); setSelectionError('')
+    if (!target) setCatalogue(null)
     void request<Catalogue>(`/api/barrow/catalogue?${new URLSearchParams({accountId:account.id,...(canPurchase?{offline:'1'}:{}),...(account.buyingProfile?{profileId:account.buyingProfile.id}:{})})}`)
-      .then(data => { if (current) setCatalogue(data) })
-      .catch(error => { if (current) setError(errorMessage(error)) })
+      .then(data => {
+        if (!current) return
+        setCatalogue(data)
+        if (target) {
+          const updated = groupStyles(data.items, data.currency).rows
+          if (!chooseVariant(target, updated)) setSelectionError('This variant is no longer in your catalog. Search again for current products.')
+        }
+      })
+      .catch(error => { if (current) { setCatalogue(null); setError(errorMessage(error)) } })
       .finally(() => { if (current) setLoading(false) })
     return () => { current = false; live.current = false }
-  }, [account.id, canPurchase, refresh])
+  }, [account.id, canPurchase, account.revision, account.buyingProfile?.id, account.buyingProfile?.revision, account.buyingProfile?.brandRevision, refresh])
+  useLayoutEffect(() => {
+    if (focusTarget) cells.current.get(focusTarget.sku)?.focus()
+  }, [focusTarget])
   // Opening a draft fills the pad with its quantities; a new order starts empty.
   useEffect(() => {
     if (review) return
@@ -91,12 +112,18 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
     setSku('')
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
+    setCollectionId(''); setBrowsePage(1); setShowCart(Boolean(draft?.lines.length))
   }, [draft?.id, account.id])
 
   const items = catalogue?.items ?? []
-  const { rows, columns } = useMemo(() => groupStyles(items,currency), [catalogue])
+  const { rows, columns } = useMemo(() => groupStyles(catalogue?.items ?? [], currency), [catalogue, currency])
   const collection = catalogue?.storefront?.collections.find(value=>value.id===collectionId)
-  const visibleRows = collection ? groupStyles(items.filter(item=>collection.skus.includes(item.sku)),currency).rows : rows
+  const browseRows = collection ? groupStyles(items.filter(item=>collection.skus.includes(item.sku)),currency).rows : rows
+  const paged = !supplier && rows.length > browsePageSize
+  const pageCount = Math.max(1, Math.ceil(browseRows.length / browsePageSize))
+  const page = Math.min(browsePage, pageCount)
+  const cartRows = paged && showCart ? rows.filter(row => row.sizes.some(size => quantities[row.cells[size].sku])) : []
+  const visibleRows = !paged ? browseRows : showCart ? cartRows : browseRows.slice((page - 1) * browsePageSize, page * browsePageSize)
   const priceDisplay = catalogue?.storefront?.priceDisplay ?? 'wholesale'
   const currentAccount = catalogue?.account ?? account
   const termsDays = catalogue?.offline?.termsDays ?? currentAccount.value.termsDays
@@ -125,8 +152,8 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   }
   const lineTotals = offlinePricing.length ? offlinePricing : priced
   const total = lineTotals.reduce((sum,line)=>sum+line.lineCents,0)
-  const inactive = (account.value.lifecycle ?? 'active') !== 'active'
-  const canScan = canPurchase && Boolean(catalogue) && !offlineCart && !inactive && !busy && !unitOrder && !importing && !fromList && !listing
+  const inactive = (currentAccount.value.lifecycle ?? 'active') !== 'active'
+  const canScan = canPurchase && Boolean(catalogue) && !offlineCart && !inactive && !busy && !loading && !unitOrder && !importing && !fromList && !listing
   // PRI-003: suggested quantities are offered, never applied; the buyer picks one.
   const corrections = items.flatMap(item => { const quantity = quantityOf(quantities[item.sku]); const problem = quantity > 0 && Number.isSafeInteger(quantity) ? quantityProblem(String(quantity), item) : null; return problem ? [problem.below, problem.above].filter((value): value is string => Boolean(value)).map(value => ({ sku: item.sku, value })) : [] })
   const minimum = currentAccount.value.minimumCents, belowMinimum = chosen.length > 0 && total < minimum
@@ -145,16 +172,24 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   if (requestedDateProblem) problems.push({ id: `${prefix}-requested`, label: 'Requested delivery date', message: requestedDateProblem })
   if (dateProblem) problems.push({ id: `${prefix}-cancel`, label: 'Cancel after date', message: dateProblem })
   if (validationAttempt) {
-    if (!chosen.length && items[0]) problems.push({ id: quantityId(prefix, items[0].sku), label: 'Order quantities', message: 'Enter at least one quantity.' })
+    if (!chosen.length && !invalid && items[0]) problems.push({ id: quantityId(prefix, items[0].sku), label: 'Order quantities', message: 'Enter at least one quantity.' })
     if (orderQuantityProblem) problems.push({ id: quantityId(prefix, orderQuantityProblem.sku), label: 'Order quantities', message: orderQuantityProblem.message })
     for (const row of unsettled) problems.push({ id: `${prefix}-price-${encodeURIComponent(row.key)}`, label: row.name, message: 'Review and settle the changed price.' })
   }
 
   async function prepare(event: FormEvent) {
     event.preventDefault()
-    if (!canPurchase || busy || unitOrder || unitDraft) return
+    if (!canPurchase || busy || loading || unitOrder || unitDraft) return
     setQueueError('')
-    if (blocked || requestedDateProblem || dateProblem) { setCollectionId(''); setValidationAttempt(value => value + 1); return }
+    if (blocked || requestedDateProblem || dateProblem) {
+      setCollectionId('')
+      if (paged) {
+        setShowCart(chosen.length > 0 || invalid)
+        setBrowsePage(1)
+      }
+      setValidationAttempt(value => value + 1)
+      return
+    }
     const payload = {
       accountId: account.id, ...(account.buyingProfile ? { profileId: account.buyingProfile.id } : {}), reference, deliveryLocation,
       ...(shipToId ? { shipToId } : {}), ...Object.fromEntries(Object.entries(details).filter(([, value]) => value.trim())),
@@ -206,8 +241,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       return
     }
     const [item] = matches
-    setSelected(rows.find(row => Object.values(row.cells).includes(item))?.key ?? '')
-    setCollectionId('')
+    chooseVariant(item.sku, rows, false)
     setCart(current => {
       const prior = current.quantities[item.sku]
       const priorProblem = cellProblem(item, prior)
@@ -242,15 +276,38 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       setScanFeedback({ message: barcodeNotFound, field: 'search' })
       return
     }
-    setScanFeedback(); setSku(''); setSelected(row.key); setCollectionId('')
-    const target=(item ?? row.cells[row.sizes[0]]).sku
-    requestAnimationFrame(()=>cells.current.get(target)?.focus())
+    chooseVariant((item ?? row.cells[row.sizes[0]]).sku)
   }
+  function chooseVariant(target: string, sourceRows: StyleRow[] = rows, focus = true) {
+    const index = sourceRows.findIndex(row => row.sizes.some(size => row.cells[size].sku === target))
+    if (index === -1) return false
+    setScanFeedback(); setSku(''); setSelected(sourceRows[index].key); setCollectionId(''); setShowCart(false)
+    setBrowsePage(Math.floor(index / browsePageSize) + 1)
+    if (focus) setFocusTarget({ sku: target })
+    return true
+  }
+  function chooseSearchVariant(target: string, result: CatalogSearchPage) {
+    setSelectionError('')
+    const match = result.items.find(item => item.sku === target)
+    const padOffer = items.find(item => item.sku === target)
+    if (catalogue?.account.revision === result.accountRevision &&
+        catalogue.account.buyingProfile?.revision === result.profileRevision &&
+        catalogue.account.buyingProfile?.brandRevision === result.brandRevision &&
+        catalogue.catalogSeason?.revision === result.catalogRevision && catalogue.bookEffectiveFrom === result.bookEffectiveFrom) {
+      if ((result.observedAt <= catalogue.observedAt || match?.available === padOffer?.available) && chooseVariant(target)) return
+    } else {
+      setKept(new Set())
+    }
+    variantToLoad.current = target
+    refreshStock()
+  }
+  const refreshStock = () => setRefresh(current => current + 1)
   // A cart from the preview replaces the pad's quantities; selling-unit lines continue in the selling-unit order.
   function apply(lines: CartLine[]) {
     if (lines.some(line => line.unit && line.unit !== items.find(item => item.sku === line.sku)?.unit)) { setUnitLines(lines); setUnitOrder(true); return }
     setQuantities(Object.fromEntries(lines.map(line => [line.sku, String(line.quantity)])))
     setAliases(Object.fromEntries(lines.filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])))
+    if (paged) { setCollectionId(''); setShowCart(lines.length > 0) }
   }
   function remove(row: StyleRow) {
     setQuantities(current => { const next = { ...current }; for (const size of row.sizes) delete next[row.cells[size].sku]; return next })
@@ -281,7 +338,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   </section>}
   <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
-    {inactive && <Notice error>This account is {account.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
+    {inactive && <Notice error>This account is {currentAccount.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
     <div className="br-pad-head">
       <div className="br-pad-title">
         <h1>{currentAccount.value.name}{town(currentAccount.value) && <span className="br-pad-town"> · {town(currentAccount.value)}</span>}</h1>
@@ -296,7 +353,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
         <label>Delivery location label<input value={deliveryLocation} maxLength={240} onChange={event => setDeliveryLocation(event.target.value)} disabled={busy} placeholder="Store or delivery location" /></label>
         {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
-      <div className="br-pad-find" role="search">
+      <div className="br-pad-find" role="search" aria-label="SKU or barcode lookup">
         <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={scanFeedback?.field === 'search' || undefined} aria-describedby={scanFeedback?.field === 'search' ? `${prefix}-sku-message` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
           onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
         {canScan && <label className="br-sku"><span className="br-sr-only">Scan barcode to add</span><input key={draft?.id} ref={scannerInput} aria-invalid={scanFeedback?.field === 'scanner' || undefined} aria-describedby={scanFeedback?.field === 'scanner' ? `${prefix}-sku-message` : undefined}
@@ -305,20 +362,26 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
         {scanFeedback && <p id={`${prefix}-sku-message`} className="br-sku-message" role="status">{scanFeedback.message}</p>}
       </div>
       {catalogue?.catalogSeason && <p>Seasonal assortment · {catalogue.catalogSeason.name}</p>}
-      {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>setCollectionId(event.target.value)}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>setCollectionId('')}>Show the whole cart</button></p>}</section>}
+      {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>{setCollectionId(event.target.value);setBrowsePage(1);setShowCart(false)}}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>{setCollectionId('');setShowCart(paged)}}>Show the whole cart</button></p>}</section>}
+      {!offlineCart && catalogue && !supplier && canPurchase && !inactive && <CatalogSearch key={`${account.id}:${account.buyingProfile?.id ?? ''}:${account.revision}`} accountId={account.id} profileId={account.buyingProfile?.id} priceDisplay={priceDisplay} busy={loading || busy} onChoose={chooseSearchVariant} />}
+      {selectionError && <Notice error>{selectionError}</Notice>}
     </div>
     {offlineRep && catalogue && !inactive && <div className="br-pad-status"><OfflineDownload key={JSON.stringify([account.id, account.buyingProfile?.id])} accountId={account.id} profileId={account.buyingProfile?.id} /></div>}
     <div className="br-pad-send">
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
-      {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
-      {!offlineCart && !supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
-      <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setListing(true)}>Saved lists</button>}
+      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || loading || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
+      {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
+      {!offlineCart && !supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
+      <button disabled={!canPurchase || busy || loading || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
         {review ? 'Sync reviewed draft' : !online ? 'Save offline draft' : busy ? 'Preparing…' : 'Prepare draft'}
       </button>
       {hint && <p className="br-quiet-text">{hint}</p>}
-      {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => { setQuantities(current => ({ ...current, [sku]: value })); cells.current.get(sku)?.focus() }}>Use {value} for {sku}</button>)}</div>}
+      {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => {
+        setQuantities(current => ({ ...current, [sku]: value }))
+        if (paged && !cells.current.has(sku)) chooseVariant(sku)
+        else cells.current.get(sku)?.focus()
+      }}>Use {value} for {sku}</button>)}</div>}
     </div>
     {queueError && <p className="br-pad-status" role="alert">{queueError}</p>}
     {review && <section className="br-pad-status br-card br-stack" aria-label="Review offline draft">
@@ -340,7 +403,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
     </section>}
     <ErrorSummary className="br-pad-errors" problems={problems} attempt={validationAttempt} />
     {loading && <p role="status" className="br-pad-status br-card">Fetching live stock and agreed prices from Pier…</p>}
-    {error && <div className="br-pad-status"><Notice error><strong>Catalog unavailable</strong><p>{error}</p><p>Load the account catalog before writing a draft.</p><div><button type="button" className="br-secondary" onClick={() => setRefresh(value => value + 1)} disabled={busy || !online}>Refresh stock</button></div></Notice></div>}
+    {error && <div className="br-pad-status"><Notice error><strong>Catalog unavailable</strong><p>{error}</p><p>Load the account catalog before writing a draft.</p><div><button type="button" className="br-secondary" onClick={refreshStock} disabled={busy || !online}>Refresh stock</button></div></Notice></div>}
     {catalogue && items.length === 0 && <div className="br-pad-status">{catalogue.catalogSeason
       ? <Empty title="No products in this assortment">There are no products in the current assortment with prices in this trade account’s price book.</Empty>
       : <Empty title="No agreed products yet">Your supplier needs to add agreed SKU prices to this trade account before you can order.</Empty>}</div>}
@@ -349,9 +412,16 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       <StyleCard row={shown} priceDisplay={priceDisplay} observedAt={catalogue.observedAt} />
       <section className="br-matrix-card br-card" aria-label="Size matrix">
         {missing.length > 0 && <Notice>{missing.map(line => line.sku).join(', ')} {missing.length === 1 ? 'is' : 'are'} no longer offered {catalogue.catalogSeason ? 'in the current assortment' : 'on this account’s price list'} and {missing.length === 1 ? 'was' : 'were'} left out.</Notice>}
+        {paged && <nav className="br-actions br-pad-pages" aria-label="Size matrix pages">
+          {!showCart && <><button type="button" className="br-secondary" aria-disabled={page <= 1} onClick={() => { if (page > 1) setBrowsePage(page - 1) }}>Previous styles</button>
+            <span role="status">Page {page} of {pageCount}</span>
+            <button type="button" className="br-secondary" aria-disabled={page >= pageCount} onClick={() => { if (page < pageCount) setBrowsePage(page + 1) }}>Next styles</button></>}
+          {(showCart || chosen.length > 0 || invalid) && <button type="button" className="br-secondary" onClick={() => setShowCart(!showCart)}>{showCart ? 'Browse styles' : 'Review cart'}</button>}
+        </nav>}
+        {paged && showCart && !cartRows.length && <p>Your cart is empty.</p>}
         <StyleMatrix priceDisplay={priceDisplay} orderQuantityProblem={orderQuantityProblem} prefix={prefix} rows={visibleRows} columns={columns} quantities={quantities} busy={busy} selected={shown?.key ?? ''} customer={currentAccount.value.name} pricingReasons={Object.fromEntries(priced.filter(line=>line.pricing).map(line=>[line.sku,`${line.pricing!.reason} · ${money(line.lineCents)}`]))} lineCents={Object.fromEntries(lineTotals.map(line=>[line.sku,line.lineCents]))} changes={changes} kept={kept} writtenAt={draft?.preparedAt} cells={cells}
           onQuantity={(key, value) => setQuantities(current => ({ ...current, [key]: value }))} onSelect={setSelected} onKeep={key => setKept(current => new Set(current).add(key))} onRemove={remove} />
-        <p className="br-quiet-text br-matrix-foot">{canPurchase?'Preparing creates a draft for review. Submit it from Orders when you are ready.':'Your approver rights allow company review in Orders; preparing purchases requires purchaser rights.'}<button type="button" className="br-quiet" onClick={() => setRefresh(value => value + 1)} disabled={loading || busy || !online}>Refresh stock</button></p>
+        <p className="br-quiet-text br-matrix-foot">{canPurchase?'Preparing creates a draft for review. Submit it from Orders when you are ready.':'Your approver rights allow company review in Orders; preparing purchases requires purchaser rights.'}<button type="button" className="br-quiet" onClick={refreshStock} disabled={loading || busy || !online}>Refresh stock</button></p>
       </section>
       <label className="br-pad-ref">Your purchase order / reference<input value={reference} maxLength={100} onChange={event => setReference(event.target.value)} disabled={busy} placeholder="Purchase order or reference" /></label>
       <details className="br-details"><summary>Delivery dates & instructions</summary>

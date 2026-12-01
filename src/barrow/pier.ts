@@ -1,4 +1,4 @@
-import { effectiveBook } from './currency'
+import { commercialBookBasis } from './currency'
 import { observePierConfiguration } from './connection-security'
 import { demoEffect } from '../modules/demo/index.mjs'
 import { demoPierOrigin } from '../demo-data'
@@ -39,7 +39,6 @@ export async function catalogue(env: Bindings, account: Account, preview?: { ass
  const observedAt = await now()
  const assortment = preview ? preview.assortment : await effectiveCatalogSeason(env.DB, account.id, observedAt)
  const variants = assortment ? new Map(listedSeasonalVariants(assortment).map(row => [row.sku, row])) : null
- account=effectiveBook(account,preview ? new Date(preview.assortment.effectiveAt) : observedAt)
  if(!Array.isArray(state.items)||!Array.isArray(state.positions)||!Array.isArray(state.locations)||!Array.isArray(state.parties)) fail('PIER_RESPONSE','Pier stock response is incomplete.',502)
  if(!state.parties.some((p:any)=>p.id===account.value.pierCustomerId && p.kind==='customer')) fail('PIER_CUSTOMER','Map this account to an existing Pier customer.',409)
  const bins=new Map<string,string>(state.locations.filter((l:any)=>l.kind==='bin').map((l:any)=>[l.id,typeof l.warehouse==='string'&&l.warehouse?l.warehouse:'Unnamed warehouse']))
@@ -51,7 +50,8 @@ export async function catalogue(env: Bindings, account: Account, preview?: { ass
   const warehouses=stockByItem.get(position.itemId)??new Map<string,bigint>(),warehouse=bins.get(position.locationId)!
   warehouses.set(warehouse,(warehouses.get(warehouse)??0n)+decimal(position.available));stockByItem.set(position.itemId,warehouses)
  }
- const items=account.value.prices.flatMap(price=>{
+ const book = commercialBookBasis(account, preview ? new Date(preview.assortment.effectiveAt) : observedAt)
+ const items=book.prices.flatMap(price=>{
   const item=activeItems.get(price.sku)
   const variant: SeasonalVariant | undefined = variants?.get(price.sku)
   if(!item || variants && variant?.itemId !== item.id) return []
@@ -63,7 +63,8 @@ export async function catalogue(env: Bindings, account: Account, preview?: { ass
   sellingUnits(offer)
   return [offer]
  })
- return {account,items,currency:account.value.currency??'USD',observedAt:observedAt.toISOString(),...(assortment ? { catalogSeason: seasonSummary(assortment) } : {})}
+ return {account:{...account, value:{...account.value, prices:book.prices}},items,currency:book.currency,
+  bookEffectiveFrom:book.effectiveFrom,observedAt:observedAt.toISOString(),...(assortment ? { catalogSeason: seasonSummary(assortment) } : {})}
 }
 /** STK-002: unreceived quantity on committed Pier POs for one item, by promise date (null when the PO gives none), earliest first. */
 function incoming(state:any,itemId:string) {

@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "4a1e8d3b16d1244c5b3acb8bc8e32d5e55de62b9a42d058a89084ffec8d05a78",
+      "sha256": "1b64e4d91373059718b52257fbdc5620eba040a3d1a142f5d0126f5f01d5ab38",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "c39c507065fbe879a6707a9a734d39af2dde4c0ab1b7700f674d4fbb461be504",
+      "sha256": "c2bf7e85bdcf5e0cd933e700ddf5529cdef7d37287a97ae446bacc486c8c4256",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "0a62d766501d2cb0428a0362878c3b82705f818aab65689754c9cf79a4d1e94e",
+      "sha256": "449c62a0c0ac5599d466152082a2853ee42b6c8630087b383fb2aecdf9865c36",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -771,7 +771,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "c1567df2ea067240e31798c90145fe83e25e5908cc6e52fbe8b7ddbf995de116",
+      "sha256": "f298c820743e59befa8b14db727d976842544fdd862e4c01ce0e4500d17237c5",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -2107,7 +2107,7 @@
       "executable": false
     },
     "src/barrow/catalog-search.ts": {
-      "sha256": "c4a8ba4982e7d66b8bec50e386d179dfd161c0113424e09db44fb283a1f9a21d",
+      "sha256": "ccc48b5491a346062aae465fe7fc3e967c012df17dd95e0ed01f1015dbd7b2e1",
       "executable": false
     },
     "src/barrow/catalog-seasons.ts": {
@@ -2583,7 +2583,7 @@
       "executable": false
     },
     "src/barrow/pier.ts": {
-      "sha256": "4f7d93b6a39d7dd66957fc970757799188b14ae011a6cb20ab68de278de1d79d",
+      "sha256": "1e851433ff44813abd46a26688960262c6680b96f2d4254eb9db05fb3edc9e21",
       "executable": false
     },
     "src/barrow/portability-policy.d.mts": {
@@ -2974,6 +2974,10 @@
       "sha256": "c48929a6310a18bdce5df780bd420e12e5b5e39f8e6c011c651b0682cc09697b",
       "executable": false
     },
+    "src/barrow/ui/catalog-search.tsx": {
+      "sha256": "9547c993aca7d237e1e6801fb3e117064f0c0a50e13946ad8994a37f33de8e73",
+      "executable": false
+    },
     "src/barrow/ui/catalog-seasons.tsx": {
       "sha256": "3bc7e8755dcf4fd14ef985eb54c6c3507123cd7588c3c24f94d3245eb6533009",
       "executable": false
@@ -3135,7 +3139,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "697031c7cb34f1a4556004dfbbb4ac4a6c5d46315461fe9693f004a1541a0598",
+      "sha256": "829e73c1114fc711e309774fc49e13b77aa02bcf0f0fc92a64e9e99c13047fcf",
       "executable": false
     },
     "src/barrow/ui/order-release-group.tsx": {
@@ -3327,7 +3331,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "082e8abc17761cba23a1df406aeadbd8b5abde4fc242e24d1b3d085168555918",
+      "sha256": "cd65ad1e506478e112a54ab80095331c613686be07999be367e58256d6547717",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -6551,7 +6555,7 @@
       "executable": false
     },
     "tests/fixtures/catalog-search.mjs": {
-      "sha256": "a9297bfea52b5d065e11ac48c2141476811674b4a5a112b5df6d14b222e5f549",
+      "sha256": "2b2c5f153bfef0d56a8d5ef17d0ff9b1d7d9f767372b4ffb527098c3e5f1fdb3",
       "executable": false
     },
     "tests/fixtures/confirmation-image.mjs": {
@@ -6632,6 +6636,10 @@
     },
     "tests/journeys/catalog-search-scale.test.mjs": {
       "sha256": "69f69368e9a3586e03a3d9de906ce1e937124962669aceb2e3dd9b6b7b781b9c",
+      "executable": false
+    },
+    "tests/journeys/catalog-search.test.mjs": {
+      "sha256": "df33287643e35c6138bb2fb2672441929dc8182a683c8e298bb2e51b68146059",
       "executable": false
     },
     "tests/journeys/catalog-seasons.test.mjs": {
@@ -6815,7 +6823,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "cc03e3126fca50557e123b6b6d162837ebb89956cc0e4b4bb9b397dc0c38c59e",
+      "sha256": "46729f15e0cd7e8ed7e2707c70d7fcbd58db39274cdefb8222da1d43e2344d6d",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

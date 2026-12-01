@@ -35,7 +35,7 @@ export interface BarrowState {
 export interface CatalogueItem { msrpCents?:number; catalogRevision?:string; style?:string; color?:string; size?:string;
   sku: string; itemId: string; name: string; unit: string; barcode?: string; available: string; warehouses?: { warehouse: string; available: string; promised: boolean }[]; incoming?: { date: string | null; quantity: string }[]; awaitingRelease?: string; unitCents: number; minQty: number; casePack?: number; increment?: number; units?: import('../units').UnitDefinition[]; pricing?: import('../pricing').Pricing
 }
-export interface Catalogue { catalogSeason?: import('../catalog-seasons').CatalogSeason; currency: 'USD'|'CAD'|'EUR'|'GBP'; account: Account; items: CatalogueItem[]; observedAt: string; offline?: import('../offline-draft').OfflineDraftBasis; storefront?: Pick<import('../storefront-branding-options').StorefrontBranding,'collections'|'priceDisplay'> }
+export interface Catalogue { catalogSeason?: import('../catalog-seasons').CatalogSeason; currency: 'USD'|'CAD'|'EUR'|'GBP'; account: Account; items: CatalogueItem[]; observedAt: string; bookEffectiveFrom: string | null; offline?: import('../offline-draft').OfflineDraftBasis; storefront?: Pick<import('../storefront-branding-options').StorefrontBranding,'collections'|'priceDisplay'> }
 export type RunCommand = (type: string, payload: Record<string, unknown>, onPartial?: () => void) => Promise<boolean>
 /** Shift the decimal point as text so large exact-cent amounts never lose a cent to division. */
 export const money = (cents: number, currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP' = 'USD') => {

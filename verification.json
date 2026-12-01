@@ -128,6 +128,7 @@
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-prebook-screens timeout 1200 node --test --test-concurrency=1 --test-name-pattern='buyer books a spring season' tests/journeys/confirmations.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-accessibility-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/buyer-accessibility.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-connector-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/connector-review.test.mjs tests/journeys/delta-cutover.test.mjs",
+        "node --test --test-concurrency=1 tests/journeys/catalog-search.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-pepperi-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/move-pepperi.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-brandboom-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/move-brandboom.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-nuorder-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/move-nuorder.test.mjs tests/journeys/move-nuorder-companies.test.mjs tests/journeys/move-pepperi-accounts.test.mjs",
