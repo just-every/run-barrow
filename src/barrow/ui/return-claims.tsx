@@ -6,7 +6,30 @@ import type { readReturnClaims } from '../return-claims'
 
 type Report=Awaited<ReturnType<typeof readReturnClaims>>
 type Claim=Report['claims'][number]
-function ClaimReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boolean;act:(type:string,payload:Record<string,unknown>)=>Promise<void>}) {
+type ReviewProps={claim:Claim;report:Report;busy:boolean;act:(type:string,payload:Record<string,unknown>)=>Promise<void>}
+
+function ReceiptReview({claim,report,busy,act,row}:ReviewProps&{row:Claim['receipts'][number]}) {
+ const [accepted,setAccepted]=useState(String(row.quantity)),[finding,setFinding]=useState(''),[creditReason,setCreditReason]=useState('')
+ const args={id:claim.id,revision:claim.revision,returnId:row.returnId}
+ return <div className="br-stack">
+  <p>Pier receipt {row.returnId} · {row.quantity} selling units · {row.baseQuantity} physical units</p>
+  {row.inspection?<p>Inspected {row.quantity} · accepted for credit {row.inspection.acceptedQuantity} · {row.inspection.reason}</p>:<p>Awaiting inspection.</p>}
+  {row.credit&&<p>Invoice credit issued · {money(row.credit.amountCents,claim.currency??'AUD')} for {row.credit.quantity} selling units · {row.credit.id}</p>}
+  {row.creditedSeparately&&<p>This receipt already has a separate invoice credit.</p>}
+  {report.canReview&&!claim.restored&&claim.evidence.available&&!row.inspection&&<details><summary>Inspect matched receipt</summary><div className="br-stack">
+   <label>Units accepted for credit<input type="number" min="0" max={row.quantity} value={accepted} onChange={e=>setAccepted(e.target.value)}/></label>
+   <label>Inspection finding<textarea value={finding} maxLength={2000} onChange={e=>setFinding(e.target.value)}/></label>
+   <button disabled={busy||accepted===''||!finding.trim()} onClick={()=>void act('return.inspect',{...args,acceptedQuantity:Number(accepted),reason:finding})}>Record inspection</button>
+  </div></details>}
+  {row.proposedCents!==null&&<p>Inspected credit ready for finance · {money(row.proposedCents,claim.currency??'AUD')}</p>}
+  {row.canIssue&&<details><summary>Issue invoice credit</summary><div className="br-stack">
+   <label>Credit reason<textarea value={creditReason} maxLength={1000} onChange={e=>setCreditReason(e.target.value)}/></label>
+   <button disabled={busy||!creditReason.trim()} onClick={()=>void act('credit.issue',{orderId:claim.orderId,claimId:claim.id,claimRevision:claim.revision,returnId:row.returnId,amountCents:row.proposedCents,reason:creditReason})}>Confirm invoice credit</button>
+  </div></details>}
+ </div>
+}
+
+function ClaimReview({claim,report,busy,act}:ReviewProps) {
  const [approved,setApproved]=useState(String(claim.quantity)),[instructions,setInstructions]=useState(''),[reason,setReason]=useState(''),[receipt,setReceipt]=useState(''),[quantity,setQuantity]=useState('1')
  return <article className="br-card br-stack" aria-label={`Return case ${claim.id}`}>
   <h4>Return case · {claim.basis.sku}</h4><p>Case {claim.id}</p>
@@ -14,8 +37,9 @@ function ClaimReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boo
   {!!claim.original&&<p>Replacement basis retained with its original order and line linkage.</p>}
   <p>{claim.evidence.reason}</p>
   {claim.decision?<><p>Approved {claim.decision.quantity} of {claim.quantity} · disputed {claim.disputedQuantity}</p><p>Instructions: {claim.decision.instructions}</p><p>Decision: {claim.decision.reason} · {report.people[claim.decision.by]??'Supplier reviewer'} · {claim.decision.at}</p></>:<p>Awaiting supplier authorization. The request changes no stock or money.</p>}
-  {claim.receipts.map(row=><p key={row.returnId}>Pier receipt {row.returnId} · {row.quantity} selling units · {row.baseQuantity} physical units</p>)}
-  {claim.creditProposal?<p>Original-priced credit proposal: {money(claim.creditProposal.amountCents,claim.creditProposal.currency??'AUD')}. {claim.creditProposal.note}</p>:<p>Credit proposal unresolved. Approved physical receipts and the original credit basis must reconcile.</p>}
+  {claim.disputeOpen&&<p>Disputed remainder stays open for supplier review.</p>}
+  {claim.receipts.map(row=><ReceiptReview key={row.returnId} row={row} claim={claim} report={report} busy={busy} act={act}/>)}
+  {claim.creditProposal&&<p>Original-priced credit proposal: {money(claim.creditProposal.amountCents,claim.creditProposal.currency??'AUD')}. {claim.creditProposal.note}</p>}
   {claim.restored&&<p>Restored history only. No return authority is restored.</p>}
   {report.canReview&&!claim.restored&&!claim.decision&&<details><summary>Review return quantities</summary><div className="br-stack">
    <label>Approved units<input type="number" min="0" max={claim.quantity} value={approved} onChange={e=>setApproved(e.target.value)}/></label>
@@ -23,7 +47,7 @@ function ClaimReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boo
    <label>Decision reason<textarea value={reason} maxLength={2000} onChange={e=>setReason(e.target.value)}/></label>
    <button disabled={busy||!instructions.trim()||!reason.trim()} onClick={()=>void act('return.decide',{id:claim.id,revision:claim.revision,orderRevision:claim.orderRevision,quantity:Number(approved),instructions,reason})}>Record return authorization</button>
   </div></details>}
-  {report.canReview&&!claim.restored&&!!claim.decision?.quantity&&<details><summary>Match physical return receipt</summary><div className="br-stack">
+  {report.canReview&&!claim.restored&&!!claim.decision?.quantity&&claim.receipts.reduce((total,row)=>total+row.quantity,0)<claim.decision.quantity&&<details><summary>Match physical return receipt</summary><div className="br-stack">
    <p>Record the receipt in Pier first. Matching it here makes no stock change and grants no credit.</p>
    <label>Pier return receipt ID<input value={receipt} onChange={e=>setReceipt(e.target.value)}/></label>
    <label>Received selling units<input type="number" min="1" max={claim.decision.quantity} value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>
@@ -43,7 +67,7 @@ export function ReturnClaims({order}:{order:Order}) {
  return <details className="br-details" onToggle={e=>{if(e.target===e.currentTarget&&e.currentTarget.open)void load().catch(cause=>setError(errorMessage(cause)))}}>
   <summary>Returns and claims</summary><section className="br-stack" aria-label={`Returns for ${order.id}`}>
    <h3>Return requests</h3>{error&&<Notice error>{error}</Notice>}
-   {report&&<><p>Text-only return review. Photos, labels, inspection and disposition require separate handling. A return decision never issues credit, refunds or stock commands.</p>
+   {report&&<>
     {report.canRequest&&<details><summary>Request a return</summary><div className="br-stack">
      <label>Original order line<select value={line} onChange={e=>setLine(e.target.value)}>{order.lines.map((row,index)=><option key={index} value={index+1}>{index+1} · {row.sku} · {row.quantity} {row.unit??'units'}</option>)}</select></label>
      <label>Requested units<input type="number" min="1" max={order.lines[Number(line)-1].quantity} value={quantity} onChange={e=>setQuantity(e.target.value)}/></label>

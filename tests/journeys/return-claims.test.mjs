@@ -3,10 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium,expect} from '@playwright/test';
 import {returnClaimsFixture} from '../api/return-claims-fixture.mjs';
+import {activateStaff} from '../api/harness.mjs';
 import {signedContext,captureRegionWidths} from './browser-helpers.mjs';
 
-test('buyer requests three damaged units and the supplier authorizes two, matches their Pier receipt and retains the disputed remainder without issuing credit',async t=>{
+test('buyer requests three damaged units, staff inspect two matched Pier units, and scoped finance credits two once while the buyer sees one disputed unit open',async t=>{
  const f=await returnClaimsFixture(t,{built:true}),{h,buyer,order}=f;
+ const {who:finance}=await activateStaff(h,['synthetic-barrow-971','example.test'].join('@'),{role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:13000});
  const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM?{executablePath:process.env.BARROW_CHROMIUM}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
  const ownerContext=await signedContext(browser,h),buyerContext=await signedContext(browser,h,buyer.as);t.after(()=>ownerContext.close());t.after(()=>buyerContext.close());
  const ownerPage=await ownerContext.newPage(),buyerPage=await buyerContext.newPage();
@@ -28,8 +30,31 @@ test('buyer requests three damaged units and the supplier authorizes two, matche
  const received=await f.receive(2);await panel.getByText('Match physical return receipt',{exact:true}).click();await panel.getByLabel('Pier return receipt ID',{exact:true}).fill(received.id);await panel.getByLabel('Received selling units',{exact:true}).fill('2');await panel.getByRole('button',{name:'Match recorded receipt',exact:true}).click();
  await expect(panel).toContainText('Original-priced credit proposal: USD 130.00');await expect(panel).toContainText(received.id);await expect(panel).toContainText('Disputed return remainder: open');
  await captureRegionWidths(ownerPage,panel,'return-reconciled-proposal');
+ await panel.getByText('Inspect matched receipt',{exact:true}).click();
+ await panel.getByLabel('Units accepted for credit',{exact:true}).fill('2');
+ await panel.getByLabel('Inspection finding',{exact:true}).fill('Both received units have the reported damage.');
+ await panel.getByRole('button',{name:'Record inspection',exact:true}).click();
+ await expect(panel).toContainText('Inspected 2 · accepted for credit 2');
  assert.equal((await h.api('/api/barrow/credits?orderId='+order.id)).credits.length,0);
- await buyerPage.reload();panel=await open(buyerPage);await expect(panel).toContainText('Approved 2 of 3 · disputed 1');await expect(panel).toContainText('Bring two units');await expect(panel).toContainText('USD 130.00');
+ const financeContext=await signedContext(browser,h,finance.as);t.after(()=>financeContext.close());
+ const financePage=await financeContext.newPage();
+ panel=await open(financePage);
+ await expect(panel).toContainText('Inspected credit ready for finance · USD 130.00');
+ await panel.getByText('Issue invoice credit',{exact:true}).click();
+ await panel.getByLabel('Credit reason',{exact:true}).fill('Credit the two inspected units at the original price.');
+ const request=financePage.waitForRequest(req=>req.url().endsWith('/api/barrow/commands')&&req.postDataJSON()?.type==='credit.issue');
+ await panel.getByRole('button',{name:'Confirm invoice credit',exact:true}).click();
+ const {payload}= (await request).postDataJSON();
+ await expect(panel).toContainText('Invoice credit issued · USD 130.00 for 2 selling units');
+ const retry=await h.command('credit.issue',payload,finance);
+ assert.equal(retry.lines[0].quantity,2);
+ assert.deepEqual((await h.api('/api/barrow/credits?orderId='+order.id)).credits.map(credit=>credit.id),[retry.id]);
+ await buyerPage.reload();panel=await open(buyerPage);
+ await expect(panel).toContainText('Approved 2 of 3 · disputed 1');
+ await expect(panel).toContainText('Disputed remainder stays open for supplier review.');
+ await expect(panel).toContainText('Invoice credit issued · USD 130.00 for 2 selling units');
+ await expect(panel.getByText('Issue invoice credit',{exact:true})).toHaveCount(0);
+ await captureRegionWidths(buyerPage,panel,'return-buyer-credit');
  await proveOrderNoticeScreens({h,order,ownerPage,buyerPage});
  assert.equal(await panel.locator('button,a,[role=button]').evaluateAll(elements=>elements.filter(element=>element.getBoundingClientRect().width>0&&!/[A-Za-z0-9]/.test(element.textContent??'')&&!element.getAttribute('aria-describedby')).length),0);
  assert.equal(await panel.locator('p,label,button,a').evaluateAll(elements=>elements.filter(element=>element.getBoundingClientRect().width>0&&parseFloat(getComputedStyle(element).fontSize)<13).length),0);

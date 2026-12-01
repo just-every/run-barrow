@@ -394,7 +394,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    await staffCommandGate(env,actor,body.type,body.payload)
    if(['tracking.bind','tracking.refresh','tracking.dispute'].includes(body.type))return json({result:await trackingCommand(env,actor,body.type,body.payload)})
    let result
-   if(['return.request','return.revise','return.decide','return.reconcile'].includes(body.type))return json({result:await returnClaimCommand(env,actor,body.type,body.payload)})
+   if(['return.request','return.revise','return.decide','return.reconcile','return.inspect'].includes(body.type))return json({result:await returnClaimCommand(env,actor,body.type,body.payload)})
    if(['prebook.season','prebook.prepare','prebook.commit'].includes(body.type))return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(body.type==='prebook.close'&&typeof body.payload?.id==='string'&&typeof body.payload?.revision==='string'&&await env.DB.prepare('SELECT 1 FROM bw_prebook_seasons WHERE id=? AND revision=?').bind(body.payload.id,body.payload.revision).first())return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(['prebook.publish','prebook.close'].includes(body.type))return json({result:await seasonCommand(env,actor,body.type,body.payload)})
