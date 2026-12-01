@@ -25,7 +25,7 @@ const membersQuery = `SELECT json_group_array(email) AS state FROM (
 const importsQuery = `SELECT json_group_array(json_object('id',id,'manifestHash',manifest_hash,'identities',identities,'scope',scope_json)) AS state FROM (
  SELECT id,json_extract(source_json,'$.manifestHash') AS manifest_hash,json_extract(source_json,'$.identities') AS identities,scope_json
  FROM bw_platform_imports WHERE system='brandboom-customers' AND tenant=? ORDER BY id)`
-const missing = ['active buyer access', 'pricing and terms', 'products and lookbooks (including images)', 'orders and financial history']
+const missing = ['active buyer access', 'pricing and terms', 'products', 'lookbook layouts', 'images', 'orders and financial history']
 
 function readInput(input: Input) {
  const tenant = text(input?.tenant, 'Brandboom source account', 100)

@@ -108,7 +108,7 @@ export function BrandboomMoveIn({ reload }: { reload: () => Promise<void> }) {
    {review.retainedColumns.length > 0 && <p>The original workbook keeps these additional columns ({review.retainedColumns.join(', ')}).</p>}
    <p>Separate setup or exports are needed for {review.missing.join(', ')}.</p>
    {review.errors.length === 0 && <>
-    <p>New accounts start on hold. Review prices and terms in Accounts before inviting buyers through Company users.</p>
+    <p>New accounts start on hold. Review prices and terms in Accounts before inviting buyers.</p>
     <label>Brandboom approval reason<textarea rows={2} maxLength={1000} value={reason} disabled={busy}
      onChange={event => setReason(event.target.value)} /></label>
     <div className="br-actions"><button type="button" disabled={busy || !reason.trim()}

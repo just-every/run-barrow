@@ -68,6 +68,16 @@ export async function accountCommand(request:Request,env:Bindings,actor:Actor,ty
   return saved.record
  }
  const selected=await account(env.DB,actor,p.accountId)
+ if(type==='account.invite' && await env.DB.prepare(`SELECT 1 FROM bw_platform_imports
+  WHERE system='brandboom-customers' AND EXISTS(SELECT 1 FROM json_each(scope_json) WHERE value=?) LIMIT 1`).bind(selected.id).first()) {
+  if(selected.value.lifecycle==='closed') fail('ACCOUNT_CLOSED','Reopen the Brandboom account before inviting a buyer.')
+  const {companyCommand}=await import('./company-members')
+  return companyCommand(request,env,actor,'company.invite',{
+   accountId:selected.id,email:selected.value.email,name:selected.value.name.slice(0,120),
+   policy:{rights:['purchaser'],locations:'all',perOrderLimitCents:0,approvalLimitCents:0},
+   reason:'Supplier explicitly invited the primary buyer for an imported Brandboom account.',
+  },undefined,selected.revision)
+ }
  if(type==='account.invite') {
   const restored=await env.DB.prepare("SELECT 1 FROM bw_company_members m WHERE m.account_id=? AND NOT EXISTS(SELECT 1 FROM bw_company_members active JOIN oa_operators p ON p.id=active.user_id WHERE active.account_id=m.account_id AND active.state='active' AND p.status='active' AND p.role='member')").bind(selected.id).first()
   if(restored){const {companyCommand,unlimitedCompanyPolicy}=await import('./company-members');return companyCommand(request,env,actor,'company.invite',{accountId:selected.id,email:selected.value.email,name:selected.value.name,policy:unlimitedCompanyPolicy,reason:'Supplier explicitly reauthorized the first buyer after account restoration or removal.'})}

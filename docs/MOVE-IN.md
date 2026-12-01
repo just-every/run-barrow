@@ -273,7 +273,9 @@ cards and account identity collisions block apply. The owner can retrieve the
 original workbook and its report at `/api/barrow/export/sourceimports.csv`.
 
 Accounts arrive on hold with empty price lists. Set terms and prices in
-**Accounts**, then use **Company users** to explicitly invite buyers. Reapplying
+**Accounts**. **Send invitation** invites the selected email as a purchaser
+with a zero per-order limit. Use **Company users** to review other rights,
+limits or additional buyers. Reapplying
 the same workbook and mappings returns the existing import reference. Use
 **Accounts** and **Locations** for changes to an already imported customer.
 Erasure retires shared workbook custody. Later workbooks for the same Brandboom

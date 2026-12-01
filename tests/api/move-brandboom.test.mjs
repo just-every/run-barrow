@@ -14,6 +14,14 @@ mappings['BB-022'].email = 'buy@juniper.example';
 const source = { tenant: 'winter-showroom', workbook, mappings };
 const approved = (input, preview) => ({ ...input, fingerprint: preview.fingerprint, reason: 'Reviewed customer and location mappings.' });
 
+async function acceptCompanyInvitation(h, email, who) {
+ const message = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(email)).message;
+ const invitation = new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ return h.command('company.accept', {
+  invitationId: invitation.searchParams.get('companyInvitation'), token: invitation.searchParams.get('companyToken'),
+ }, who);
+}
+
 function changeText(original, replacement) {
  assert.equal(original.length, replacement.length);
  const modified = Buffer.from(bytes);
@@ -129,20 +137,15 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  const shifted = await h.api(endpoint + '/preview', shiftedTenant);
  assert.ok(shifted.errors.some(error => error.includes('another company')));
  await h.api(endpoint + '/apply', approved(shiftedTenant, shifted), { status: 409 });
- await h.command('company.invite', {
-  accountId: luneId, email: 'ap@lune.example', name: 'Lune buyer', reason: 'Reviewed buyer authority.',
-  policy: { rights: ['purchaser'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 0 },
- });
- const message = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation').message;
- const invitation = new URL(message.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
- await h.command('company.accept', {
-  invitationId: invitation.searchParams.get('companyInvitation'), token: invitation.searchParams.get('companyToken'),
- }, foreignEmail);
+ await h.command('account.invite', { accountId: luneId });
+ await acceptCompanyInvitation(h, 'ap@lune.example', foreignEmail);
  assert.deepEqual((await h.api('/api/barrow/state', undefined, foreignEmail)).accounts.map(account => account.id), [luneId]);
  assert.equal((await h.api('/api/barrow/locations?accountId=' + luneId, undefined, foreignEmail)).locations.length, 3);
  await h.api('/api/barrow/locations?accountId=' + existing.id, undefined, { ...foreignEmail, status: 404 });
 
  const { members } = await h.api('/api/barrow/company/members?accountId=' + luneId);
+ assert.deepEqual(members[0].rights, ['purchaser']);
+ assert.equal(members[0].perOrderLimitCents, 0);
  await h.command('company.erase', { memberId: members[0].id, revision: members[0].revision, confirm: 'ERASE', reason: 'Owner reviewed source custody removal.' });
  assert.ok((await h.api('/api/barrow/export.json')).sourceimports.every(job => job.source_json === '{}'));
  await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
@@ -151,7 +154,7 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
 
  const nextWorkbook = companyXls('Customers', [
   ['Type', 'Customer Code 1', 'Customer Code 2', 'Address Name', 'Email', 'Country', ''],
-  ['', 'BB-100', '', 'Two Pines', 'one@two-pines.example', 'Canada', 'Original extra value'],
+  ['', 'BB-100', '', 'Two Pines', 'one@two-pines.example', 'Canada', 'receiving@two-pines.example'],
   ['', 'BB-101', '', 'Two Pines', 'two@two-pines.example', '', ''],
  ]);
  const next = { ...source, workbook: nextWorkbook, mappings: { 'BB-100': { pierCustomerId: 'pier-bb-100' }, 'BB-101': { pierCustomerId: 'pier-bb-101' } } };
@@ -162,6 +165,19 @@ test('Brandboom move-in refuses conflicting cards, stale approvals and foreign c
  assert.equal(nextPreview.counts.addressesRetainedOnly, 2);
  assert.equal(nextPreview.counts.newAccounts, 2);
  assert.notEqual(nextPreview.accounts[0].accountId, nextPreview.accounts[1].accountId);
- await h.api(endpoint + '/apply', approved(next, nextPreview));
+ const nextJob = await h.api(endpoint + '/apply', approved(next, nextPreview));
  await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
+ const accountId = nextPreview.accounts[0].accountId;
+ await h.command('company.invite', {
+  accountId, email: 'receiving@two-pines.example', name: 'Receiving buyer', reason: 'Reviewed additional buyer.',
+  policy: { rights: ['purchaser'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 0 },
+ });
+ const receiving = { as: await h.signIn('receiving@two-pines.example', 'existing') };
+ const nextMember = await acceptCompanyInvitation(h, 'receiving@two-pines.example', receiving);
+ await h.command('company.erase', { memberId: nextMember.id, revision: nextMember.revision,
+  confirm: 'ERASE', reason: 'Erase a company buyer whose email occurs only in a workbook-only field.' });
+ const retiredJob = (await h.api('/api/barrow/export.json')).sourceimports.find(job => job.id === nextJob.id);
+ assert.equal(retiredJob.source_json, '{}');
+ assert.equal(retiredJob.report_json, '{}');
+ await h.api(endpoint + '/apply', approved(next, nextPreview), { status: 409 });
 });
