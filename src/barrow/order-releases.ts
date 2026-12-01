@@ -124,7 +124,9 @@ async function reviewReleases(env: Bindings, actor: Actor, p: any, firstId?: str
  const ids = firstId ? /^(.+)-(\d+)$/.exec(firstId) : null
  for (const [index, release] of releases.entries()) {
   const id = ids ? `${ids[1]}-${Number(ids[2]) + index}` : String(index)
-  const draft = await buildOrderDraft(env, actor, { ...release, accountId: selected.id, profileId: selected.buyingProfile?.id }, undefined, undefined, { accountRevision: base.revision, currency: available.currency }, { id, available })
+  const draft = await buildOrderDraft(env, actor, { ...release, accountId: selected.id, profileId: selected.buyingProfile?.id }, {
+   basis: { accountRevision: base.revision, currency: available.currency }, release: { id, available },
+  })
   const order = draft.order
   const minimumCents = draft.selected.value.minimumCents
   const shipping = await deliveryOptions(env, { account: draft.selected, currency: order.currency, lines: order.lines, shipTo: order.shipTo })

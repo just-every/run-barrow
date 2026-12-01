@@ -36,6 +36,14 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const stores = [];
  for (const address of addresses) stores.push(await save('cedar', address, buyer));
  const foreign = await save('birch', { ...addresses[0], name: 'Birch Brooklyn' }, other);
+ const limitedEmail = 'brooklyn-buyer@example.test';
+ await h.command('company.invite', { accountId: 'cedar', email: limitedEmail, name: 'Brooklyn buyer',
+  policy: { rights: ['purchaser'], locations: [stores[0].id], perOrderLimitCents: null, approvalLimitCents: null },
+  reason: 'Restrict this purchaser to the Brooklyn store.' }, buyer);
+ const limited = { as: await h.signIn(limitedEmail, 'existing') };
+ const invitation = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(limitedEmail)).message;
+ const inviteLink = new URL(invitation.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ await h.command('company.accept', { invitationId: inviteLink.searchParams.get('companyInvitation'), token: inviteLink.searchParams.get('companyToken') }, limited);
  const method = (id, state, baseCents) => ({ id, name: id.toUpperCase(), kind: 'parcel', accountIds: [], states: [state], warehouses: [], minCents: 0, maxCents: null, baseCents, handlingCents: 100, freeOverCents: null, transitMinDays: 2, transitMaxDays: 5, quoteRequired: false });
  await h.command('shipping.settings', { revision: null, methods: [method('ny', 'NY', 800), method('nj', 'NJ', 1500)] });
  await h.command('terms.publish', { series: 'trade', title: 'Trade sales terms', body: 'Payment within 30 days.' });
@@ -59,6 +67,7 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  assert.equal((await preview({ ...input, cart: lines(10) }, { ...buyer, status: 400 })).error.code, 'ALLOCATION');
  assert.equal((await preview({ ...input, releases: [{ ...releases[0], shipToId: foreign.id }, ...releases.slice(1)] }, { ...buyer, status: 400 })).error.code, 'LOCATION');
  assert.equal((await preview(input, { ...other, status: 404 })).error.code, 'NOT_FOUND');
+ assert.equal((await preview(input, { ...limited, status: 403 })).error.code, 'FORBIDDEN');
  const review = await preview();
  assert.equal(review.currency, 'USD');
  assert.deepEqual(review.releases.map(release => [release.shipTo.line1, release.reference, release.requestedDate, release.cancelAfter, release.merchandiseCents, release.minimumCents, release.shipping.options[0].totalCents]),
@@ -78,6 +87,7 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const groupPath = `/api/barrow/order-release-groups/${confirmed.id}`;
  assert.equal((await h.request(groupPath, other)).status, 404);
  assert.equal((await h.request(groupPath, buyer)).status, 200);
+ assert.deepEqual((await h.api(groupPath, undefined, limited)).orders.map(order => order.id), [confirmed.orders[0].id]);
  assert.equal((await h.command('order.release-approve', { groupId: confirmed.id }, { ...buyer, status: 403 })).error.code, 'FORBIDDEN');
 
  loseCommand = `barrow-${confirmed.orders[1].id}`;

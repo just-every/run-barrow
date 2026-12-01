@@ -313,12 +313,19 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
 }
 
 async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<ReturnType<typeof reviewReorder>>,plan?:SellThroughAcceptance,basis?:{accountRevision:string;currency:string}) {
- const draft=await buildOrderDraft(env,actor,p,context,plan,basis)
+ const draft=await buildOrderDraft(env,actor,p,{context,plan,basis})
  await commit(env.DB,actor,orderDraftStatements(env,actor,draft))
  return draft.order
 }
 
-export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,context?:Awaited<ReturnType<typeof reviewReorder>>,plan?:SellThroughAcceptance,basis?:{accountRevision:string;currency:string},release?:{id:string;available:Awaited<ReturnType<typeof catalogue>>}) {
+type DraftPreparation = {
+ context?: Awaited<ReturnType<typeof reviewReorder>>
+ plan?: SellThroughAcceptance
+ basis?: {accountRevision:string;currency:string}
+ release?: {id:string;available:Awaited<ReturnType<typeof catalogue>>}
+}
+
+export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,plan,basis,release}:DraftPreparation) {
   const base=context?.selected ?? await account(env.DB,actor,text(p.accountId,'Account'))
   const profile=await resolveBuyingProfile(env.DB,actor,base,p.profileId??base.buyingProfile?.id),selected=profile.selected
   requireActiveAccount(selected)

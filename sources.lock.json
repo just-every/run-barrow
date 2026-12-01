@@ -363,7 +363,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "1e89d4a4ff7d8edb85a5d2ca05144d1f954f8d7832b3230c08308d1a46e30a98",
+      "sha256": "31d17249793a28d0c733e4928e90a26340a29da9f9e2239084405805c0588bf1",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -688,6 +688,10 @@
     },
     "migrations/core/0081_agent_door_authority.sql": {
       "sha256": "2e1e8b7bcef8b76b5cf75ab4135cba587323ed95c2ded98d4020fdff5689062a",
+      "executable": false
+    },
+    "migrations/core/0082_order_release_groups.sql": {
+      "sha256": "77dfb27975386fa5b710fdf11c58cad5260a2128a667f18c184dc84dcd5aef12",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -2482,6 +2486,10 @@
       "sha256": "30be0a79523752aafb25f68321bbd4dc7f692940d735eaf7215136db67e67b6b",
       "executable": false
     },
+    "src/barrow/order-releases.ts": {
+      "sha256": "7008fbc467edc8e262455423b0da52404b2e4eebffe0d2c218549acff8d8c9ca",
+      "executable": false
+    },
     "src/barrow/order-revisions.ts": {
       "sha256": "beb65c06a600e89aced3d3624136474bd01000a5bf1090870d14683a762e9a82",
       "executable": false
@@ -2491,7 +2499,7 @@
       "executable": false
     },
     "src/barrow/orders.ts": {
-      "sha256": "ce2b1022888282a44d9e143a8b81439c7af5e4e52dc8d899a3af478484307bcd",
+      "sha256": "d6106fe63e6270a21acfdf7e52733c9376fdf411d0e7c3f38dd92df96f821cc8",
       "executable": false
     },
     "src/barrow/payment-promises.ts": {
@@ -3016,6 +3024,14 @@
     },
     "src/barrow/ui/order-pad.tsx": {
       "sha256": "c66899f250331618c7787460538470fdd60f381e86f2b156d0d1c58e0bf5bd7c",
+      "executable": false
+    },
+    "src/barrow/ui/order-release-group.tsx": {
+      "sha256": "af4b583f40e131e860bfcc4a2f4a42706ae2386b296a03159912e19e25fd148f",
+      "executable": false
+    },
+    "src/barrow/ui/order-release-pad.tsx": {
+      "sha256": "729d8651453f519d8f591da14fb835ee722151ee68f1cd361299d8dbc2585a93",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -6168,6 +6184,10 @@
     },
     "tests/api/order-notices-proof.mjs": {
       "sha256": "e390bb73ada7e20ee1256cdec30f9209a9c946742dd997007e9f1bcf207a24ef",
+      "executable": false
+    },
+    "tests/api/order-releases.test.mjs": {
+      "sha256": "2b7b494240c84f4535381fbfc161b95743be214549f8d1455598b619033d2428",
       "executable": false
     },
     "tests/api/order-search.test.mjs": {
