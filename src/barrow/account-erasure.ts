@@ -105,6 +105,8 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
    ...['oa_sessions','oa_tokens','oa_credentials','oa_step_up_challenges','oa_external_identities','oa_owner_signins'].map(table=>sql(`DELETE FROM ${table} WHERE operator_id=?`,uid)),
    sql('DELETE FROM bw_agent_tokens WHERE actor_id=?',uid),
    sql('DELETE FROM bw_order_notice_reads WHERE user_id=?',uid),sql('DELETE FROM bw_order_notice_preferences WHERE user_id=?',uid),
+   sql('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?',accountId,uid),
+   sql('UPDATE bw_invoice_reminders SET contact_id=NULL WHERE account_id=? AND contact_id=?',accountId,uid),
    sql('DELETE FROM bw_profile_approvals WHERE user_id=?',uid),
    ...['bw_stock_watches','bw_stock_notices'].map(table=>sql(`DELETE FROM ${table} WHERE user_id=?`,uid)),
    sql("UPDATE oa_operators SET status='inactive' WHERE id=? AND role='member'",uid),
@@ -137,6 +139,9 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
   sql('DELETE FROM bw_company_invites WHERE account_id=?',accountId),
  ])
  add('notice summaries','order-notices:'+accountId,'remove and fence','Erase in-app facts and personal preferences; retained source records cannot recreate notices after erasure',[sql('DELETE FROM bw_order_notice_reads WHERE notice_id IN (SELECT id FROM bw_order_notices WHERE account_id=?)',accountId),sql('DELETE FROM bw_order_notices WHERE account_id=?',accountId),sql('DELETE FROM bw_order_notice_preferences WHERE account_id=?',accountId),sql('INSERT INTO bw_order_notice_accounts(account_id,active) VALUES(?,0) ON CONFLICT(account_id) DO UPDATE SET active=0',accountId)])
+ add('invoice reminders','invoice-reminders:'+accountId,'remove','Erase reminder decisions and billing preferences for the closed company',[
+  sql('DELETE FROM bw_invoice_reminders WHERE account_id=?',accountId),sql('DELETE FROM bw_invoice_reminder_consent WHERE account_id=?',accountId),
+ ])
  for(const row of r.bw_campaign_deliveries.filter(row=>row.account_id===accountId))add('campaign recipients','campaign:'+row.id,'remove','Campaign recipient activity is outside the financial floor',[sql('DELETE FROM bw_campaign_deliveries WHERE id=?',row.id)])
  for(const table of ['bw_campaigns','bw_campaign_segments'])for(const row of r[table]){const value=JSON.stringify(redactSnapshot(JSON.parse(row.value_json),people,op.accountEmail,'',op.personal));if(value!==row.value_json)add('campaign personal details',table+':'+row.id,'redact','Remove identifying contact text while retaining opaque commercial attribution',[sql(`UPDATE ${table} SET value_json=? WHERE id=?`,value,row.id)])}
  for(const [table,kind] of [['bw_tracking_packages','carrier tracking'],['bw_line_sheets','line-sheet shares'],['bw_sheet_events','line-sheet engagement'],['bw_locations','contacts and addresses'],['bw_lists','saved lists'],['bw_followups','follow-up tasks'],['bw_visits','contact visit records']] as const)

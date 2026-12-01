@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { errorMessage, request } from './api'
 import { Notice } from './primitives'
+import { InvoiceReminder } from './invoice-reminders'
+import type { financeReport } from '../finance-report'
 import { staffReports, staffRoles, type StaffPolicy } from './staff-policy-fields'
 import { money, when, type Account, type Order, type RunCommand } from './types'
 
@@ -30,10 +32,11 @@ function Fact({ value, name = '', currency, sourceLinks=true,moneyValues=false }
   return <>{String(value) || 'Not recorded'}</>
 }
 
-function ReportResult({ report, type,canOpenSource }: { report: RecordValue; type: ReportName;canOpenSource:boolean }) {
+function ReportResult({ report, type,canOpenSource,canScheduleReminder }: { report: RecordValue; type: ReportName;canOpenSource:boolean;canScheduleReminder:boolean }) {
   const [group, setGroup] = useState('byRep')
   const rowsValue = type === 'quotes' ? report[group] : report[type === 'fulfillment' ? 'lines' : 'rows']
   const rows = Array.isArray(rowsValue) ? rowsValue.filter(object) : []
+  const finance = type === 'finance' && canScheduleReminder ? report as Awaited<ReturnType<typeof financeReport>> : null
   return <div className="br-stack">
     <p className="br-quiet-text">{typeof report.checkedAt === 'string' && `Read ${when(report.checkedAt)}. `}{typeof report.timeZone === 'string' && `Reporting zone: ${report.timeZone}. `}{typeof report.currency === 'string' && `Currency: ${report.currency}.`}</p>
     {(report.status === 'unavailable' || report.source === 'unavailable' || report.returnsSource === 'unavailable') && <Notice>Source information is unavailable. Unconfirmed measures remain unknown.</Notice>}
@@ -45,6 +48,7 @@ function ReportResult({ report, type,canOpenSource }: { report: RecordValue; typ
           {columns[type].map(key => <td key={key}><Fact sourceLinks={canOpenSource} name={key} value={row[key]} currency={row.currency ?? report.currency} /></td>)}
           <td>{canOpenSource&&typeof row.orderId === 'string' && <a href={`/api/barrow/orders/${encodeURIComponent(row.orderId)}`}>Order {row.orderId}</a>}
             <details className="br-details"><summary>Recorded details</summary><Fact sourceLinks={canOpenSource} value={row} currency={report.currency} /></details>
+            {finance && <InvoiceReminder row={finance.rows[index]} today={finance.today} reminder={finance.reminders.find(item => item.orderId === row.orderId)} />}
           </td>
         </tr>)}</tbody>
       </table>
@@ -52,7 +56,7 @@ function ReportResult({ report, type,canOpenSource }: { report: RecordValue; typ
     {!rows.length && <p>No source rows match these filters.</p>}
     {Array.isArray(report.exceptions) && report.exceptions.length > 0 && <Notice error><h3>Source exceptions</h3><Fact sourceLinks={canOpenSource} value={report.exceptions} /></Notice>}
     <details className="br-details"><summary>Source notes and definitions</summary>
-      <Fact sourceLinks={canOpenSource} value={Object.fromEntries(Object.entries(report).filter(([key]) => !['totals', 'rows', 'lines', 'lateLines', 'byAccount', 'bySku', 'byChannel', 'byTerritory', 'byMonth', 'byRep', 'byCohort', 'byProduct', 'exceptions'].includes(key)))} />
+      <Fact sourceLinks={canOpenSource} value={Object.fromEntries(Object.entries(report).filter(([key]) => !['totals', 'rows', 'reminders', 'lines', 'lateLines', 'byAccount', 'bySku', 'byChannel', 'byTerritory', 'byMonth', 'byRep', 'byCohort', 'byProduct', 'exceptions'].includes(key)))} />
     </details>
   </div>
 }
@@ -105,7 +109,7 @@ export function StaffWorkspace({ actor, accounts, run, busy, version }: Props) {
       </form>}
       {error && <Notice error>{error}</Notice>}
       {loading && <p role="status">Reading current source facts…</p>}
-      {visible && selected && <><ReportResult key={query} type={selected} report={visible} canOpenSource={grant?.role!=='analyst'} /><div className="br-actions">
+      {visible && selected && <><ReportResult key={query} type={selected} report={visible} canOpenSource={grant?.role!=='analyst'} canScheduleReminder={grant?.role==='finance'} /><div className="br-actions">
         <a className="br-secondary" href={query} download>Download scoped report (JSON)</a>
         {['sales', 'finance', 'commissions'].includes(selected) && <a className="br-secondary" href={query.replace('?', '.csv?')} download>Download scoped report (CSV)</a>}
       </div></>}

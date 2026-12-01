@@ -10,6 +10,10 @@ export function calendarDate(at: Date, timeZone: string) {
  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(at).map(part => [part.type, part.value]))
  return `${parts.year}-${parts.month}-${parts.day}`
 }
+/** Frozen invoice dates are whole calendar days, including across DST changes. */
+export function invoiceOverdueDays(asOf: string, dueOn: string) {
+ return Math.max(0, Math.round((Date.parse(asOf + 'T00:00:00Z') - Date.parse(dueOn + 'T00:00:00Z')) / 86400000))
+}
 export async function saveReportZone(db: D1Database, actor: Actor, p: any) {
  requireSupplier(actor)
  if (typeof p.timeZone !== 'string') fail('INPUT', 'Supply an IANA time zone.', 400)
