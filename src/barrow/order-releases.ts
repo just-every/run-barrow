@@ -5,7 +5,7 @@ import { requireActiveAccount } from './account-profile'
 import { resolveBuyingProfile } from './buying-profiles'
 import { companyOrderScope } from './company-access'
 import { requireCompanyRight } from './company-policy'
-import { fail, Problem, requirePerson, requireSupplier, supplier, supplierDate, text, type Actor, type Order } from './model'
+import { fail, Problem, requirePerson, requireSupplier, supplier, supplierDate, text, type Account, type Actor, type Order } from './model'
 import { buildOrderDraft, nextNumber, orderCommand, orderDraftStatements } from './orders'
 import { catalogue } from './pier'
 import { deliveryOptions, deliveryTotal, selectDelivery, shippingGuard } from './shipping'
@@ -86,8 +86,10 @@ type Allocation = {sku: string; unit?: string; quantity: number; buyerSku?: stri
 
 const allocationKey = (line: Allocation) => JSON.stringify([line.sku, line.unit])
 
-function allocations(value: unknown): Allocation[] {
+function allocations(value: unknown, profile: Account['buyingProfile']): Allocation[] {
  if (!Array.isArray(value) || !value.length || value.length > 100) fail('LINES', 'Choose between one and 100 lines.', 400)
+ if (value.some(line => line?.profileId !== undefined && line.profileId !== (profile?.id ?? '') || line?.brandId !== undefined && line.brandId !== profile?.brandId))
+  fail('SELLER_MIX', 'Every cart and release line must belong to the selected buying profile.')
  const lines = value.map(line => ({
   sku: text(line?.sku, 'SKU', 100), quantity: Number(quantityMicro(line?.quantity)) / 1000000,
   ...(line?.unit === undefined ? {} : { unit: text(line.unit, 'Selling unit', 32) }),
@@ -109,7 +111,7 @@ async function reviewReleases(env: Bindings, actor: Actor, p: any, firstId?: str
  await requireCompanyRight(env.DB, actor, selected.id, 'purchaser')
  const available = await catalogue(env, selected)
  const baseUnits = new Map(available.items.map(item => [item.sku, item.unit]))
- const normalized = (input: unknown) => allocations(input).map(line => ({ ...line, unit: line.unit ?? baseUnits.get(line.sku) }))
+ const normalized = (input: unknown) => allocations(input, selected.buyingProfile).map(line => ({ ...line, unit: line.unit ?? baseUnits.get(line.sku) }))
  const cart = normalized(p.cart), indexed = indexAllocations(cart)
  const remaining = new Map(cart.map(line => [allocationKey(line), quantityMicro(line.quantity)]))
  if (!Array.isArray(p.releases) || p.releases.length < 2 || p.releases.length > maxReleases)

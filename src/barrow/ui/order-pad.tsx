@@ -161,7 +161,8 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
 
   if (splitCart) return <OrderReleasePad account={account} cart={splitCart} shipTos={shipTos} today={today} busy={busy} run={run}
-    onBack={() => setSplitCart(undefined)} onConfirmed={() => { setSplitCart(undefined); setUnitOrder(false); setUnitLines(undefined); setQuantities({}); setAliases({}); onPrepared() }} />
+    onBack={cart => { setSplitCart(undefined); if (cart !== splitCart) { setUnitOrder(false); apply(cart) } }}
+    onConfirmed={() => { setSplitCart(undefined); setUnitOrder(false); setUnitLines(undefined); setQuantities({}); setAliases({}); onPrepared() }} />
 
   return <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
@@ -192,7 +193,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
       {canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
-      {!supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive || !chosen.length || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>Split cart into releases</button>}
+      {!supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
       <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft}>{busy ? 'Preparing…' : 'Prepare draft'}</button>
       {hint && <p className="br-quiet-text">{hint}</p>}
       {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => { setQuantities(current => ({ ...current, [sku]: value })); cells.current.get(sku)?.focus() }}>Use {value} for {sku}</button>)}</div>}

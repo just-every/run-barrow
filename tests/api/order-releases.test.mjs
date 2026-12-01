@@ -20,7 +20,9 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
     const reservations = orders.flatMap(order => order.lines.map(line => ({
      orderLineId: line.id, locationId: 'shelf', quantity: String(Number(line.reserved) * 1000000),
     })));
-    return Response.json({ ...state, orders, reservations, shipments: [], returns: [] });
+    const sizes = ['s', 'm'].map(size => ({ id: `runner-${size}`, sku: `RUNNER-${size.toUpperCase()}`, name: `Runner ${size.toUpperCase()}`, unit: 'each', archived: false }));
+    const sizePositions = sizes.map(item => ({ itemId: item.id, locationId: 'shelf', status: 'sellable', available: '25' }));
+    return Response.json({ ...state, items: [...state.items, ...sizes], positions: [...state.positions, ...sizePositions], orders, reservations, shipments: [], returns: [] });
    }
    if (body?.type !== 'order.create') return response;
    assert.equal(response.status, 200);
@@ -32,7 +34,8 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  });
  t.after(() => h.close());
  const price = { sku:'LINEN', unitCents: 4500, minQty: 1, units: [{ code: 'case', baseQuantity: '2', unitCents: 8500, packContents: '2 runners' }] };
- await h.command('account.save', { id: 'cedar', value: { ...accountValue('juniper'), assignedRep: 'avery', minimumCents: 8000, prices: [price] } });
+ const runnerPrices = ['S', 'M'].map(size => ({ sku: `RUNNER-${size}`, unitCents: 4200, minQty: 1 }));
+ await h.command('account.save', { id: 'cedar', value: { ...accountValue('juniper'), assignedRep: 'avery', minimumCents: 8000, prices: [price, ...runnerPrices] } });
  await h.command('account.save', { id: 'birch', value: { ...accountValue('custody-review', 'birch@example.test'), name: 'Birch Stores', prices: [price] } });
  const buyer = { as: await h.signIn('buyer@example.test') }, other = { as: await h.signIn('birch@example.test') };
  const addresses = [
@@ -46,7 +49,7 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const foreign = await save('birch', { ...addresses[0], name: 'Birch Brooklyn' }, other);
  const limitedEmail = 'brooklyn-buyer@example.test';
  await h.command('company.invite', { accountId: 'cedar', email: limitedEmail, name: 'Brooklyn buyer',
-  policy: { rights: ['purchaser'], locations: [stores[0].id], perOrderLimitCents: null, approvalLimitCents: null },
+  policy: { rights: ['purchaser', 'finance'], locations: [stores[0].id], perOrderLimitCents: null, approvalLimitCents: null },
   reason: 'Restrict this purchaser to the Brooklyn store.' }, buyer);
  const limited = { as: await h.signIn(limitedEmail, 'existing') };
  const invitation = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(limitedEmail)).message;
@@ -67,6 +70,26 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const requestedDates = [supplierDay(8), supplierDay(8), supplierDay(14)];
  const cancelDates = [supplierDay(10), supplierDay(10), supplierDay(16)];
  const references = ['PO-SPRING', 'PO-SPRING', 'PO-SOUTH'];
+ const formAccount = { accountId: 'cedar', layout: 'deliveries' };
+ const form = await h.command('cart.form', formAccount, buyer);
+ const [header, ...formRows] = form.csv.trim().split('\r\n');
+ assert.equal(header, '"shipToId","requestedDate","cancelAfter","po","style","name","S","M","Qty"');
+ const row = formRows.find(row => row.includes('"RUNNER"')).split(',');
+ const filled = (index, quantities, location = stores[index].id) => [location, requestedDates[index], cancelDates[index], references[index], ...row.slice(4, 6), ...quantities, ''].join(',');
+ const csv = [header, filled(0, [2, 3]), filled(2, [4, 5])].join('\n');
+ const formPreview = (extra = {}, who = buyer) => h.command('cart.preview', { ...formAccount, csv, ...extra }, who);
+ const uploaded = await formPreview();
+ assert.equal(uploaded.cart, undefined, 'preview waits for the buyer to choose merge or replace');
+ assert.deepEqual(uploaded.problems, []);
+ assert.deepEqual(uploaded.releases.map(release => [release.shipToName, release.reference, release.requestedDate, release.cancelAfter, release.lines.map(line => [line.sku, line.quantity])]), [
+  ['Brooklyn', references[0], requestedDates[0], cancelDates[0], [['RUNNER-S', '2'], ['RUNNER-M', '3']]],
+  ['Trenton', references[2], requestedDates[2], cancelDates[2], [['RUNNER-S', '4'], ['RUNNER-M', '5']]],
+ ]);
+ assert.deepEqual((await formPreview({ mode: 'replace' })).cart.map(line => [line.sku, line.quantity]), [['RUNNER-S', 6], ['RUNNER-M', 8]]);
+ assert.deepEqual((await formPreview({ mode: 'merge', cart: [{ sku: 'RUNNER-S', quantity: 1, buyerSku: 'BUYER-RUNNER' }] })).cart.map(line => [line.quantity, line.buyerSku]), [[7, 'BUYER-RUNNER'], [8, undefined]]);
+ assert.match((await formPreview({ mode: 'replace' }, limited)).problems.join(' '), /Row 3.*ship-to ID permitted/);
+ assert.match((await formPreview({ csv: [header, filled(0, [2, 3], foreign.id), filled(2, [4, 5])].join('\n') })).problems.join(' '), /Row 2.*ship-to ID permitted/);
+ assert.match((await formPreview({ csv: csv.replace(header, header + ',"unknownField"') }, { ...buyer, status: 400 })).error.message, /unknownField/);
  const quantities = [2, 3, 4];
  const releases = stores.map((store, index) => ({
   shipToId: store.id, reference: references[index], requestedDate: requestedDates[index], cancelAfter: cancelDates[index], lines: lines(quantities[index]),
@@ -79,6 +102,7 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const weakInput = { ...input, releases: [ { ...releases[0], lines: lines(1) }, releases[1], { ...releases[2], lines: lines(5) } ] };
  assert.equal((await h.command('order.release-confirm', confirmPayload(weak, weakInput), { ...buyer, status: 409 })).error.code, 'MINIMUM');
  assert.equal((await preview({ ...input, cart: lines(10) }, { ...buyer, status: 400 })).error.code, 'ALLOCATION');
+ assert.equal((await preview({ ...input, cart: [{ ...input.cart[0], profileId: 'other-profile' }] }, { ...buyer, status: 409 })).error.code, 'SELLER_MIX');
  assert.equal((await preview({ ...input, releases: [{ ...releases[0], requestedDate: '2027-42-01' }, ...releases.slice(1)] }, { ...buyer, status: 400 })).error.code, 'INPUT');
  assert.equal((await preview({ ...input, releases: [{ ...releases[0], shipToId: foreign.id }, ...releases.slice(1)] }, { ...buyer, status: 400 })).error.code, 'LOCATION');
  assert.equal((await preview(input, { ...other, status: 404 })).error.code, 'NOT_FOUND');
@@ -176,6 +200,12 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
 
  const exported = await h.api('/api/barrow/export.json', undefined, buyer);
  assert.deepEqual(exported.orders.map(order => JSON.parse(order.releaseGroup).id), Array(3).fill(confirmed.id));
+ assert.equal(exported.manifest.counts.orderreleases, 3);
+ assert.deepEqual(exported.orderreleases.map(row => [row.id, row.revision, row.orderId, row.shipToId, row.totalCents, row.pierOrderId]),
+  accepted.map(order => [`${confirmed.id}:${order.releaseGroup.position}`, order.revision, order.id, order.shipTo.id, order.totalCents, order.pierOrderId]));
+ assert.deepEqual((await h.api('/api/barrow/export.json', undefined, limited)).orderreleases.map(row => row.orderId), [accepted[0].id]);
+ assert.deepEqual((await h.api('/api/barrow/export.json', undefined, other)).orderreleases, []);
+ assert.match(await (await h.request('/api/barrow/export/orderreleases.csv', buyer)).text(), new RegExp(confirmed.id));
  assert.match(await (await h.request('/api/barrow/export/orders.csv', buyer)).text(), /releaseGroup/);
  assert.equal((await h.api('/api/barrow/export.json', undefined, other)).orders.length, 0);
  const target = await installation(); t.after(() => target.close());
@@ -183,5 +213,6 @@ test('ORD-013: a buyer splits one cart across three stores and retries only the 
  const restored = await target.api('/api/barrow/export.json');
  assert.deepEqual(restored.orders, exported.orders);
  assert.deepEqual(restored.lines, exported.lines);
+ assert.deepEqual(restored.orderreleases, exported.orderreleases);
  assert.deepEqual(await target.api(groupPath), finished);
 });

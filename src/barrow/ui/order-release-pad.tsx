@@ -11,6 +11,11 @@ import { day, money, type Account, type RunCommand } from './types'
 
 const newRelease = () => ({ id: crypto.randomUUID(), shipToId: '', requestedDate: '', cancelAfter: '', reference: '', quantities: {} as Record<string, string> })
 type Release = ReturnType<typeof newRelease>
+type FormPreview = {
+ releases: { shipToId: string; shipToName: string; requestedDate: string; cancelAfter: string; reference: string; lines: (Omit<CartLine, 'quantity'> & { quantity: string })[] }[]
+ problems: string[]
+ cart?: CartLine[]
+}
 const lineKey = ({ sku, unit }: { sku: string; unit?: string }) => JSON.stringify([sku, unit])
 const lineLabel = ({ sku, unit }: { sku: string; unit?: string }) => unit ? `${sku} (${unit})` : sku
 const allocated = (value?: string) => {
@@ -18,17 +23,19 @@ const allocated = (value?: string) => {
  try { return quantityMicro(value) } catch { return null }
 }
 
-export function OrderReleasePad({ account, cart, shipTos, today, busy, run, onBack, onConfirmed }: {
+export function OrderReleasePad({ account, cart: initialCart, shipTos, today, busy, run, onBack, onConfirmed }: {
  account: Account; cart: CartLine[]; shipTos: Location[]; today: string; busy: boolean; run: RunCommand
- onBack: () => void; onConfirmed: () => void
+ onBack: (cart: CartLine[]) => void; onConfirmed: () => void
 }) {
  const [releases, setReleases] = useState(() => [newRelease(), newRelease()])
+ const [cart, setCart] = useState(initialCart)
  const [review, setReview] = useState<ReleaseReview>()
  const [shipping, setShipping] = useState<Record<number, { option: DeliveryOption; ownCarrierAccount: string }>>({})
  const [terms, setTerms] = useState<TermsChoice>()
  const [error, setError] = useState('')
  const [loading, setLoading] = useState(false)
  const [saved, setSaved] = useState(false)
+ const [upload, setUpload] = useState<{ csv: string; preview: FormPreview }>()
  const key = useRef<string>('')
 
  const requestBody = {
@@ -51,6 +58,32 @@ export function OrderReleasePad({ account, cart, shipTos, today, busy, run, onBa
   return release.merchandiseCents < release.minimumCents || (release.shipping.required &&
    (!selection || selection.option.approvalRequired || (selection.option.kind === 'own-carrier' && !selection.ownCarrierAccount.trim())))
  })
+ const formAccount = { accountId: account.id, profileId: account.buyingProfile?.id, layout: 'deliveries' }
+
+ async function downloadForm() {
+  setError(''); setLoading(true)
+  try {
+   const { result } = await request<{ result: { filename: string; csv: string } }>('/api/barrow/commands', { type: 'cart.form', payload: formAccount })
+   const link = document.createElement('a')
+   link.href = URL.createObjectURL(new Blob([result.csv], { type: 'text/csv;charset=utf-8' }))
+   link.download = result.filename; link.click(); URL.revokeObjectURL(link.href)
+  } catch (cause) { setError(errorMessage(cause)) }
+  finally { setLoading(false) }
+ }
+
+ async function previewForm(csv: string, mode?: 'merge' | 'replace') {
+  setError(''); setLoading(true)
+  try {
+   const { result } = await request<{ result: FormPreview }>('/api/barrow/commands', { type: 'cart.preview', payload: { ...formAccount, csv, mode, cart } })
+   if (!result.cart) { setUpload({ csv, preview: result }); return }
+   setCart(result.cart)
+   setReleases(result.releases.map(({ lines, shipToName, ...release }) => ({
+    ...newRelease(), ...release, quantities: Object.fromEntries(lines.map(line => [lineKey(line), line.quantity])),
+   })))
+   setUpload(undefined)
+  } catch (cause) { setUpload(undefined); setError(errorMessage(cause)) }
+  finally { setLoading(false) }
+ }
 
  async function preview(event: FormEvent) {
   event.preventDefault()
@@ -72,6 +105,29 @@ export function OrderReleasePad({ account, cart, shipTos, today, busy, run, onBa
   <p>{account.value.name}{account.buyingProfile && ` · ${account.buyingProfile.seller.legalName} · ${account.buyingProfile.currency}`}</p>
   {error && <Notice error>{error}</Notice>}
   {!review ? <form className="br-stack" onSubmit={event => void preview(event)}>
+   <details className="br-details" open={!cart.length || undefined}>
+    <summary>Multi-delivery matrix form</summary>
+    <p>Copy a style row for each delivery. Fill the size quantities, ship-to ID, PO and both dates (YYYY-MM-DD).</p>
+    <ul>{shipTos.map(location => <li key={location.id}>{location.value.name} · <code>{location.id}</code></li>)}</ul>
+    <div className="br-actions">
+     <button type="button" className="br-secondary" disabled={loading || busy} onClick={() => void downloadForm()}>Download multi-delivery matrix</button>
+     <label>Upload multi-delivery CSV<input type="file" accept=".csv,text/csv" disabled={loading || busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void file.text().then(csv => previewForm(csv), cause => setError(errorMessage(cause))) }} /></label>
+    </div>
+    {upload && <div className="br-stack">
+     <ul>{upload.preview.releases.map(release => <li key={JSON.stringify([release.shipToId, release.reference, release.requestedDate, release.cancelAfter])}>
+      {release.shipToName} · PO {release.reference} · {day(release.requestedDate)}–{day(release.cancelAfter)}
+      <ul>{release.lines.map(line => <li key={lineKey(line)}>{lineLabel(line)} × {line.quantity}</li>)}</ul>
+     </li>)}</ul>
+     {upload.preview.problems.length > 0 && <Notice error>{upload.preview.problems.join(' ')}</Notice>}
+     <div className="br-actions">
+      <button type="button" disabled={loading || busy || upload.preview.problems.length > 0} onClick={() => void previewForm(upload.csv, 'replace')}>Replace cart and allocations</button>
+      {cart.length > 0 && <button type="button" disabled={loading || busy || upload.preview.problems.length > 0} onClick={() => void previewForm(upload.csv, 'merge')}>Merge cart and use uploaded allocations</button>}
+      <button type="button" className="br-secondary" disabled={loading || busy} onClick={() => setUpload(undefined)}>Discard upload</button>
+     </div>
+    </div>}
+   </details>
+   {!cart.length && <div className="br-actions"><button className="br-secondary" type="button" disabled={loading || busy} onClick={() => onBack(cart)}>Back to cart</button></div>}
+   {!!cart.length && <>
    <p>Assign every cart unit to a ship-to and delivery window.</p>
    {releases.map((release, index) => <fieldset key={release.id} className="br-card br-stack" disabled={loading || busy}>
     <legend>Release {index + 1}</legend>
@@ -86,10 +142,11 @@ export function OrderReleasePad({ account, cart, shipTos, today, busy, run, onBa
    </fieldset>)}
    <div role="status">{remaining.filter(line => line.balance !== 0n).map(line => <p key={lineKey(line)}>{lineLabel(line)} · {line.balance === null ? 'Enter a quantity with at most six decimal places.' : line.balance > 0n ? `${formatMicro(line.balance)} left to allocate` : `${formatMicro(-line.balance)} overallocated`}</p>)}</div>
    <div className="br-actions">
-    <button className="br-secondary" type="button" disabled={loading || busy} onClick={onBack}>Back to cart</button>
+    <button className="br-secondary" type="button" disabled={loading || busy} onClick={() => onBack(cart)}>Back to cart</button>
     <button className="br-secondary" type="button" disabled={loading || busy || releases.length >= 8} onClick={() => setReleases(current => [...current, newRelease()])}>Add release</button>
     <button disabled={loading || busy || remaining.some(line => line.balance !== 0n)}>Review releases</button>
    </div>
+   </>}
   </form> : <>
    {review.releases.map((release, index) => {
     const selection = shipping[index]
@@ -106,7 +163,7 @@ export function OrderReleasePad({ account, cart, shipTos, today, busy, run, onBa
      }}><option value="">{release.shipping.options.length ? 'Choose a freight option' : 'No eligible freight options'}</option>{release.shipping.options.map(option => <option key={option.fingerprint} value={option.fingerprint} disabled={option.approvalRequired}>{option.name}{option.warehouse && ` · ${option.warehouse}`} · {option.totalCents === null ? 'Supplier quote needed' : money(option.totalCents, review.currency)} · {day(option.windowStart)}–{day(option.windowEnd)}</option>)}</select></label> : <p>Freight rates are not configured. No freight charge is recorded.</p>}
      {selection?.option.kind === 'own-carrier' && <label>Your carrier account reference<input value={selection.ownCarrierAccount} maxLength={100} onChange={event => setShipping({ ...shipping, [index]: { ...selection, ownCarrierAccount: event.target.value } })} /></label>}
      <p>Tax has not been calculated{ship.jurisdiction && ` (${ship.jurisdiction})`}.</p>
-     <p>Total {money(release.merchandiseCents + (selection?.option.totalCents ?? 0), review.currency)}</p>
+     <p>{release.shipping.required && !selection ? 'Choose freight to see the total.' : `Total ${money(release.merchandiseCents + (selection?.option.totalCents ?? 0), review.currency)}`}</p>
     </fieldset>
    })}
    {!saved && <OrderTerms accountId={account.id} profileId={account.buyingProfile?.id} supplier={false} onChange={setTerms} />}
