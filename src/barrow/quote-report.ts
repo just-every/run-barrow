@@ -4,8 +4,7 @@ import { requireStaffReport } from './staff-policy'
 // RPT-002: quote conversion, carts and reorders by rep, cohort and product, over today's records. Quotes count in the
 // period of their request date and orders in the period of their preparation date, both as calendar days in the
 // installation reporting time zone. Every rate states its numerator and denominator. Only an accepted quote's one
-// converted order is quote revenue, net of Pier returns. Promotions and buyer sheet activity are recorded separately;
-// presentations and campaigns inherit their remaining report duties.
+// converted order is quote revenue, net of Pier returns. Promotions, buyer engagement and campaigns are recorded separately.
 import type { Bindings } from '../auth.server'
 import { accounts } from './accounts'
 import { now } from './clock'
@@ -94,8 +93,33 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
    returns.set(order.id, (state.returns ?? []).filter((row: any) => shipped.has(row.shipmentId)))
   }
  } catch { returnsSource = 'unavailable' }
- const sheetEvents=(await env.DB.prepare("SELECT e.sheet_id,e.account_id,e.actor_id,e.kind,e.skus_json,e.created_at,p.display_name AS buyer_name,p.email AS buyer_email,json_extract(s.value_json,'$.name') AS sheet_name FROM bw_sheet_events e LEFT JOIN oa_operators p ON p.id=e.actor_id LEFT JOIN bw_line_sheets s ON s.id=e.sheet_id WHERE e.account_id IN (SELECT value FROM json_each(?)) AND (?='' OR e.account_id=?) ORDER BY e.created_at").bind(JSON.stringify(list.map(a=>a.id)),accountId,accountId).all<{sheet_id:string;account_id:string;actor_id:string;kind:string;skus_json:string;created_at:string;buyer_name:string|null;buyer_email:string|null;sheet_name:string|null}>()).results.filter(row=>inPeriod(row.created_at))
- const lineSheets=[...new Set(sheetEvents.map(e=>JSON.stringify([e.sheet_id,e.account_id,e.actor_id])))].map(key=>{const [sheetId,accountId,buyerId]=JSON.parse(key),events=sheetEvents.filter(e=>e.sheet_id===sheetId&&e.account_id===accountId&&e.actor_id===buyerId),items=events.filter(e=>e.kind==='view').flatMap(e=>JSON.parse(e.skus_json) as string[]);return {sheetId,accountId,buyerId,accountName:byId.get(accountId)?.value.name??accountId,buyerName:events[0].buyer_name,buyerEmail:events[0].buyer_email,sheetName:events[0].sheet_name,opens:events.filter(e=>e.kind==='open').length,views:events.filter(e=>e.kind==='view').length,itemsViewed:items.length,bySku:[...new Set(items)].map(sku=>({sku,views:items.filter(i=>i===sku).length}))}})
+ const sheetEvents=(await env.DB.prepare(`SELECT e.sheet_id,e.account_id,e.actor_id,e.kind,e.skus_json,e.created_at,
+  p.display_name AS buyer_name,p.email AS buyer_email,json_extract(s.value_json,'$.name') AS sheet_name,
+  json_extract(s.value_json,'$.presentation.title') AS presentation_title,
+  json_extract(s.value_json,'$.presentation.lookbook') AS lookbook
+  FROM bw_sheet_events e LEFT JOIN oa_operators p ON p.id=e.actor_id LEFT JOIN bw_line_sheets s ON s.id=e.sheet_id
+  WHERE e.account_id IN (SELECT value FROM json_each(?)) AND (?='' OR e.account_id=?) ORDER BY e.created_at`)
+  .bind(JSON.stringify(list.map(a=>a.id)),accountId,accountId)
+  .all<{sheet_id:string;account_id:string;actor_id:string;kind:string;skus_json:string;created_at:string;buyer_name:string|null;buyer_email:string|null;sheet_name:string|null;presentation_title:string|null;lookbook:number|null}>()).results
+ const byBuyer=new Map<string,{event:typeof sheetEvents[number];opens:number;views:number;skus:Map<string,number>}>()
+ for(const event of sheetEvents){
+  if(!inPeriod(event.created_at))continue
+  const key=JSON.stringify([event.sheet_id,event.account_id,event.actor_id])
+  const activity=byBuyer.get(key)??{event,opens:0,views:0,skus:new Map<string,number>()}
+  if(event.kind==='open')activity.opens++
+  if(event.kind==='view'){
+   activity.views++
+   for(const sku of JSON.parse(event.skus_json) as string[])activity.skus.set(sku,(activity.skus.get(sku)??0)+1)
+  }
+  byBuyer.set(key,activity)
+ }
+ const engagement=[...byBuyer.values()].map(({event,opens,views,skus})=>({lookbook:event.lookbook===1,row:{
+  sheetId:event.sheet_id,accountId:event.account_id,buyerId:event.actor_id,
+  accountName:byId.get(event.account_id)?.value.name??event.account_id,
+  buyerName:event.buyer_name,buyerEmail:event.buyer_email,sheetName:event.sheet_name,presentationTitle:event.presentation_title,
+  opens,views,itemsViewed:[...skus.values()].reduce((sum,count)=>sum+count,0),
+  bySku:[...skus].map(([sku,views])=>({sku,views})),
+ }}))
  const today = supplierDate(at), cutoff = shift(reportDay, -abandonedAfterDays)
  const run = (quotesIn: Quote[], ordersIn: Order[], sku?: string) => {
   const row = measure(quotesIn, ordersIn, all, returns, today, cutoff, zone, sku)
@@ -121,11 +145,14 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
    const grossCents=attributed.reduce((s,o)=>s+o.lines.reduce((n,l)=>n+l.lineCents!,0),0),returned=orders.reduce((s,o)=>s+promotionReturns(o,returns.get(o.id)??[],undefined,id),0)
    return {id,name:orders.flatMap(o=>o.lines.flatMap(l=>l.promotion?.offers??[])).find(p=>p.id===id)?.name??id,orders:orders.length,discountCents:attributed.reduce((sum,o)=>sum+o.lines.reduce((n,l)=>n+(l.promotion?.offers.find(p=>p.id===id)?.discountCents??0),0),0),grossCents,returnedCents:returnsSource==='read'?returned:null,netCents:returnsSource==='read'?grossCents-returned:null}
   }),
-  lineSheets, checkedAt, from, to, timeZone: zone, currency, returnsSource,
+  lineSheets:engagement.filter(item=>!item.lookbook).map(item=>item.row),
+  presentations:engagement.map(item=>item.row).filter(row=>row.presentationTitle),
+  checkedAt, from, to, timeZone: zone, currency, returnsSource,
   totals: run(periodQuotes, periodOrders), byRep: group(rep), byCohort: group(cohort), byProduct: skus.map(sku => ({ name: sku, ...run(periodQuotes, periodOrders, sku) })),
   definitions: {
    promotions: promotionRule,
    lineSheets: 'Authenticated buyer opens count opening a shared sheet; views count visible-item observations; items viewed counts SKU observations per buyer. Supplier previews are excluded; revoked shares admit no further observations.',
+   presentations: 'Buyer opens count opening a private presentation. Views count visible hotspot or product observations, including a collection with no available items. Items viewed counts observed SKUs per buyer. Supplier previews are excluded.',
    period: `Quotes count by request date and orders by preparation date, in ${currency} only (no conversion), inclusive calendar days ${from} to ${to} in ${zone}.`,
    responseRate: 'Quotes with at least one proposed revision ÷ quotes requested.',
    acceptanceRate: 'Accepted quotes ÷ quotes that had a revision the buyer could accept (no discount, or a recorded discount approval). A generated or proposed quote is never revenue.',
@@ -138,8 +165,6 @@ export async function quoteReport(env: Bindings, actor: Actor, params: URLSearch
    rep: 'The account’s primary assigned rep today (ACC-006 assignment); an account with no assignment keeps its ACC-004 assigned-rep text, else Unassigned. Temporary coverage does not change the row.',
    product: 'A product row counts quotes whose latest lines (or request) and orders whose lines include the SKU, with cents from that SKU’s lines only.',
   },
-  notRecorded: [
-   { measure: 'Presentation engagement', note: 'CAT-004 adds presentation opens, views and items viewed per buyer.' },
-  ],
+  notRecorded: [],
  }
 }

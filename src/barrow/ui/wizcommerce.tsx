@@ -93,6 +93,7 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
   const [files,setFiles]=useState<BrandboomFiles>({})
   const [showroom,setShowroom]=useState('')
   const name=pepperi?'Pepperi':brandboom?'Brandboom':companySource?'NuORDER companies':system==='nuorder'?'NuORDER':'WizCommerce'
+  const sourceLabel = brandboom?'Brandboom ID and template mappings (JSON)':pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`
   const [source, setSource] = useState('')
   const [workbook, setWorkbook] = useState<{ name: string; base64: string } | null>(null)
   const [review, setReview] = useState<Review | null>(null)
@@ -173,7 +174,7 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
       event.target.value = ''
       if (file) { changeSource(''); void act(async () => changeSource(await file.text())) }
     }} /></label>
-    <label>{brandboom?'Brandboom ID and template mappings (JSON)':pepperi ? 'Pepperi account mapping (JSON)' : `${name} source`}<textarea value={source} rows={9} spellCheck={false} disabled={busy} placeholder={brandboom?'{"accounts":{"brandboom-customer-id":"barrow-account-id"}}':pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
+    <label>{sourceLabel}<textarea aria-label={sourceLabel} value={source} rows={9} spellCheck={false} disabled={busy} placeholder={brandboom?'{"accounts":{"brandboom-customer-id":"barrow-account-id"}}':pepperi ? '{"tenant":"12345","accounts":{"ST-001":{"pierCustomerId":"pier-stockist"}}}' : undefined} onChange={event => changeSource(event.target.value)} /></label>
     <div className="br-actions"><button type="button" disabled={busy || !source.trim() || (pepperi && !workbook) || (brandboom && (!showroom.trim() || !files.products || !files.customers || !files.orders))} onClick={() => void act(preview)}>Preview {name} import</button></div>
     {error && <Notice error>{error}</Notice>}
     {applied && <Notice>{name} import completed.{applied.replayed ? ' Replay confirmed; this approval was already applied.' : ''}{applied.id ? ` Import reference: ${applied.id}.` : ''} {brandboom?'Open the Brandboom import journal to download the original exports and review diagnostics.':pepperi?'Review the imported trade accounts in Accounts.':system==='nuorder'?'Review retained history, image slots, held files and retrieval failures; rebuild recipient line sheets and presentations in Line sheets.':'Review native customers, contacts and addresses in Accounts.'} {companySource?'The listed pending invitations were requested. Interrupted applies resume with this same approval.':''} Keep this exact source and reviewed fingerprint: replaying the same approval does not create duplicate records.</Notice>}

@@ -2,8 +2,10 @@ import { buyingProfilesFixture } from '../api/buying-profiles-fixture.mjs';
 // Built Worker, native synthetic sessions, real pinned Pier. Screenshots stay outside the public tree.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
 import {chromium,expect} from '@playwright/test';
 import {sheetFixture,csvRows} from '../api/line-sheet-fixture.mjs';
+import {jpeg,withExif} from '../fixtures/confirmation-image.mjs';
 import {captureRegionWidths,signedContext} from './browser-helpers.mjs';
 async function app(page,h) {
  await page.goto(h.origin+'/app');
@@ -13,6 +15,116 @@ async function app(page,h) {
  await page.getByRole('button',{name:'Line sheets',exact:true}).waitFor();
 }
 const shot=(page,region,name)=>captureRegionWidths(page,region,name);
+
+test('CAT-004: a private lookbook plays its clip and orders two live hotspots after a SKU is retired',async t=>{
+ const f=await sheetFixture(t,{built:true,https:true}),{h,buyers,skus}=f;
+ const clip=await readFile(new URL('../fixtures/lookbook-clip.mp4',import.meta.url));
+ const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM?{executablePath:process.env.BARROW_CHROMIUM}:{}),args:['--no-sandbox','--password-store=basic']});
+ t.after(()=>browser.close());
+ const owner=await signedContext(browser,h);t.after(()=>owner.close());
+ const publisher=await owner.newPage();await app(publisher,h);
+ await publisher.getByRole('button',{name:'Line sheets',exact:true}).click();
+ const editor=publisher.getByRole('region',{name:'Seasonal line sheets',exact:true});
+ await editor.getByText('Publish line sheet or lookbook',{exact:true}).click();
+ await editor.getByLabel('Publication type').selectOption('lookbook');
+ await editor.getByLabel('Share name').fill('Cedar lookbook');
+ await editor.getByLabel('Season',{exact:true}).fill('Spring studio');
+ const year=new Date().getUTCFullYear()+1;
+ await editor.getByLabel('Ship start',{exact:true}).fill(`${year}-03-01`);
+ await editor.getByLabel('Ship end',{exact:true}).fill(`${year}-03-31`);
+ await editor.getByLabel('Lookbook title').fill('The linen collection');
+ await editor.getByLabel('Introduction',{exact:true}).fill('See the spring linen range together.');
+ const collection=editor.getByRole('group',{name:'Collection 1'});
+ await collection.getByLabel('Collection title').fill('Three spring fits');
+ await collection.getByLabel('Collection text').fill('Shop our blue linen sizes.');
+ await collection.getByLabel('Editorial image (JPEG)').setInputFiles({name:'linen.jpg',mimeType:'image/jpeg',buffer:withExif});
+ await collection.getByLabel('Image description').fill('Linen colour swatch');
+ await collection.getByLabel('Editorial video (MP4)').setInputFiles({name:'linen.mp4',mimeType:'video/mp4',buffer:clip});
+ await collection.getByLabel('Video description').fill('Linen studio clip');
+ await collection.getByLabel('Product hotspots').fill(skus.map((sku,index)=>`${sku}, ${20+30*index}, 40`).join('\n'));
+ const [publication]=await Promise.all([
+  publisher.waitForResponse(r=>r.url().endsWith('/api/barrow/commands')&&r.request().method()==='POST'&&r.request().postDataJSON()?.type==='sheet.publish'),
+  editor.getByRole('button',{name:'Publish for this account'}).click(),
+ ]);
+ assert.equal(publication.status(),200,JSON.stringify(await publication.json()));
+ const published=editor.getByRole('button',{name:/Cedar lookbook/});
+ await published.click();
+ await expect(editor.getByRole('region',{name:'Shoppable lookbook'}).getByRole('link',{name:/^View /})).toHaveCount(3);
+ const list=await h.api('/api/barrow/line-sheets?accountId=cedar');
+ const share=list.sheets.find(row=>row.name==='Cedar lookbook'),path=`/api/barrow/line-sheets/${share.id}`;
+ const initial=await h.api(path,undefined,buyers.cedar);
+ const scene=initial.presentation.sections[0];
+ assert.deepEqual(scene.hotspots.map(spot=>spot.sku),skus);
+ assert.equal(JSON.stringify(initial).includes('contentBase64'),false);
+ for(const endpoint of [path,scene.image.src,scene.video.src]){
+  assert.equal((await h.request(endpoint,buyers.wren)).status,404);
+  assert.equal((await h.request(endpoint,{as:''})).status,401);
+ }
+ assert.deepEqual(Buffer.from(await (await h.request(scene.image.src,buyers.cedar)).arrayBuffer()),jpeg);
+ const ranged=await h.request(scene.video.src,{...buyers.cedar,headers:{range:'bytes=0-31'}});
+ assert.equal(ranged.status,206);
+ assert.equal(ranged.headers.get('content-range'),`bytes 0-31/${clip.length}`);
+ assert.deepEqual(Buffer.from(await ranged.arrayBuffer()),clip.subarray(0,32));
+
+ await f.pier.command('item.save',{...f.variants[2],archived:true});
+ await h.command('price-book.import',{accountId:'cedar',revision:f.cedar.revision,csv:[
+  'sku,currency,unitCents,msrpCents,minQty',`${skus[0]},USD,1801,3602,1`,`${skus[1]},USD,2303,,1`,`${skus[2]},USD,2805,5610,1`,
+ ].join('\n')});
+ const rejected=await f.preview(share,{lines:[{sku:skus[2],quantity:1}]});
+ assert.equal(rejected.ready,false);
+ await h.command('order.prepare',{accountId:'cedar',lineSheetId:share.id,lineSheetRevision:share.revision,lines:[{sku:skus[2],quantity:1}]},{...buyers.cedar,status:409});
+ assert.equal((await h.api('/api/barrow/reports/quotes')).presentations.length,0,'supplier preview is excluded');
+
+ const buyer=await signedContext(browser,h,buyers.cedar.as);t.after(()=>buyer.close());
+ const page=await buyer.newPage();await app(page,h);
+ await page.getByRole('button',{name:'Line sheets',exact:true}).click();
+ await page.getByRole('button',{name:/Cedar lookbook/}).click();
+ const lookbook=page.getByRole('region',{name:'Shoppable lookbook',exact:true});
+ const article=page.getByRole('article',{name:'Published lookbook',exact:true});
+ const image=lookbook.getByRole('img',{name:'Linen colour swatch'});
+ await expect.poll(()=>image.evaluate(el=>el.naturalWidth)).toBeGreaterThan(0);
+ const video=lookbook.getByLabel('Linen studio clip');
+ await expect.poll(()=>video.evaluate(el=>el.readyState)).toBeGreaterThanOrEqual(1);
+ await video.evaluate(async el=>{el.muted=true;await el.play()});
+ await expect.poll(()=>video.evaluate(el=>el.currentTime)).toBeGreaterThan(0);
+ await expect(lookbook.getByRole('link',{name:new RegExp(skus[2])})).toHaveCount(0);
+ await expect(lookbook.getByText(`${skus[2]} · Unavailable`,{exact:true})).toBeVisible();
+ await expect(article.locator(`[data-sku="${skus[2]}"]`).getByRole('spinbutton')).toBeDisabled();
+ await shot(page,lookbook,'shoppable-lookbook');
+ for(const [index,quantity,price] of [[0,'2','18.01'],[1,'3','23.03']]){
+  const product=article.locator(`[data-sku="${skus[index]}"]`);
+  await lookbook.getByRole('link',{name:new RegExp(skus[index])}).click();
+  await expect(product).toBeFocused();
+  await expect(product).toContainText(`Wholesale USD ${price}`);
+  await expect(product).toContainText(index===0?'Margin 50.00%':'MSRP absent');
+  await product.getByRole('spinbutton').fill(quantity);
+ }
+ await article.getByRole('button',{name:'Preview sheet cart'}).click();
+ const cart=article.getByRole('region',{name:'Line-sheet cart preview'});
+ await expect(cart).toContainText('Wholesale total USD 105.11');
+ await cart.getByLabel('PO reference').fill('Lookbook order');
+ await cart.getByRole('button',{name:'Prepare sheet order'}).click();
+ const submitted=page.locator('article.br-order').filter({hasText:'Lookbook order'});
+ await submitted.getByRole('button',{name:'Submit for supplier review'}).click();
+ await expect(submitted.locator('.br-status').first()).toHaveText('submitted');
+ const order=(await h.api('/api/barrow/orders/history',undefined,buyers.cedar)).orders.find(row=>row.reference==='Lookbook order');
+ assert.deepEqual(order.lineSheet,{id:share.id,revision:share.revision});
+ assert.deepEqual(order.lines.map(row=>[row.sku,row.quantity,row.unitCents]),[[skus[0],2,1801],[skus[1],3,2303]]);
+ assert.equal(order.totalCents,10511);
+
+ const readReport=async()=>(await h.api('/api/barrow/reports/quotes?accountId=cedar')).presentations.find(row=>row.sheetId===share.id);
+ await expect.poll(async()=>(await readReport())?.itemsViewed).toBe(2);
+ const activity=await readReport();
+ assert.deepEqual([activity.buyerEmail,activity.opens,activity.views],['buyer@example.test',1,1]);
+ assert.deepEqual(activity.bySku,skus.slice(0,2).map(sku=>({sku,views:1})));
+ assert.deepEqual((await h.api('/api/barrow/reports/quotes?accountId=wren')).presentations,[]);
+ await publisher.getByRole('button',{name:'Data',exact:true}).click();
+ const report=publisher.getByRole('region',{name:'Presentation engagement',exact:true});
+ await expect(report).toContainText('The linen collection: opens 1, views 1, items viewed 2');
+ await h.command('sheet.revoke',{sheetId:share.id,revision:share.revision});
+ assert.equal((await h.request(scene.video.src,buyers.cedar)).status,404);
+ assert.equal((await h.request(scene.image.src,buyers.cedar)).status,404);
+});
 
 test('supplier publishes recipient-priced seasonal matrices and two buyers order exact size runs on phones, download their own documents, and see a revoked share refused at desktop and phone',async t=>{
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers}=f;
@@ -24,7 +136,7 @@ test('supplier publishes recipient-priced seasonal matrices and two buyers order
  await expect(editor.getByLabel('Price book currency',{exact:true})).toHaveValue('USD');await expect(editor.getByLabel('Confirmation PDF prices',{exact:true})).toHaveValue('both');
  await editor.getByLabel('Suggested retail prices (optional JSON)',{exact:true}).fill(JSON.stringify([{sku:f.skus[0],msrpCents:2402},{sku:f.skus[2],msrpCents:3202}]));
  await shot(page,editor,'sheet-account-retail-settings');await editor.getByRole('button',{name:'Save account',exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Trade account saved.'})).toBeVisible();
- await page.getByRole('button',{name:'Line sheets',exact:true}).click();const tools=page.getByRole('region',{name:'Seasonal line sheets',exact:true});await tools.getByText('Publish seasonal line sheet',{exact:true}).click();
+ await page.getByRole('button',{name:'Line sheets',exact:true}).click();const tools=page.getByRole('region',{name:'Seasonal line sheets',exact:true});await tools.getByText('Publish line sheet or lookbook',{exact:true}).click();
  await tools.getByLabel('Sheet name',{exact:true}).fill('Spring for Cedar');await tools.getByLabel('Season',{exact:true}).fill('Spring buyer preview');await tools.getByLabel('Sheet prices',{exact:true}).selectOption('both');await tools.getByLabel('Variant SKUs',{exact:true}).fill(f.skus.join('\n'));await tools.getByLabel('Size runs and fixed assortment packs (optional JSON)',{exact:true}).fill(JSON.stringify(f.packs));
  const year=new Date().getUTCFullYear()+1;await tools.getByLabel('Ship start',{exact:true}).fill(`${year}-03-01`);await tools.getByLabel('Ship end',{exact:true}).fill(`${year}-03-31`);
  await shot(page,tools,'sheet-publisher');await tools.getByRole('button',{name:'Publish for this account',exact:true}).click();await tools.getByRole('button',{name:/Spring for Cedar/}).waitFor();
