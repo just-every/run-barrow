@@ -5,12 +5,14 @@ import { requireActiveAccount } from './account-profile'
 import { resolveBuyingProfile } from './buying-profiles'
 import { companyOrderScope } from './company-access'
 import { requireCompanyRight } from './company-policy'
-import { fail, integer, Problem, requirePerson, requireSupplier, supplier, supplierDate, text, type Actor, type Order } from './model'
+import { fail, Problem, requirePerson, requireSupplier, supplier, supplierDate, text, type Actor, type Order } from './model'
 import { buildOrderDraft, nextNumber, orderCommand, orderDraftStatements } from './orders'
 import { catalogue } from './pier'
 import { deliveryOptions, deliveryTotal, selectDelivery, shippingGuard } from './shipping'
 import { staffCommandGate } from './staff-access'
 import { prepareLines } from './unit-lines'
+import { quantityMicro } from './units'
+import { termsAtSubmission } from './sales-terms'
 import { now } from './clock'
 
 export type ReleaseGroupLink = {
@@ -20,6 +22,7 @@ export type ReleaseGroupLink = {
  count: number
  minimumCents: number
  requestHash: string
+ pendingSubmission?: true
 }
 
 type ReviewedRelease = {
@@ -52,7 +55,7 @@ const maxReleases = 8
 export function releaseGroupLink(order: Order) {
  const { releaseGroup } = order
  if (!releaseGroup) return undefined
- const { requestHash, ...link } = releaseGroup
+ const { requestHash, pendingSubmission, ...link } = releaseGroup
  return link
 }
 
@@ -79,16 +82,24 @@ export async function readReleaseGroup(env: Bindings, actor: Actor, id: string) 
  return summarize(await groupOrders(env, actor, text(id, 'Release group', 64)))
 }
 
-type Allocation = {sku: string; quantity: number; buyerSku?: string}
+type Allocation = {sku: string; unit?: string; quantity: number; buyerSku?: string}
+
+const allocationKey = (line: Allocation) => JSON.stringify([line.sku, line.unit])
 
 function allocations(value: unknown): Allocation[] {
  if (!Array.isArray(value) || !value.length || value.length > 100) fail('LINES', 'Choose between one and 100 lines.', 400)
  const lines = value.map(line => ({
-  sku: text(line?.sku, 'SKU', 100), quantity: integer(line?.quantity, 'Quantity', 1, 1000000),
+  sku: text(line?.sku, 'SKU', 100), quantity: Number(quantityMicro(line?.quantity)) / 1000000,
+  ...(line?.unit === undefined ? {} : { unit: text(line.unit, 'Selling unit', 32) }),
   ...(line?.buyerSku ? { buyerSku: text(line.buyerSku, 'Buyer SKU', 60) } : {}),
  }))
- if (new Set(lines.map(line => line.sku)).size !== lines.length) fail('LINES', 'List each SKU once in the cart or release.', 400)
  return lines
+}
+
+function indexAllocations(lines: Allocation[]) {
+ const indexed = new Map(lines.map(line => [allocationKey(line), line]))
+ if (indexed.size !== lines.length) fail('LINES', 'List each SKU and selling unit once in the cart or release.', 400)
+ return indexed
 }
 
 async function reviewReleases(env: Bindings, actor: Actor, p: any, firstId?: string) {
@@ -96,7 +107,11 @@ async function reviewReleases(env: Bindings, actor: Actor, p: any, firstId?: str
  const { selected } = await resolveBuyingProfile(env.DB, actor, base, p.profileId ?? base.buyingProfile?.id)
  requireActiveAccount(selected)
  await requireCompanyRight(env.DB, actor, selected.id, 'purchaser')
- const cart = allocations(p.cart), remaining = new Map(cart.map(line => [line.sku, line.quantity]))
+ const available = await catalogue(env, selected)
+ const baseUnits = new Map(available.items.map(item => [item.sku, item.unit]))
+ const normalized = (input: unknown) => allocations(input).map(line => ({ ...line, unit: line.unit ?? baseUnits.get(line.sku) }))
+ const cart = normalized(p.cart), indexed = indexAllocations(cart)
+ const remaining = new Map(cart.map(line => [allocationKey(line), quantityMicro(line.quantity)]))
  if (!Array.isArray(p.releases) || p.releases.length < 2 || p.releases.length > maxReleases)
   fail('RELEASES', `Split the cart into two to ${maxReleases} releases.`, 400)
 
@@ -106,19 +121,18 @@ async function reviewReleases(env: Bindings, actor: Actor, p: any, firstId?: str
   cancelAfter: text(release?.cancelAfter, 'Cancel-after date', 10),
   reference: text(release?.reference, 'Purchase order reference', 100),
   ...(release?.instructions ? { instructions: text(release.instructions, 'Instructions', 1000) } : {}),
-  lines: allocations(release?.lines).map(({ sku, quantity }) => {
-   const original = cart.find(line => line.sku === sku)
-   const balance = remaining.get(sku) ?? 0
-   if (!original || quantity > balance) fail('ALLOCATION', `${sku} exceeds the quantity in the cart.`, 400)
-   remaining.set(sku, balance - quantity)
-   return { sku, quantity, ...(original.buyerSku ? { buyerSku: original.buyerSku } : {}) }
+  lines: [...indexAllocations(normalized(release?.lines)).values()].map(line => {
+   const key = allocationKey(line), amount = quantityMicro(line.quantity)
+   const original = indexed.get(key), balance = remaining.get(key) ?? 0n
+   if (!original || amount > balance) fail('ALLOCATION', `${line.sku} exceeds the quantity in the cart for that selling unit.`, 400)
+   remaining.set(key, balance - amount)
+   return { ...original, quantity: line.quantity }
   }),
  }))
- if ([...remaining.values()].some(quantity => quantity !== 0)) fail('ALLOCATION', 'Allocate every unit in the cart to a release.', 400)
+ if ([...remaining.values()].some(quantity => quantity !== 0n)) fail('ALLOCATION', 'Allocate every unit in the cart to a release.', 400)
  if (releases.reduce((sum: number, release: {lines: Allocation[]}) => sum + release.lines.length, 0) > 100)
   fail('LINES', 'Use at most 100 allocated lines across the releases.', 400)
 
- const available = await catalogue(env, selected)
  prepareLines(cart, available.items, supplierDate(await now()))
  const drafts = [], reviewed: ReviewedRelease[] = []
  const ids = firstId ? /^(.+)-(\d+)$/.exec(firstId) : null
@@ -147,15 +161,17 @@ async function actOnReleases(env: Bindings, actor: Actor, orders: Order[], actio
  const problems: ReleaseGroup['problems'] = []
  const outcomes = []
  for (const order of orders) {
-  const eligible = action === 'order.submit' ? order.status === 'draft'
-   : order.status === 'submitted' || (order.status === 'reserving' && !order.pierOrderId)
+  const eligible = action === 'order.submit' ? order.status === 'draft' && order.releaseGroup?.pendingSubmission
+   : (order.status === 'submitted' && payload.retryOnly !== true) || (order.status === 'reserving' && !order.pierOrderId)
   if (!eligible) { outcomes.push(order); continue }
   try {
    await staffCommandGate(env, actor, action, { orderId: order.id })
-   outcomes.push(await orderCommand(env, actor, action, { ...payload, orderId: order.id }) as Order)
+   outcomes.push(await orderCommand(env, actor, action, { ...payload, orderId: order.id, ...(action === 'order.submit' ? { revision: order.revision } : {}) }) as Order)
   } catch (error) {
-   if (!(error instanceof Problem)) throw error
-   problems.push({ orderId: order.id, message: error.message })
+   const message = error instanceof Problem ? error.message
+    : error instanceof Error && error.message.includes('D1_ERROR') ? 'This release changed or could not be saved. Check its current status and retry.' : undefined
+   if (!message) throw error
+   problems.push({ orderId: order.id, message })
    // The approval can have been persisted before the transport failure.
    outcomes.push(order)
   }
@@ -170,7 +186,7 @@ export async function orderReleaseCommand(env: Bindings, actor: Actor, type: str
   requireSupplier(actor)
   const orders = await groupOrders(env, actor, text(p.groupId, 'Release group', 64))
   if (!orders.length) fail('NOT_FOUND', 'Release group not found.', 404)
-  return actOnReleases(env, actor, orders, 'order.approve')
+  return actOnReleases(env, actor, orders, 'order.approve', { retryOnly: p.retryOnly === true })
  }
 
  if (supplier(actor)) fail('BUYER_REQUIRED', 'The account purchaser must review and confirm a release group.', 403)
@@ -182,12 +198,17 @@ export async function orderReleaseCommand(env: Bindings, actor: Actor, type: str
  if (!/^[a-zA-Z0-9_-]+$/.test(key)) fail('INPUT', 'Use a plain release confirmation key.', 400)
  if (p.acknowledged !== true) fail('RELEASE_REVIEW', 'Confirm the reviewed releases before submitting.', 400)
  const groupId = await digest(JSON.stringify([actor.id, accountId, key]))
- const requestHash = await digest(JSON.stringify([p.profileId, p.cart, p.releases, p.fingerprint, p.deliveries]))
+ const requestHash = await digest(JSON.stringify([p.profileId, p.cart, p.releases, p.fingerprint, p.deliveries, p.termsAcceptance]))
+ const submit = (orders: Order[]) => actOnReleases(env, actor, orders, 'order.submit', { termsAcceptance: p.termsAcceptance, deliveryAcknowledged: true })
  async function replay() {
   const previous = await groupOrders(env, actor, groupId)
   if (!previous.length) return undefined
-  if (previous[0].releaseGroup?.requestHash !== requestHash) fail('RELEASE_KEY', 'This confirmation key belongs to a different cart review.')
-  return summarize(previous)
+  // Before terms were included in the key, a saved group could only be read by replay.
+  const legacyHash = await digest(JSON.stringify([p.profileId, p.cart, p.releases, p.fingerprint, p.deliveries]))
+  const recorded = previous[0].releaseGroup?.requestHash
+  if (recorded === requestHash) return submit(previous)
+  if (recorded === legacyHash) return summarize(previous)
+  fail('RELEASE_KEY', 'This confirmation key belongs to a different cart review.')
  }
  const previous = await replay()
  if (previous) return previous
@@ -196,18 +217,19 @@ export async function orderReleaseCommand(env: Bindings, actor: Actor, type: str
  const { drafts, review } = await reviewReleases(env, actor, p, firstId)
  if (p.fingerprint !== review.fingerprint) fail('RELEASE_CHANGED', 'Prices, locations or delivery options changed. Review the releases again.')
  if (!Array.isArray(p.deliveries) || p.deliveries.length !== drafts.length) fail('RELEASE_REVIEW', 'Review delivery for every release.', 400)
- const statements: D1PreparedStatement[] = []
+ const terms = await termsAtSubmission(env, actor, drafts[0].selected, drafts[0].order.id, p.termsAcceptance, (await now()).toISOString())
+ const statements: D1PreparedStatement[] = [terms.guard]
  for (const [index, draft] of drafts.entries()) {
   const order = draft.order, release = review.releases[index]
   if (order.totalCents < release.minimumCents) fail('MINIMUM', `Release ${index + 1} is below its merchandise minimum.`)
   order.delivery = await selectDelivery(env, { account: draft.selected, currency: order.currency, lines: order.lines, shipTo: order.shipTo }, p.deliveries[index])
   order.totalCents = deliveryTotal(order.lines, order.delivery)
-  order.releaseGroup = { id: groupId, reference: `RG-${groupId.slice(0, 12).toUpperCase()}`, position: index + 1, count: drafts.length, minimumCents: release.minimumCents, requestHash }
+  order.releaseGroup = { id: groupId, reference: `RG-${groupId.slice(0, 12).toUpperCase()}`, position: index + 1, count: drafts.length, minimumCents: release.minimumCents, requestHash, pendingSubmission: true }
   statements.push(shippingGuard(env.DB, order.delivery), ...orderDraftStatements(env, actor, draft))
  }
 
  // The durable group is written as one batch. Submission then reuses the individual policy and credit doors.
  try { await commit(env.DB, actor, statements) }
  catch (error) { const saved = await replay(); if (saved) return saved; throw error }
- return actOnReleases(env, actor, drafts.map(draft => draft.order), 'order.submit', { termsAcceptance: p.termsAcceptance, deliveryAcknowledged: true })
+ return submit(drafts.map(draft => draft.order))
 }

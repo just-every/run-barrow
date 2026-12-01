@@ -41,7 +41,10 @@ export function OrderReleaseGroup({ link, version, canOperate, busy, run }: {
     <strong>Release {order.position} · {order.shipTo?.name ?? 'Ship-to unavailable'} · {statuses[order.status]}</strong>
     <p>{order.id} · PO {order.reference}{order.requestedDate && ` · Requested ${day(order.requestedDate)}`}{order.cancelAfter && ` · Cancel after ${day(order.cancelAfter)}`} · {money(order.totalCents, order.currency ?? 'USD')}</p>
    </li>)}</ul>
-   {canOperate && (pending || submitted) && <div className="br-actions"><button type="button" disabled={busy} onClick={() => void run('order.release-approve', { groupId: link.id })}>{pending ? 'Retry pending Pier handoffs' : 'Approve submitted releases'}</button></div>}
+   {canOperate && (pending || submitted) && <div className="br-actions">
+    {pending && <button type="button" disabled={busy} onClick={() => void run('order.release-approve', { groupId: link.id, retryOnly: true })}>Retry pending Pier handoffs</button>}
+    {submitted && <button type="button" disabled={busy} onClick={() => void run('order.release-approve', { groupId: link.id })}>Approve submitted releases</button>}
+   </div>}
   </div>}
  </details>
 }

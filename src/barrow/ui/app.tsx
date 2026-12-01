@@ -114,7 +114,7 @@ export function BarrowApp() {
     void load()
   }, [load])
 
-  async function run(type: string, payload: Record<string, unknown>) {
+  async function run(type: string, payload: Record<string, unknown>, onPartial?: () => void) {
     if (lock.current) return false
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setFocusOrderId('')
@@ -122,14 +122,15 @@ export function BarrowApp() {
     lock.current = true; setBusy(true); setError(''); setNotice('')
     try {
       const response=await request<{result?:{id?:string;status?:string;order?:{id?:string;status?:string};problems?:{orderId:string;message:string}[]}}>('/api/barrow/commands', { type, payload })
+      if (response.result?.problems?.length) onPartial?.()
       if(type==='account.erase'&&payload.accountId===accountId)setAccountId('')
       try { await reload() } catch (error) {
         setError(`The action completed, but the latest records could not be loaded. Refresh before taking another action. ${errorMessage(error)}`)
-        return !['order.prepare', 'order.reorder'].includes(type)
+        return !onPartial && !['order.prepare', 'order.reorder'].includes(type)
       }
       if (response.result?.problems?.length) {
         setError(response.result.problems.map(problem => `${problem.orderId}. ${problem.message}`).join(' '))
-        return true
+        return !onPartial
       }
       if (orderAction) setFocusOrderId(response.result?.order?.id ?? response.result?.id ?? String(payload.orderId ?? ''))
       const messages: Record<string, string> = {

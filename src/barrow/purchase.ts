@@ -1,7 +1,7 @@
 // ORD-007 purchase references: dates are calendar days in the supplier's zone (America/New_York), bounds inclusive.
 import { fail, text, type Actor, type Order } from './model'
 const day = (value: unknown, name: string) => {
- if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) fail('INPUT', `${name} must be a calendar date (YYYY-MM-DD).`, 400)
+ if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T00:00:00Z')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) fail('INPUT', `${name} must be a calendar date (YYYY-MM-DD).`, 400)
  return value
 }
 /** Requested delivery and cancel-after dates are optional; neither may be before today, and cancel-after is on or after the requested date. */
