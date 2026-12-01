@@ -508,6 +508,12 @@
       "name": "0083_order_release_groups.sql",
       "sha256": "77dfb27975386fa5b710fdf11c58cad5260a2128a667f18c184dc84dcd5aef12",
       "sql": "-- Every release position has at most one current order, including after a draft is replaced.\nCREATE UNIQUE INDEX IF NOT EXISTS bw_orders_release_position\nON bw_orders(json_extract(value_json,'$.releaseGroup.id'), json_extract(value_json,'$.releaseGroup.position'))\nWHERE json_extract(value_json,'$.releaseGroup.id') IS NOT NULL\n  AND json_extract(value_json,'$.status') <> 'superseded';\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0084_credit_review_grants.sql",
+      "sha256": "375adf925de6ae86b33fd17a7a8753648c1cd0afcabd8f2235a38115d10d9a1e",
+      "sql": "ALTER TABLE bw_agent_proposal_grants ADD COLUMN credit_review INTEGER NOT NULL DEFAULT 0 CHECK (credit_review IN (0,1));\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

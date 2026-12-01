@@ -72,7 +72,7 @@ const columns: Record<Kind, string[]> = {
  quotemessages: ['id', 'quoteId', 'accountId', 'quoteRevision', 'visibility', 'side', 'authorId', 'authorEmail', 'body', 'createdAt', 'attachmentName', 'attachmentType', 'attachmentBytes', 'attachmentSha256', 'attachmentPath'],
  // ACC-003: one row per bill-to, ship-to or contact record, archived ones included.
  locations: ['id', 'revision', 'accountId', 'kind', 'default', 'archived', 'name', 'line1', 'line2', 'city', 'state', 'zip', 'jurisdiction', 'deliveryInstructions', 'exemptionReference', 'exemptionState', 'email', 'phone', 'role'],
- followups: ['id', 'revision', 'accountId', 'kind', 'sourceId', 'sourcePath', 'title', 'reason', 'priority', 'createdAt', 'ownerId', 'nextContactDate', 'status', 'resolution', 'resolvedBy', 'resolvedAt', 'nextActionDraft', 'contacts', 'plan'],
+ followups: ['id', 'revision', 'accountId', 'kind', 'sourceId', 'sourcePath', 'title', 'reason', 'priority', 'createdAt', 'ownerId', 'nextContactDate', 'status', 'resolution', 'resolvedBy', 'resolvedAt', 'nextActionDraft', 'contacts', 'plan', 'creditReviewDraft'],
  confirmations: ['orderId', 'number', 'stage', 'recordedAt', 'snapshot', 'pdf', 'csv'],
  // ORD-015: published sales-terms versions and the acceptance recorded on each order; the signature image is at signaturePath.
  salesterms: ['series', 'version', 'title', 'contentSha256', 'createdBy', 'createdAt', 'body', 'pdfName', 'pdfBytes', 'pdfSha256', 'pdfPath'],
@@ -103,7 +103,11 @@ export async function commercialExport(env: Bindings, actor: Actor) {
  const entries = financeOnly?[]:await exportEntries(env.DB,actor,ids)
  const locations = (ids.length ? (await env.DB.prepare('SELECT * FROM bw_locations WHERE account_id IN (SELECT value FROM json_each(?)) ORDER BY rowid').bind(JSON.stringify(ids)).all<any>()).results : []).filter(row => !member || member.locations === 'all' || member.rights.includes('administrator') || row.kind === 'ship-to' && member.locations.includes(row.id))
  const audit = supplier(actor)&&!actor.staff ? (await env.DB.prepare("SELECT id,subject_id,actor_id,action,created_at,json_extract(context_json,'$.accountId') AS account_id,json_extract(context_json,'$.orderId') AS order_id,json_extract(context_json,'$.revision') AS revision FROM bw_audit ORDER BY rowid").all<Record<string, string | null>>()).results : undefined
- const followups = supplier(actor) ? (await env.DB.prepare('SELECT id,revision,value_json FROM bw_followups ORDER BY id').all<{id:string;revision:string;value_json:string}>()).results.map(row => ({...JSON.parse(row.value_json),id:row.id,revision:row.revision})).filter(row=>staffTaskAllowed(actor,row)) : undefined
+ const followups = supplier(actor) ? (await env.DB.prepare('SELECT id,revision,value_json FROM bw_followups ORDER BY id').all<{id:string;revision:string;value_json:string}>()).results.map(row => {
+  const {creditReviewDraft,...task}=JSON.parse(row.value_json)
+  const canReadDraft=actor.staff?actor.staff.role==='finance':['owner','admin'].includes(actor.role)
+  return {...task,...(canReadDraft&&creditReviewDraft?{creditReviewDraft:json(creditReviewDraft)}:{}),id:row.id,revision:row.revision}
+ }).filter(row=>staffTaskAllowed(actor,row)) : undefined
  const confirmations = ids.length ? (await env.DB.prepare('SELECT c.* FROM bw_confirmations c JOIN bw_orders o ON o.id=c.order_id WHERE o.account_id IN (SELECT value FROM json_each(?)) ORDER BY c.order_id,c.number').bind(JSON.stringify(ids)).all<any>()).results : []
  // Historical order metadata survives DATA-003 erasure; only extant bytes belong in the download manifest.
  const documentIds = new Set((await env.DB.prepare('SELECT d.order_id FROM bw_order_documents d JOIN bw_orders o ON o.id=d.order_id WHERE o.account_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{order_id:string}>()).results.map(row=>row.order_id))

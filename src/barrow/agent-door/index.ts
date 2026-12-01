@@ -6,6 +6,7 @@ import type { Bindings } from '../../auth.server.ts'
 import { people,localCredential,currentScopes } from './native.ts'
 import { tools } from './tools.ts'
 import { resources } from './records.ts'
+import { creditResolutionTool } from './credit-resolution.ts'
 
 export const notTools=[
  {clauses:['BAR-006','MOB-001'],reason:'screen' as const},
@@ -19,7 +20,7 @@ export function agentDoor(env:Bindings) {
  return createAgentDoor({seed:'barrow',name:'Barrow',specialist:'wholesale account operator',db:env.DB,origin:env.AUTH_ORIGIN,trust,
   erasure:{secret:env.SESSION_SECRET,fenced:(name,args,ctx)=>accountErasureFenced(env,name,args,ctx)},
   capabilities:['tools','policy','pause','audit','idempotency'],
-  people:people(env),tools:[...tools(env),...proposalTools(env)],resources:resources(env),notTools,
+  people:people(env),tools:[...tools(env),...proposalTools(env),creditResolutionTool(env)],resources:resources(env),notTools,
   localCredentials:request=>localCredential(env,request),currentScopes:principal=>currentScopes(env,principal)
   })
 }
