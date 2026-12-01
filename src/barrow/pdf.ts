@@ -23,16 +23,31 @@ export function textPdf(lines: string[]): Uint8Array<ArrayBuffer> {
 }
 
 /** ORD-014: the same Helvetica lines with embedded JPEG product images (DCTDecode), 48 points high, in reading order. */
-export type PdfEntry = string | { image: string }
+export type PdfEntry = string | { image: string; lines?: string[] }
 export function imagePdf(entries: PdfEntry[], images: Map<string, { bytes: Uint8Array; width: number; height: number; components: 1 | 3 }>): Uint8Array<ArrayBuffer> {
  const used = [...new Set(entries.flatMap(entry => typeof entry === 'string' || !images.has(entry.image) ? [] : [entry.image]))]
  const ids = new Map(used.map((key, index) => [key, 4 + index]))
  const pages: string[][] = []
  let ops: string[] = [], y = 738
  const flush = () => { pages.push(ops); ops = []; y = 738 }
+ const line = (text: string, x: number) => { if (y < 54) flush(); ops.push(`BT /F1 10 Tf ${x} ${y} Td (${escape(text)}) Tj ET`); y -= 14 }
  for (const entry of entries) {
-  if (typeof entry === 'string') { if (y < 54) flush(); ops.push(`BT /F1 10 Tf 54 ${y} Td (${escape(entry)}) Tj ET`); y -= 14; continue }
+  if (typeof entry === 'string') { line(entry, 54); continue }
   const image = images.get(entry.image)
+  if (entry.lines) {
+   const blockHeight = Math.max(image ? 48 : 0, entry.lines.length * 14)
+   if (y - blockHeight < 54) flush()
+   const top = y
+   if (image) {
+    const scale = Math.min(72 / image.width, 48 / image.height)
+    const width = Math.max(1, Math.round(image.width * scale)), height = Math.max(1, Math.round(image.height * scale))
+    ops.push(`q ${width} 0 0 ${height} 54 ${y - height + 10} cm /Im${ids.get(entry.image)} Do Q`)
+   }
+   for (const text of entry.lines) line(text, image ? 138 : 54)
+   if (top - y < blockHeight) y = top - blockHeight
+   y -= 6
+   continue
+  }
   if (!image) continue
   const height = 48, width = Math.max(1, Math.min(144, Math.round(height * image.width / image.height)))
   if (y - height < 54) flush()

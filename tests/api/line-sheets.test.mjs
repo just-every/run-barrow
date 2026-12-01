@@ -2,6 +2,92 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {activateStaff,supplierDay} from './harness.mjs';
 import {sheetFixture} from './line-sheet-fixture.mjs';
+import {jpeg,withExif} from '../fixtures/confirmation-image.mjs';
+
+test('CAT-010: private sheet photos stay with the published revision and its recipient',async t=>{
+ const mailFixture=Buffer.from('synthetic-barrow-photo-mail').toString('base64');
+ const f=await sheetFixture(t,{https:true,bindings:{MAIL_WEBHOOK_SECRET:'wh'+'sec_'+mailFixture,MAIL_EVENT_TENANT:'synthetic-barrow-photo-tenant'}}),{h,buyers,skus}=f;
+ const [sku]=skus,media='/api/barrow/catalog-maintenance/images';
+ await h.command('variant.attributes',{revision:null,variants:[{sku,style:'Linen tee',color:'Blue',size:'S'}]});
+ const input={rule:'sku_position',files:[{name:sku+'_1.jpg',base64:withExif.toString('base64')}]};
+ const approval=await h.api(media+'/preview',input);
+ const path=sheet=>'/api/barrow/line-sheets/'+sheet.id;
+ const read=async(sheet,who)=>h.api(path(sheet),undefined,who);
+ const pdf=async(sheet,who)=>Buffer.from(await (await h.request(path(sheet)+'.pdf',who)).arrayBuffer());
+ const photo=async(url,who)=>{
+  const response=await h.request(url,who);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('content-type'),'image/jpeg');
+  assert.equal(response.headers.get('cache-control'),'private, no-store');
+  return Buffer.from(await response.arrayBuffer());
+ };
+ const unapproved=await f.publish(f.cedar,'both');
+ await h.api(media+'/apply',{...input,fingerprint:approval.fingerprint});
+ const published=await f.publish(f.cedar,'both'),other=await f.publish(f.wren,'wholesale');
+ const cedarPage=await read(published,buyers.cedar),wrenPage=await read(other,buyers.wren);
+ const photoUrl=cedarPage.items[0].photoUrl;
+ assert.equal(cedarPage.revision,published.revision);
+ assert.deepEqual([cedarPage.items[0].unitCents,wrenPage.items[0].unitCents],[1201,1303]);
+ assert.equal(cedarPage.items[1].photoUrl,undefined);
+ assert.equal((await read(unapproved,buyers.cedar)).items[0].photoUrl,undefined);
+ assert.deepEqual(await photo(photoUrl,buyers.cedar),jpeg);
+ assert.deepEqual(await photo(wrenPage.items[0].photoUrl,buyers.wren),jpeg);
+ const manager=await activateStaff(h,'line-sheet-manager@example.test',{role:'sales-manager',accounts:['cedar'],warehouses:[],reports:[],discountLimitCents:0,stockExceptionLimitCents:0});
+ assert.deepEqual(await photo(photoUrl,manager.who),jpeg);
+ assert.equal((await h.request(wrenPage.items[0].photoUrl,manager.who)).status,404);
+ for(const [who,status] of [[buyers.wren,404],[{as:''},401]])assert.equal((await h.request(photoUrl,who)).status,status);
+ const grant=await h.api('/api/barrow/agent-token',{});
+ assert.equal((await h.request(photoUrl,{as:'',headers:{authorization:'Bearer '+grant.token}})).status,403);
+ assert.equal((await h.request(path(published)+'/photos/1',buyers.cedar)).status,404);
+ const originalPdf=await pdf(published,buyers.cedar),wrenPdf=await pdf(other,buyers.wren);
+ assert.ok(originalPdf.includes(jpeg)&&originalPdf.includes('USD 12.01')&&!originalPdf.includes('CAD 13.03'));
+ assert.ok(wrenPdf.includes(jpeg)&&wrenPdf.includes('CAD 13.03')&&!wrenPdf.includes('USD 12.01'));
+ assert.ok(!(await pdf(unapproved,buyers.cedar)).includes('/Subtype /Image'));
+
+ const replacement=Buffer.from(jpeg);replacement[replacement.indexOf(Buffer.from([0xff,0xdb]))+5]+=1;
+ const attributes=await h.api('/api/barrow/variant-attributes');
+ await h.command('variant.image',{revision:attributes.revision,sku,contentBase64:replacement.toString('base64')});
+ const newer=await f.publish(f.cedar,'both'),newPage=await read(newer,buyers.cedar);
+ assert.deepEqual(await photo(newPage.items[0].photoUrl,buyers.cedar),replacement);
+ assert.ok((await pdf(newer,buyers.cedar)).includes(replacement));
+ assert.deepEqual(await read(published,buyers.cedar),cedarPage);
+ assert.deepEqual(await photo(photoUrl,buyers.cedar),jpeg);
+ assert.deepEqual(await pdf(published,buyers.cedar),originalPdf);
+
+ const campaign=await h.command('campaign.save',{name:'Private spring photos',subject:'Your spring selection',message:'Open your account’s spring line sheet.',source:{kind:'sheet',id:published.id},filters:{accountIds:['cedar']}});
+ const sent=await h.command('campaign.send',{id:campaign.id,revision:campaign.revision});
+ const [delivery]=sent.deliveries;
+ assert.equal(delivery.status,'accepted');
+ const deliveryPath='/api/barrow/campaign-deliveries/'+delivery.id;
+ const campaignSheet=await h.api(deliveryPath,undefined,buyers.cedar),campaignPhoto=campaignSheet.items[0].photoUrl;
+ assert.equal(campaignSheet.items[0].unitCents,1201);
+ assert.deepEqual(await photo(campaignPhoto,buyers.cedar),jpeg);
+ assert.ok(Buffer.from(await (await h.request(deliveryPath+'.pdf',buyers.cedar)).arrayBuffer()).includes(jpeg));
+ assert.ok(Buffer.from(h.mail.deliveries.find(row=>row.message.subject===campaign.subject).message.attachments[0].content,'base64').includes(jpeg));
+ assert.equal((await h.request(campaignPhoto,buyers.wren)).status,404);
+ // Even another current purchaser at the same company cannot use a forwarded campaign photo or PDF.
+ const secondEmail='line-sheet-purchaser@example.test',second={as:await h.signIn(secondEmail)};
+ await h.command('company.invite',{accountId:'cedar',email:secondEmail,name:'Second purchaser',policy:{rights:['purchaser'],locations:'all',perOrderLimitCents:null,approvalLimitCents:null},reason:'Invite a second company purchaser.'});
+ const invite=h.mail.requests.findLast(r=>r.message.to.includes(secondEmail)&&r.message.text.includes('companyInvitation')).message;
+ const invitation=new URL(invite.text.match(/https?:\/\/\S+/)[0]);
+ await h.command('company.accept',{invitationId:invitation.searchParams.get('companyInvitation'),token:invitation.searchParams.get('companyToken')},second);
+ assert.deepEqual(await photo(photoUrl,second),jpeg);
+ assert.equal((await h.request(campaignPhoto,second)).status,404);
+ assert.equal((await h.request(path(campaignSheet)+'.pdf',second)).status,404);
+ assert.ok(!(await h.api('/api/barrow/line-sheets?accountId=cedar',undefined,second)).sheets.some(sheet=>sheet.id===campaignSheet.id));
+ for(const [sheet,url] of [[published,photoUrl],[campaignSheet,campaignPhoto]]){
+  await h.command('sheet.revoke',{sheetId:sheet.id,revision:sheet.revision});
+  assert.equal((await h.request(url,buyers.cedar)).status,404);
+  assert.equal((await h.request(path(sheet)+'.pdf',buyers.cedar)).status,404);
+ }
+ assert.equal((await h.request(deliveryPath+'.pdf',buyers.cedar)).status,404);
+ assert.deepEqual(await photo(newPage.items[0].photoUrl,buyers.cedar),replacement);
+
+ const fromProducts=await h.command('campaign.save',{name:'Current spring photo',subject:'Current spring selection',message:'Open the current spring selection.',source:{kind:'products'},lines:[{sku,quantity:1}],season:'Spring',shipStart:'2027-03-01',shipEnd:'2027-03-31',filters:{accountIds:['wren']}});
+ const current=await h.command('campaign.send',{id:fromProducts.id,revision:fromProducts.revision});
+ const currentSheet=await read({id:current.deliveries[0].sheet_id},buyers.wren);
+ assert.deepEqual(await photo(currentSheet.items[0].photoUrl,buyers.wren),replacement);
+});
 
 test('recipient seasonal sheets retain exact variants, columns, ship windows and revision, and revocation closes every sheet door',async t=>{
  const f=await sheetFixture(t),{h,sheet,other,buyers}=f;

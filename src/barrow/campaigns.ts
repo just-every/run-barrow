@@ -10,7 +10,7 @@ import { readList } from './lists'
 import { catalogue } from './pier'
 import { now } from './clock'
 import { currentReps, supplierToday } from './rep-scope'
-import { sheetDownload, sheetDocument, storedSheet, type Sheet } from './line-sheets'
+import { sheetDownload, sheetDocument, sheetPhotoGuards, snapshotSheetPhotos, storedSheet, type Sheet } from './line-sheets'
 import { operatorMail } from '../mail.server.mjs'
 import { reportSuppressed } from './report-access'
 import { observeMailConfiguration } from './quote-mail-config'
@@ -134,7 +134,7 @@ export async function campaignCommand(env:Bindings,actor:Actor,type:string,p:any
  if(campaign.revision!==p.revision||campaign.restored)fail('CHANGED','Refresh this native campaign; restored campaigns cannot send.')
  if(type==='campaign.test'){
   const selected=await account(env.DB,actor,text(p.accountId,'Test price account'))
-  const preview=await makeSheet(env,actor,campaign,selected)
+  const preview=await makeSheet(env,actor,campaign,selected,await campaignPhotos(env.DB,campaign))
   const result=await sendMessage(env,actor,campaign,{id:crypto.randomUUID(),sheet:preview,email:actor.email},true)
   await commit(env.DB,actor,[audit(env.DB,actor,campaign.id,'campaign.tested',{revision:campaign.revision,source:type,reason:'Self-only test outcome: '+result.status+'; campaign delivery totals unchanged.'})]);return {status:result.status}
  }
@@ -159,25 +159,30 @@ async function campaignProfile(env:Bindings,actor:Actor,campaign:any,selected:Ac
  if((context.selected.buyingProfile?.brandId??undefined)!==(template.brandId??undefined))fail('SELLER_MIX','Every recipient must keep the source brand and legal seller.')
  return context
 }
-async function makeSheet(env:Bindings,actor:Actor,campaign:any,selected:Account):Promise<Sheet>{
+async function campaignPhotos(db:D1Database,campaign:any):Promise<Sheet['imageRefs']>{
+ const {imageRefs,skus}=campaign.template
+ return imageRefs??snapshotSheetPhotos(db,skus)
+}
+async function makeSheet(env:Bindings,actor:Actor,campaign:any,selected:Account,imageRefs:Sheet['imageRefs']):Promise<Sheet>{
  const template=campaign.template,today=supplierDate(await now()),context=await campaignProfile(env,actor,campaign,selected)
  selected=context.selected
  const live=await catalogue(env,selected)
  if(template.skus.some((sku:string)=>!live.items.some(i=>i.sku===sku)))fail('ASSORTMENT','A source SKU is unavailable for this recipient; review their assortment before sending.')
- return {...template,...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id:crypto.randomUUID(),revision:crypto.randomUUID(),accountId:selected.id,state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:selected.value.priceRevisions?.filter(r=>r.effectiveFrom<=today).at(-1)?.effectiveFrom,currency:live.currency,items:live.items.filter(i=>template.skus.includes(i.sku)),campaignId:campaign.id,suggestions:campaign.suggestions}
+ return {...template,...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),imageRefs,id:crypto.randomUUID(),revision:crypto.randomUUID(),accountId:selected.id,state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:selected.value.priceRevisions?.filter(r=>r.effectiveFrom<=today).at(-1)?.effectiveFrom,currency:live.currency,items:live.items.filter(i=>template.skus.includes(i.sku)),campaignId:campaign.id,suggestions:campaign.suggestions}
 }
 async function freezeCampaign(env:Bindings,actor:Actor,campaign:any){
  const f=campaign.segmentId?(await segment(env,actor,campaign.segmentId)).filters:campaign.filters
- const resolved=await audience(env,actor,f),stamp=(await now()).toISOString()
+ const resolved=await audience(env,actor,f),stamp=(await now()).toISOString(),imageRefs=await campaignPhotos(env.DB,campaign)
  const statements:D1PreparedStatement[]=[]
  for(const {account:selected,person} of resolved.recipients){
   if(await env.DB.prepare('SELECT id FROM bw_campaign_deliveries WHERE campaign_id=? AND recipient_id=?').bind(campaign.id,person.id).first())continue
   let recipientProfile:Awaited<ReturnType<typeof campaignProfile>>
   try{recipientProfile=await campaignProfile(env,{id:person.id,email:person.email,version:person.version,role:'member',agent:false},campaign,selected)}catch{resolved.excluded.push({accountId:selected.id,buyerId:person.id,name:selected.value.name,reason:'buying profile not approved or not mapped for this recipient'});continue}
-  const sheet=await makeSheet(env,actor,campaign,selected),id=crypto.randomUUID()
+  const sheet=await makeSheet(env,actor,campaign,selected,imageRefs),id=crypto.randomUUID()
   const suppressed=await campaignSuppressed(env,person.email)
   statements.push(recipientProfile.guard,env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(sheet.id,selected.id,JSON.stringify(sheet),sheet.revision),env.DB.prepare('INSERT INTO bw_campaign_deliveries(id,campaign_id,account_id,recipient_id,recipient_version,sheet_id,status,reason,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,campaign.id,selected.id,person.id,person.version,sheet.id,suppressed?'suppressed':'queued',suppressed?'terminal address suppression':null,stamp))
  }
+ if(statements.length)statements.unshift(...sheetPhotoGuards(env.DB,imageRefs))
  const {id,revision,createdBy,state,restored,...value}=campaign
  statements.push(env.DB.prepare("UPDATE bw_campaigns SET value_json=?,state='sent' WHERE id=? AND revision=? AND restored=0").bind(JSON.stringify({...value,excluded:resolved.excluded}),id,revision),changed(env.DB),audit(env.DB,actor,id,'campaign.sent',{revision,source:'campaign.send',reason:'Resolved current approved buyers; existing recipient identities are never queued twice.'}))
  await write(env,actor,statements)
@@ -213,11 +218,19 @@ export async function dispatchCampaigns(env:Bindings){
  for(const row of due){const actor=await campaignActor(env,row.created_by);if(!actor){await env.DB.prepare("UPDATE bw_campaigns SET state='withdrawn' WHERE id=?").bind(row.id).run();continue}try{await freezeCampaign(env,actor,parse(row))}catch{await env.DB.prepare("UPDATE bw_campaigns SET state='needs review' WHERE id=?").bind(row.id).run()}}
  await dispatchCampaignDeliveries(env)
 }
-export async function campaignRecipient(env:Bindings,actor:Actor,id:string){
- requirePerson(actor)
- const d=await env.DB.prepare('SELECT d.*,c.restored FROM bw_campaign_deliveries d JOIN bw_campaigns c ON c.id=d.campaign_id WHERE d.id=?').bind(id).first<any>()
+async function recipientDelivery(env:Bindings,actor:Actor,d:any){
  if(!d||d.recipient_id!==actor.id||d.recipient_version!==actor.version||d.restored||supplier(actor)||!['accepted','delivered','opened','clicked'].includes(d.status)||await campaignSuppressed(env,actor.email))campaignMissing()
  const a=await account(env.DB,actor,d.account_id);if((a.value.lifecycle??'active')!=='active')campaignMissing()
+ return d
+}
+const deliveryQuery='SELECT d.*,c.restored FROM bw_campaign_deliveries d JOIN bw_campaigns c ON c.id=d.campaign_id'
+export async function requireCampaignSheetRecipient(env:Bindings,actor:Actor,campaignId:string,sheetId:string){
+ const delivery=await env.DB.prepare(deliveryQuery+' WHERE d.campaign_id=? AND d.recipient_id=? AND d.sheet_id=?').bind(campaignId,actor.id,sheetId).first()
+ await recipientDelivery(env,actor,delivery)
+}
+export async function campaignRecipient(env:Bindings,actor:Actor,id:string){
+ requirePerson(actor)
+ const d=await recipientDelivery(env,actor,await env.DB.prepare(deliveryQuery+' WHERE d.id=?').bind(id).first())
  await storedSheet(env,actor,d.sheet_id)
  return d
 }

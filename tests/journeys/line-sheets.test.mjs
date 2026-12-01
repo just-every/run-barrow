@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {chromium,expect} from '@playwright/test';
 import {sheetFixture,csvRows} from '../api/line-sheet-fixture.mjs';
+import {jpeg,withExif} from '../fixtures/confirmation-image.mjs';
 import {captureRegionWidths,signedContext} from './browser-helpers.mjs';
 async function app(page,h) {
  await page.goto(h.origin+'/app');
@@ -16,6 +17,9 @@ const shot=(page,region,name)=>captureRegionWidths(page,region,name);
 
 test('supplier publishes recipient-priced seasonal matrices and two buyers order exact size runs on phones, download their own documents, and see a revoked share refused at desktop and phone',async t=>{
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers}=f;
+ const [photoSku]=f.skus;
+ const variants=await h.command('variant.attributes',{revision:null,variants:[{sku:photoSku,style:'Linen tee',color:'Blue',size:'S'}]});
+ await h.command('variant.image',{revision:variants.revision,sku:photoSku,contentBase64:withExif.toString('base64')});
  const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
  const owner=await signedContext(browser,h);t.after(()=>owner.close());const page=await owner.newPage();await app(page,h);
  // Retail editing and per-document preferences are actual form controls.
@@ -40,14 +44,18 @@ test('supplier publishes recipient-priced seasonal matrices and two buyers order
   if(key==='wren'){await expect(buyerPage.getByText('CAD 13.03',{exact:false}).first()).toBeVisible();await shot(buyerPage,buyerPage.locator('.br-pad'),'sheet-cad-catalog');await shot(buyerPage,buyerPage.locator('.br-footer'),'sheet-currency-footer');}
   await buyerPage.getByRole('button',{name:'Line sheets',exact:true}).click();await buyerPage.getByRole('button',{name:key==='cedar'?/Spring for Cedar/:/Spring collection/}).first().click();
   const card=buyerPage.getByRole('article',{name:'Published line sheet',exact:true});await card.getByRole('heading').waitFor();await expect(card).toContainText(code);await expect(card).toContainText(key==='cedar'?'MSRP USD 24.02':'Wholesale CAD 13.03');if(key==='wren')await expect(card).not.toContainText('MSRP');
+  const product=card.locator(`[data-sku="${photoSku}"]`),image=product.getByRole('img',{name:`Product photo for ${photoSku}`});
+  await expect(product).toContainText(key==='cedar'?'Wholesale USD 12.01':'Wholesale CAD 13.03');
+  await image.scrollIntoViewIfNeeded();await expect(image).toBeVisible();await expect.poll(()=>image.evaluate(node=>node.naturalWidth)).toBe(4);
   await shot(buyerPage,card,`sheet-${key}-matrix`);await buyerPage.setViewportSize({width:390,height:1000});
+  await expect(image).toBeVisible();
   await card.getByRole('spinbutton',{name:'One full size run pack count',exact:true}).fill('1');await card.getByRole('button',{name:'Preview sheet cart',exact:true}).click();
   const preview=card.getByRole('region',{name:'Line-sheet cart preview',exact:true});await expect(preview).toContainText(`Wholesale total ${code} ${(total/100).toFixed(2)}`);await preview.getByLabel('PO reference',{exact:true}).fill(`synthetic-barrow-phone-${key}`);await shot(buyerPage,preview,`sheet-${key}-cart-preview`);
   await buyerPage.setViewportSize({width:390,height:1000});const [preparedResponse]=await Promise.all([buyerPage.waitForResponse(r=>r.url().endsWith('/api/barrow/commands')&&r.request().postDataJSON()?.type==='order.prepare'),preview.getByRole('button',{name:'Prepare sheet order',exact:true}).click()]);assert.equal(preparedResponse.status(),200,JSON.stringify(await preparedResponse.json()));
   const orderCard=buyerPage.locator('article.br-order').filter({hasText:`synthetic-barrow-phone-${key}`});await orderCard.waitFor();await expect(orderCard).toContainText(`${code} ${(total/100).toFixed(2)}`);
   await orderCard.getByRole('button',{name:'Submit for supplier review',exact:true}).click();await expect(orderCard.locator('.br-status').first()).toHaveText('submitted');await orderCard.getByText('Order confirmations',{exact:true}).click();await orderCard.getByRole('link',{name:'Download confirmation 1 PDF',exact:true}).waitFor();await shot(buyerPage,orderCard,`sheet-${key}-submitted-order`);
   const orders=(await h.api('/api/barrow/orders/history?accountId='+key)).orders,order=orders.find(o=>o.reference===`synthetic-barrow-phone-${key}`);assert.equal(order.totalCents,total);assert.deepEqual(order.lines.map(l=>l.quantity),[1,1,1]);
-  const pdf=await(await context.request.get(h.origin+`/api/barrow/line-sheets/${s.id}.pdf`)).text();assert.equal(pdf.includes('MSRP'),key==='cedar');
+  const pdf=await(await context.request.get(h.origin+`/api/barrow/line-sheets/${s.id}.pdf`)).body();assert.equal(pdf.includes('MSRP'),key==='cedar');assert.ok(pdf.includes(jpeg));
   const csv=csvRows(await(await context.request.get(h.origin+`/api/barrow/orders/${order.id}/confirmations/1.csv`)).text());assert.equal(csv.rows[0].currency,code);assert.equal(csv.header.includes('msrp_cents'),key==='cedar');
   if(key==='wren'){
    await orderCard.getByRole('button',{name:'Reorder selected lines',exact:true}).click();const dialog=buyerPage.getByRole('dialog',{name:`Reorder ${order.id}`,exact:true});await dialog.getByRole('button',{name:'Compare current terms',exact:true}).click();await expect(dialog.getByRole('heading',{name:'Current comparison',exact:true})).toBeVisible();await expect(dialog).toContainText('CAD 43.09');await shot(buyerPage,dialog.getByRole('region',{name:'Reorder difference summary',exact:true}),'sheet-cad-reorder');await dialog.getByRole('button',{name:'Cancel',exact:true}).click();

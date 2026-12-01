@@ -40,7 +40,7 @@ import {agentProposalCommand,listAgentProposals} from './agent-proposals'
 import {createProposalGrant,readProposalGrant,revokeProposalGrant} from './proposal-grants'
 import { readWebhooks,webhookCommand,webhookHistory } from './webhooks'
 import { importPriceBook, priceBookCsv } from './price-books'
-import { listSheets, readSheet, sheetDownload, sheetCommand } from './line-sheets'
+import { listSheets, readSheet, sheetDownload, sheetCommand, sheetPhoto } from './line-sheets'
 import { requestLimit } from './request-limits'
 import { erasureRestoreResponse, requireArchiveJournal, exportIndependentJournal, attachIndependentJournal, initializeIndependentJournal } from './erasure-journal'
 import { previewAccountErasure, executeAccountErasure } from './account-erasure'
@@ -240,6 +240,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(campaignBuyer&&request.method==='GET'){const d=await campaignRecipient(env,actor,campaignBuyer[1]);if(campaignBuyer[2])return sheetDownload(env,actor,d.sheet_id,campaignBuyer[2] as 'pdf'|'xlsx');return json({...await readSheet(env,actor,d.sheet_id),campaignDeliveryId:d.id})}
   if(path==='/api/barrow/line-sheets'&&request.method==='GET')return json(await listSheets(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'')
+  const sheetPhotoRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)\/photos\/(0|[1-9][0-9]?)$/.exec(path)
+  if(sheetPhotoRoute&&request.method==='GET')return await sheetPhoto(env,actor,sheetPhotoRoute[1],Number(sheetPhotoRoute[2]))
   const sheetRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)(?:\.(pdf|csv))?$/.exec(path)
   if(sheetRoute&&request.method==='GET')return sheetRoute[2]?await sheetDownload(env,actor,sheetRoute[1],sheetRoute[2] as 'pdf'|'csv'):json(await readSheet(env,actor,sheetRoute[1]))
   if(path==='/api/barrow/storefront/settings' && request.method==='GET') return json(await storefrontSettings(env.DB,actor))
