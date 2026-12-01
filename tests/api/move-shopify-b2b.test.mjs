@@ -50,6 +50,10 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   assert.equal(responses[0].id, responses[1].id);
   assert.deepEqual(responses.map(row => row.replayed).sort(), [false, true]);
   assert.equal((await h.api(door + '/apply', approval)).replayed, true);
+  const repeatedPreview = await h.api(door + '/preview', input);
+  const repeated = await h.api(door + '/apply', approve(input, repeatedPreview));
+  assert.equal(repeated.id, responses[0].id);
+  assert.equal(repeated.replayed, true);
   const revisedExport = { ...input, file: { ...file, name: 'customers_export_2.csv' } };
   const revisedPreview = await h.api(door + '/preview', revisedExport);
   assert.deepEqual(revisedPreview.planned, { accounts: 0, preserved: 3, shipTos: 0 });
@@ -74,6 +78,26 @@ test('Shopify B2B CSV reviews profiles, creates held accounts once and leaves ac
   assert.equal(h.mail.deliveries.length, 0);
   assert.equal(exported.sourceimports.length, 2);
   assert.doesNotMatch(JSON.stringify(exported.sourceimports), /jules@|2026-08-19|Dock B/);
+
+  const unrelated = await h.command('account.save', {
+    id: 'unrelated-trade', value: { name: 'Juniper Cabinet', email: 'buyer@juniper-cabinet.example',
+      pierCustomerId: 'pier-juniper-cabinet', termsDays: 30, minimumCents: 0, prices: [] },
+  });
+  const buyer = { as: await h.signIn(unrelated.value.email) };
+  const buyerState = await h.api('/api/barrow/state', undefined, buyer);
+  assert.deepEqual(buyerState.accounts.map(account => account.id), [unrelated.id]);
+  await h.api('/api/barrow/accounts/by-id/' + cedre.id, undefined, { ...buyer, status: 404 });
+  await h.api('/api/barrow/locations?accountId=' + cedre.id, undefined, { ...buyer, status: 404 });
+  assert.equal((await h.request('/api/barrow/export/sourceimports.csv', buyer)).status, 403);
+
+  await h.command('account.erase', { accountId: cedre.id, confirm: 'ERASE' });
+  const refused = await h.api(door + '/apply', approval, { status: 409 });
+  assert.match(refused.error.message, /custody was erased/);
+  const erasedSource = await h.api(door + '/preview', input);
+  assert.match(erasedSource.errors.join('\n'), /Row 2.*custody was erased/);
+  const otherCompany = await h.api(door + '/preview', { ...input, selections: [input.selections[1]] });
+  assert.equal(otherCompany.matches, true);
+  assert.deepEqual(otherCompany.planned, { accounts: 0, preserved: 1, shipTos: 0 });
 });
 
 test('Shopify B2B move-in refuses ambiguous rows, other companies’ identities and approvals from a different installation', async t => {

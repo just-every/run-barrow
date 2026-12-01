@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "c4d436e6596b30f4b1be92d4d2f48671267073d2bf50d9a3fce3e936277238f6",
+      "sha256": "ea0c755543035986d1387ec5d36d9dcb77485a694f6485647d8fd4643b441221",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -2403,7 +2403,7 @@
       "executable": false
     },
     "src/barrow/imports/shopify-b2b.ts": {
-      "sha256": "c4f92ee55c1706805d4f3242a05c556c3b855a07647e99566d7877cb481fe6ac",
+      "sha256": "f654c4b43f01d53c1178c3a0ad61105c6099beb71eab052deb3f9c4ebc4e8a57",
       "executable": false
     },
     "src/barrow/imports/sparklayer.ts": {
@@ -2811,7 +2811,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "64fd17e7d978834ca86cab2e5d11aa66439e6369c881575342e59230b5553b4a",
+      "sha256": "59830c6cb7e3a18a47cfc0180bc2d7d91df195163eb2dfb5555bbdf1506dd542",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -3148,6 +3148,10 @@
     },
     "src/barrow/ui/shipping-settings.tsx": {
       "sha256": "328adb78e3e104e125fdd85c2109a2ac65da02648d801d69c144dc746518422b",
+      "executable": false
+    },
+    "src/barrow/ui/shopify-b2b.tsx": {
+      "sha256": "1f7d7e50d91fdd392440ec068d880814095293c63ecf5bc53365eb4022ff149c",
       "executable": false
     },
     "src/barrow/ui/staff-members.tsx": {
@@ -6147,7 +6151,7 @@
       "executable": false
     },
     "tests/api/move-shopify-b2b.test.mjs": {
-      "sha256": "6598d18c91cffbd536785f373bee29479e917116fbe5812d554d28e0e8597071",
+      "sha256": "b530199e43d965c9bf52b075f659da494f555b854175ef0322732888ce2b9d0b",
       "executable": false
     },
     "tests/api/move-sparklayer.test.mjs": {
@@ -6484,6 +6488,10 @@
     },
     "tests/journeys/move-nuorder.test.mjs": {
       "sha256": "af06c24f8aab35fc3ac10c251625d90c533ca8ef487b0573fa3c7ab41c2c3c02",
+      "executable": false
+    },
+    "tests/journeys/move-shopify-b2b.test.mjs": {
+      "sha256": "b84f3342bec6577cb103c28cbc9e2499595ae33975d406cc7305f543969a26c9",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {

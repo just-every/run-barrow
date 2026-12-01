@@ -31,6 +31,7 @@ import { applicationAccess } from '../application-access'
 import { Applications } from './applications'
 import { ApplicationRules } from './application-rules'
 import { ApprovalNotices } from './approval-notices'
+import { ShopifyB2BMoveIn } from './shopify-b2b'
 import { Visits } from './visits'
 import { UsageAcceptance, UsagePublisher } from './usage-terms'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -248,6 +249,7 @@ export function BarrowApp() {
           {activeTab === 'Orders' && <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>}
           {activeTab === 'Orders' && !supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
           {activeTab === 'Settings' && supplier && <OrderNoticePreferences/>}
+          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <ShopifyB2BMoveIn reload={reload} />}
           {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} />}
           {activeTab === 'Orders' && (legacySupplier||staffSelling||!staff&&purchasing) && <Quotes canApproveDiscount={legacySupplier||staff?.role==='sales-manager'} discountLimitCents={staff?.discountLimitCents} canQuoteDelivery={legacySupplier||staff?.role==='sales-manager'} canPurchase={legacySupplier||staffSelling||Boolean(state.actor.company?.rights.includes('purchaser'))} supplier={supplier} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}

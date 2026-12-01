@@ -136,6 +136,29 @@ lane; the integrating parent owns the targeted real-D1 and transport checks.
 
 Account price books use USD integer cents; the catalog API labels that currency and each new order snapshots it. CSV amounts are not converted. Legacy order records retain their recorded currency (AUD when the old record has no currency field), including after restore.
 
+## Shopify B2B customers
+
+In Shopify admin, open **Customers**, filter the segment with
+`companies IS NOT NULL`, and export the matching customers as **Plain CSV file**.
+Keep the exported column names and UTF-8 encoding. [Shopify’s export guide](https://help.shopify.com/en/manual/customers/import-export-customers)
+and [B2B segment filter reference](https://help.shopify.com/en/manual/customers/customer-segmentation/reference-guide/shopify-segments#companies)
+show the export and filter.
+
+In Barrow, sign in as owner and open **Move in → Shopify B2B customers**. Enter
+the source store’s `myshopify.com` domain, upload the CSV and select **Read
+customer CSV**. Choose one primary profile per company. Confirm its company
+name and enter the numeric company ID from Shopify’s company page and the exact
+customer ID from Pier. Select the US default address as a ship-to if you have
+confirmed its purpose. Preview the account mappings and skipped rows, enter a
+reason, then apply the reviewed fingerprint.
+
+New accounts are on hold in USD for review of terms, prices and invitations.
+The store and Shopify company ID identify each account, and reapplying preserves
+existing records. Resolve duplicate or missing email rows in Shopify or leave
+them unselected. The owner’s audit and source-import record retain the approved
+plan and file digest. Files can contain up to 500 rows and 256 KiB, with up to 25
+selected profiles per review.
+
 ## NuORDER reviewed source batch
 
 The owner selects **NuORDER** in the existing Move in manifest form. The native

@@ -16,7 +16,7 @@ type Selection = { row: number; companyId: string; pierCustomerId: string; shipT
 export type ShopifyB2BInput = { shop: string; file: { name: string; csv: string }; selections: Selection[] }
 type PlannedAccount = { row: number; id: string; value: AccountValue; shipTo?: LocationValue }
 type Target = { id: string; value_json: string; revision: string }
-type Receipt = { id: string; actor_id: string; source_json: string; report_json: string }
+type Receipt = { id: string; fingerprint: string; actor_id: string; source_json: string; report_json: string }
 
 const hash = (value: Json) => sha256(canonicalJson(value))
 const importedAccountId = (shop: string, companyId: string) => `shopify-${hash([shop, companyId]).slice(0, 40)}`
@@ -75,24 +75,28 @@ function readSource(input: ShopifyB2BInput) {
 // predicates in the write batch so a concurrent native edit cannot claim either.
 const occupied = `
   EXISTS(SELECT 1 FROM bw_accounts
-    WHERE id<>? AND (lower(trim(json_extract(value_json,'$.email')))=? OR json_extract(value_json,'$.pierCustomerId')=?))
-  OR EXISTS(SELECT 1 FROM oa_operators WHERE lower(trim(email))=?)
-  OR EXISTS(SELECT 1 FROM bw_company_members WHERE email_key=?)
-  OR EXISTS(SELECT 1 FROM bw_company_invites WHERE email_key=? AND status IN ('requested','collision'))`
+    WHERE id<>incoming.id AND (lower(trim(json_extract(value_json,'$.email')))=incoming.email
+      OR json_extract(value_json,'$.pierCustomerId')=incoming.pier))
+  OR EXISTS(SELECT 1 FROM oa_operators WHERE lower(trim(email))=incoming.email)
+  OR EXISTS(SELECT 1 FROM bw_company_members WHERE email_key=incoming.email)
+  OR EXISTS(SELECT 1 FROM bw_company_invites WHERE email_key=incoming.email AND status IN ('requested','collision'))`
 const retired = `EXISTS(SELECT 1 FROM bw_platform_imports p,json_each(p.scope_json) scope
-  WHERE p.system=? AND p.source_json='{}' AND scope.value=?)`
-const identityArgs = ({ id, value }: PlannedAccount) => [id, value.email, value.pierCustomerId, value.email, value.email, value.email]
+  WHERE p.system='${system}' AND p.source_json='{}' AND scope.value=incoming.id)`
+const identities = `incoming AS (
+  SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.email') AS email,
+    json_extract(value,'$.pier') AS pier, json_extract(value,'$.previous.revision') AS revision,
+    json_extract(value,'$.previous.value_json') AS value_json
+  FROM json_each(?)
+)`
+const identityJson = (accounts: Array<PlannedAccount & { previous?: Target | null }>) =>
+  JSON.stringify(accounts.map(({ id, value, previous }) => ({ id, email: value.email, pier: value.pierCustomerId, previous })))
 
 async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof readSource>) {
   const { shop, rows, selected, conflicting, manifestHash } = source
   const errors: string[] = []
-  const plan: Array<PlannedAccount & { previous: Target | null }> = []
+  const candidates: PlannedAccount[] = []
   const companies = new Set<string>()
   const pierIds = new Set<string>()
-  // Historical account emails may predate the native normalized email key.
-  const accountEmails = selected.size
-    ? (await db.prepare("SELECT id, json_extract(value_json,'$.email') AS email FROM bw_accounts").all<{ id: string; email: string }>()).results
-    : []
   const reviewedRows = rows.map(row => ({
     ...row,
     issue: row.duplicateOf ? `Duplicate of row ${row.duplicateOf}.`
@@ -124,31 +128,51 @@ async function prepare(db: D1Database, actor: Actor, source: ReturnType<typeof r
           fail('IMPORT_SHOPIFY', 'A native ship-to requires a US default address.', 400)
         shipTo = locationValue('ship-to', { ...row.address, name: 'Shopify default address' })
       }
-      const account = { row: row.row, id, value, ...(shipTo ? { shipTo } : {}) }
-      const [previous, conflicts] = await Promise.all([
-        db.prepare('SELECT id,value_json,revision FROM bw_accounts WHERE id=?').bind(id).first<Target>(),
-        db.prepare(`SELECT (${occupied}) AS occupied, (${retired}) AS retired`)
-          .bind(...identityArgs(account), system, id).first<{ occupied: number; retired: number }>(),
-      ])
-      if (conflicts?.retired) fail('IMPORT_SHOPIFY', 'The previous source custody was erased.')
-      if (previous) {
-        const native: AccountValue = JSON.parse(previous.value_json)
-        if (native.providerReferences?.[system] !== value.providerReferences?.[system] || native.lifecycle === 'closed'
-          || native.email !== value.email || native.pierCustomerId !== value.pierCustomerId)
-          fail('IMPORT_SHOPIFY', 'This Shopify company is already linked or closed. Review the existing account in Barrow.')
-      } else if (conflicts?.occupied || accountEmails.some(native => native.id !== id && companyEmail(native.email) === value.email)) {
-        fail('IMPORT_SHOPIFY', 'This email or Pier customer is already in use. Review it in Barrow before importing.')
-      }
       companies.add(companyId)
       pierIds.add(pierCustomerId)
-      plan.push({ ...account, previous })
+      candidates.push({ row: row.row, id, value, ...(shipTo ? { shipTo } : {}) })
     } catch (error) {
       if (!(error instanceof Error) || !('code' in error)) throw error
       errors.push(`Row ${row.row}: ${error.message}`)
     }
   }
+
+  const plan: Array<PlannedAccount & { previous: Target | null }> = []
+  if (candidates.length) {
+    const [targets, nativeEmails] = await Promise.all([
+      db.prepare(`WITH ${identities}
+        SELECT incoming.id, target.value_json, target.revision, (${occupied}) AS occupied, (${retired}) AS retired
+        FROM incoming LEFT JOIN bw_accounts target ON target.id=incoming.id`)
+        .bind(identityJson(candidates)).all<{ id: string; value_json: string | null; revision: string | null; occupied: number; retired: number }>(),
+      // Older native account emails can predate the company email normalization.
+      db.prepare("SELECT id, json_extract(value_json,'$.email') AS email FROM bw_accounts").all<{ id: string; email: string }>(),
+    ])
+    const byId = new Map(targets.results.map(target => [target.id, target]))
+    const nativeKeys = new Set(nativeEmails.results.map(native => companyEmail(native.email)))
+    for (const candidate of candidates) {
+      const { id, value, row } = candidate
+      const target = byId.get(id)!
+      const previous = target.value_json !== null ? { id, value_json: target.value_json, revision: target.revision! } : null
+      if (previous) {
+        const native: AccountValue = JSON.parse(previous.value_json)
+        if (native.providerReferences?.[system] !== value.providerReferences?.[system] || native.lifecycle === 'closed'
+          || native.email !== value.email || native.pierCustomerId !== value.pierCustomerId) {
+          errors.push(`Row ${row}: This Shopify company is already linked or closed. Review the existing account in Barrow.`)
+          continue
+        }
+      } else if (target.retired) {
+        errors.push(`Row ${row}: The previous source custody was erased.`)
+        continue
+      } else if (target.occupied || nativeKeys.has(value.email)) {
+        errors.push(`Row ${row}: This email or Pier customer is already in use. Review it in Barrow before importing.`)
+        continue
+      }
+      plan.push({ ...candidate, previous })
+    }
+  }
   const accounts = plan.map(({ row, id, value, shipTo, previous }) => ({
-    row, id, name: value.name, email: value.email, pierCustomerId: value.pierCustomerId,
+    row, id, name: previous ? (JSON.parse(previous.value_json) as AccountValue).name : value.name,
+    email: value.email, pierCustomerId: value.pierCustomerId,
     reference: value.providerReferences![system], action: previous ? 'preserve' as const : 'create' as const,
     ...(!previous && shipTo ? { shipTo } : {}),
   }))
@@ -177,45 +201,48 @@ export async function applyShopifyB2B(env: Bindings, actor: Actor, input: Shopif
   const reason = text(input.reason, 'Approval reason', 1000)
   const source = readSource(input)
   const db = env.DB
-  const findReceipt = () => db.prepare('SELECT id,actor_id,source_json,report_json FROM bw_platform_imports WHERE system=? AND fingerprint=?')
-    .bind(system, fingerprint).first<Receipt>()
+  const id = hash([system, actor.id, source.manifestHash])
+  const findReceipt = () => db.prepare('SELECT id,fingerprint,actor_id,source_json,report_json FROM bw_platform_imports WHERE system=? AND id=?')
+    .bind(system, id).first<Receipt>()
   const replay = (receipt: Receipt) => {
     if (receipt.actor_id !== actor.id || JSON.parse(receipt.source_json).manifestHash !== source.manifestHash)
       fail('IMPORT_CHANGED', 'The approved source changed or its retained custody was erased. Review a fresh export.')
     return { id: receipt.id, replayed: true, ...JSON.parse(receipt.report_json) }
   }
   const previous = await findReceipt()
-  if (previous) return replay(previous)
+  if (previous?.fingerprint === fingerprint) return replay(previous)
 
   const result = await prepare(db, actor, source)
   if (result.fingerprint !== fingerprint) {
     const winner = await findReceipt()
-    if (winner) return replay(winner)
+    if (winner?.fingerprint === fingerprint) return replay(winner)
     fail('IMPORT_CHANGED', 'Source, mapping or native state changed. Review the import again.')
   }
   if (!result.report.matches) fail('IMPORT_UNRESOLVED', 'Resolve the selected rows’ review errors before applying.')
-  const statements: D1PreparedStatement[] = []
-  for (const account of result.plan) {
-    if (account.previous) {
-      statements.push(db.prepare(`INSERT INTO bw_guard SELECT CASE WHEN NOT (${retired})
-        AND EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=? AND value_json=?) THEN 1 ELSE 0 END`)
-        .bind(system, account.id, account.id, account.previous.revision, account.previous.value_json))
-      continue
-    }
+  if (previous) return replay(previous)
+  const statements = [db.prepare(`WITH ${identities}
+    INSERT INTO bw_guard(value) SELECT CASE WHEN NOT EXISTS(
+      SELECT 1 FROM incoming LEFT JOIN bw_accounts target ON target.id=incoming.id
+      WHERE CASE WHEN incoming.revision IS NULL THEN target.id IS NOT NULL OR (${occupied}) OR (${retired})
+        ELSE target.id IS NULL OR target.revision<>incoming.revision OR target.value_json<>incoming.value_json END
+    ) THEN 1 ELSE 0 END`).bind(identityJson(result.plan))]
+  const newAccounts = result.plan.filter(account => !account.previous)
+  if (newAccounts.length) {
+    const values = JSON.stringify(newAccounts.map(({ id, value }) => ({ id, value })))
     statements.push(
-      db.prepare(`INSERT INTO bw_guard SELECT CASE WHEN NOT (${occupied}) AND NOT (${retired}) THEN 1 ELSE 0 END`)
-        .bind(...identityArgs(account), system, account.id),
-      db.prepare('INSERT INTO bw_accounts VALUES(?,?,?)').bind(account.id, JSON.stringify(account.value), fingerprint),
+      db.prepare("INSERT INTO bw_accounts SELECT json_extract(value,'$.id'),json_extract(value,'$.value'),? FROM json_each(?)")
+        .bind(fingerprint, values),
       // Only an explicit native invitation may grant access to this account.
-      db.prepare('INSERT INTO bw_company_legacy_accounts VALUES(?)').bind(account.id),
+      db.prepare("INSERT INTO bw_company_legacy_accounts SELECT json_extract(value,'$.id') FROM json_each(?)").bind(values),
     )
-    if (account.shipTo) {
-      const id = crypto.randomUUID()
-      statements.push(db.prepare("INSERT INTO bw_locations(id,account_id,kind,value_json,revision,is_default) VALUES(?,?,'ship-to',?,?,1)")
-        .bind(id, account.id, JSON.stringify(account.shipTo), fingerprint))
+    const locations = newAccounts.flatMap(account => account.shipTo
+      ? [{ id: crypto.randomUUID(), accountId: account.id, value: account.shipTo }] : [])
+    if (locations.length) {
+      statements.push(db.prepare(`INSERT INTO bw_locations(id,account_id,kind,value_json,revision,is_default)
+        SELECT json_extract(value,'$.id'),json_extract(value,'$.accountId'),'ship-to',json_extract(value,'$.value'),?,1 FROM json_each(?)`)
+        .bind(fingerprint, JSON.stringify(locations)))
     }
   }
-  const id = crypto.randomUUID()
   statements.push(
     db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)')
       .bind(id, fingerprint, system, source.shop, JSON.stringify(result.plan.map(row => row.id)),
