@@ -6482,6 +6482,10 @@
       "sha256": "a87d628a8b24017cedb22752ceb590119be9a407e836b9d5ffdf80ebacd26417",
       "executable": false
     },
+    "tests/journeys/net-terms-checkout.test.mjs": {
+      "sha256": "ae40857e913b5cb0429172efc0f424acb2508b0f1f0d0c00dbc816e5b130527d",
+      "executable": false
+    },
     "tests/journeys/order-followthrough.test.mjs": {
       "sha256": "baf1e77b7a3f4b71cef72ffe523d0c7c20e5a52788978e2cdda539f2e80f2011",
       "executable": false
