@@ -66,8 +66,8 @@ async function runFeed(env:Bindings,feed:NightlyFeed,at:Date,retry?:Retry) {
  const assertActive=async()=>{
   await write([db.prepare(`UPDATE bw_nightly_feeds SET lease_until=? WHERE ${held}`).bind(Date.now()+LEASE_MS,...leaseValues()),changed(db)])
  }
- const cycle=feed.cycle_at??feed.next_at,resumeAt=new Date(at.getTime()+HOUR_MS).toISOString()
- let more=false
+ const cycle=feed.cycle_at??stamp,resumeAt=new Date(at.getTime()+HOUR_MS).toISOString()
+ let more=false,scanAfter=feed.scan_after
  try {
   const deliveries:FeedDelivery[]=retained?[JSON.parse(retained.value_json)]:[]
   if(!retry) {
@@ -76,17 +76,18 @@ async function runFeed(env:Bindings,feed:NightlyFeed,at:Date,retry?:Retry) {
    deliveries.push(...existing.results.slice(0,BATCH).map(row=>JSON.parse(row.value_json)))
    const target=await feedDestination(config)
    const candidates=await db.prepare(`SELECT o.value_json,o.revision FROM bw_orders o
-    WHERE o.account_id=? AND json_extract(o.value_json,'$.status')='approved'
+    WHERE o.account_id=? AND o.id>? AND json_extract(o.value_json,'$.status')='approved'
     AND json_extract(o.value_json,'$.approvedAt')>? AND json_extract(o.value_json,'$.approvedAt')<=?
     AND json_extract(o.value_json,'$.pierOrderId') IS NOT NULL
     AND NOT EXISTS(SELECT 1 FROM bw_nightly_deliveries d WHERE d.account_id=o.account_id AND d.order_id=o.id)
     AND EXISTS(SELECT 1 FROM bw_confirmations c WHERE c.order_id=o.id AND c.stage='accepted')
-    ORDER BY json_extract(o.value_json,'$.approvedAt'),o.id LIMIT ${BATCH+1}`)
-    .bind(accountId,feed.starts_at,stamp).all<{value_json:string;revision:string}>()
+    ORDER BY o.id LIMIT ${BATCH+1}`)
+    .bind(accountId,scanAfter??'',feed.starts_at,cycle).all<{value_json:string;revision:string}>()
    more=candidates.results.length>BATCH||existing.results.length>BATCH
    for(const row of candidates.results.slice(0,BATCH)) {
     const order:Order={...JSON.parse(row.value_json),revision:row.revision}
-    const delivery=await freezeExport(db,order,config.layout!,feed.id,target)
+    scanAfter=order.id
+    const delivery=await freezeExport(db,order,config.layout!,feed.id,target,true)
     if(!delivery)continue
     // The identity and exact bytes are committed before any remote effect.
     await write([guard(),db.prepare(`INSERT INTO bw_nightly_deliveries(account_id,order_id,identity,value_json,state)
@@ -122,7 +123,8 @@ async function runFeed(env:Bindings,feed:NightlyFeed,at:Date,retry?:Retry) {
   },env.BARROW_SFTP_SECRETS,stamp)
   const next=more?resumeAt:nextNight(feed.hour,at)
   await write([guard(),db.prepare(`UPDATE bw_nightly_feeds SET last_at=?,last_error=NULL,
-   next_at=?,cycle_at=? WHERE account_id=? AND lease_token=?`).bind(stamp,retry?feed.next_at:next,retry?feed.cycle_at:more?cycle:null,accountId,token)])
+   next_at=?,cycle_at=?,scan_after=? WHERE account_id=? AND lease_token=?`)
+   .bind(stamp,retry?feed.next_at:next,retry?feed.cycle_at:more?cycle:null,retry||more?scanAfter:null,accountId,token)])
   return true
  }catch(error) {
   const code=error instanceof Problem?error.code:'FEED_RUN_FAILED'

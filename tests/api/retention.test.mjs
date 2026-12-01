@@ -187,7 +187,17 @@ test('post-floor review defaults to personal redaction; explicit order deletion 
  await h.command('retention.erase-account',{...erasurePayload(preview),exclusions:[{id:'message:'+f.message.id,reason:''}]},{status:400});
  const receipt=await h.command('retention.erase-account',erasurePayload(await erasurePreview(h))),old=await h.api('/api/barrow/orders/cedar-expired');assert.equal(old.billTo,undefined);assert.equal(old.shipTo,undefined);assert.equal(old.termsAcceptance.printedName,'[Erased personal details]');assert.equal(old.totalCents,13000);assert.equal(old.preparedBy,f.person.id);assert.equal(old.reference,f.orders[1].reference);assert.equal((await h.request('/api/barrow/orders/cedar-expired/document')).status,404);assert.equal((await h.request('/api/barrow/orders/cedar-expired/terms-signature')).status,404);const retainedSignature=await h.request('/api/barrow/orders/cedar-recent/terms-signature');assert.equal(retainedSignature.status,200);assert.deepEqual(Buffer.from(await retainedSignature.arrayBuffer()),f.signatureBytes);assert.equal(receipt.deletedOrders.length,0);
  const other=await installation();t.after(()=>other.close());const g=await orderedAccountFixture(other);await historicalCard(other,{id:'expired-card-history',accountId:'cedar',orderId:'cedar-expired',at:'2016-02-29T12:34:56.789Z'});await verifiedRequest(other);
- const deleted=await other.command('retention.erase-account',{...erasurePayload(await erasurePreview(other)),deleteOrderIds:['cedar-expired']});assert.deepEqual(deleted.deletedOrders,[{id:'cedar-expired',currency:'USD',totalCents:13000,invoiceNumber:'INV-cedar-expired'}]);assert.equal((await other.request('/api/barrow/orders/cedar-expired')).status,404);assert.equal((await other.api('/api/barrow/orders/cedar-recent')).totalCents,13000);
+ const beforeDelivery=await erasurePreview(other);
+ await other.db.batch([
+  other.db.prepare("INSERT INTO bw_nightly_feeds(account_id,id,revision,owner_id,owner_version,config_json,starts_at,hour,enabled,next_at) VALUES('cedar','historic-feed','historic-revision','former-owner',1,'{}','2010-01-01T00:00:00.000Z',2,0,'2010-01-02T02:00:00.000Z')"),
+  other.db.prepare("INSERT INTO bw_nightly_deliveries(account_id,order_id,identity,value_json,state) VALUES('cedar','cedar-expired','historic-delivery','{}','processed')"),
+ ]);
+ const deletion={deleteOrderIds:['cedar-expired']};
+ await other.command('retention.erase-account',{...erasurePayload(beforeDelivery),...deletion},{status:409});
+ const afterDelivery=await erasurePreview(other);
+ assert.equal(afterDelivery.items.find(row=>row.id==='nightly:historic-feed').action,'remove local schedule and retained CSVs');
+ const deleted=await other.command('retention.erase-account',{...erasurePayload(afterDelivery),...deletion});assert.deepEqual(deleted.deletedOrders,[{id:'cedar-expired',currency:'USD',totalCents:13000,invoiceNumber:'INV-cedar-expired'}]);assert.equal((await other.request('/api/barrow/orders/cedar-expired')).status,404);assert.equal((await other.api('/api/barrow/orders/cedar-recent')).totalCents,13000);
+ assert.equal(await other.db.prepare("SELECT 1 FROM bw_nightly_deliveries WHERE account_id='cedar'").first(),null);
  const retained=(await archive(other)).flatMap(part=>part.items??[]).find(item=>item.table==='bw_card_payments'&&item.row.id==='expired-card-history');assert.ok(retained);assert.equal(JSON.parse(retained.row.value_json).orderId,deleted.deletedOrders[0].id);assert.equal(JSON.parse(retained.row.value_json).amountCents,deleted.deletedOrders[0].totalCents);
 });
 

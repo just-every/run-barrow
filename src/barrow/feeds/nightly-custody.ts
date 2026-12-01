@@ -1,7 +1,6 @@
-/** The retained CSV can contain personal data. Cascading the feed also retires those exact bytes. */
-export function nightlyErasure(accountId:string) {
- return [
-  {sql:'INSERT INTO bw_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM bw_nightly_feeds WHERE account_id=? AND lease_until>?) THEN 1 ELSE 0 END',params:[accountId,Date.now()]},
-  {sql:'DELETE FROM bw_nightly_feeds WHERE account_id=?',params:[accountId]},
- ]
-}
+/** Review and fence local custody without copying CSV bytes into the erasure plan. */
+export const nightlyCustodyQuery = `SELECT COALESCE((SELECT json_object(
+ 'id',f.id,'revision',f.revision,
+ 'deliveries',(SELECT json_group_array(json_array(identity,state,checked_at,json_extract(value_json,'$.sha256')))
+ FROM (SELECT identity,state,checked_at,value_json FROM bw_nightly_deliveries WHERE account_id=f.account_id ORDER BY order_id)))
+ FROM bw_nightly_feeds f WHERE f.account_id=?),'null') AS value`

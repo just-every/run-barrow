@@ -40,7 +40,7 @@ test('nightly SFTP sends scoped approved orders, retries the same file and close
  const exports=join(source.directory,'exports'),acks=join(source.directory,'acknowledgments');
  const files=()=>readdir(exports);
  const stockValues={minimumCents:0,prices:[{sku:'LINEN',unitCents:2400,minQty:1}]};
- await h.command('account.save',{id:'cedar',value:{...accountValue('juniper'),...stockValues}});
+ await h.command('account.save',{id:'cedar',value:{...accountValue('juniper'),...stockValues,priceDisplay:{confirmation:'retail',orderCsv:'retail'}}});
  await h.command('account.save',{id:'birch',value:{...accountValue('custody-review','birch@example.test'),name:'Birch Market',...stockValues}});
  const place=async(accountId,reference,approve=true)=>{
   const draft=await h.command('order.prepare',{accountId,reference,lines:[{sku:'LINEN',quantity:2}]});
@@ -146,12 +146,36 @@ test('nightly SFTP sends scoped approved orders, retries the same file and close
  assert.ok(events.some(event=>event.action==='feed.nightly-reconciled'&&event.actorId==='system:nightly-feeds'&&event.orderId===cedar.id&&event.revision===cedar.revision));
 
  const restored=await installation({bindings:{BARROW_SFTP_SECRETS:source.secrets}});t.after(()=>restored.close());
- await restore(restored,await archive(h));
+ const exported=await archive(h);
+ await restore(restored,exported);
  const restoredState=await restored.api(path+'?accountId=cedar');
  assert.equal(restoredState.schedule.enabled,false);
  assert.deepEqual(restoredState.processed.map(delivery=>delivery.id).sort(),state.processed.map(delivery=>delivery.id).sort());
+ const deliveryRows=parts=>parts.flatMap(part=>part.items??[]).filter(item=>item.table==='bw_nightly_deliveries').map(item=>item.row);
+ assert.equal(deliveryRows(exported).length,2);
+ assert.deepEqual(deliveryRows(await archive(restored)),deliveryRows(exported));
  await h.api(path,{accountId:'cedar',revision:state.schedule.revision,hour:2,enabled:false,reason:'Owner pauses nightly order delivery.'});
  const logins=source.logins;
  await cron('2026-12-06T02:00:00.000Z');
  assert.equal(source.logins,logins);
+
+ await h.configure({BARROW_TEST_CLOCK:'2026-12-07T01:00:00.000Z'});
+ await h.api(path,{...config,accountId:'birch',reason:'Owner approves nightly delivery for Birch.'});
+ await h.configure({BARROW_TEST_CLOCK:'2026-12-07T01:30:00.000Z'});
+ const later=await place('birch','After legacy candidates');
+ const statements=[];
+ for(let i=1;i<=10;i++) {
+  const id='ORD-000'+i;
+  // Old records with an acceptance snapshot but no provable supplier approval are ineligible.
+  statements.push(h.db.prepare("INSERT INTO bw_orders(id,account_id,revision,value_json) SELECT ?,account_id,revision,json_set(value_json,'$.id',?) FROM bw_orders WHERE id=?").bind(id,id,later.id));
+  statements.push(h.db.prepare("INSERT INTO bw_confirmations(order_id,number,stage,created_at,value_json) SELECT ?,number,stage,created_at,json_set(value_json,'$.id',?) FROM bw_confirmations WHERE order_id=? AND stage='accepted'").bind(id,id,later.id));
+ }
+ await h.db.batch(statements);
+ await cron('2026-12-07T02:00:00.000Z');
+ const birchState=()=>h.api(path+'?accountId=birch');
+ assert.equal((await birchState()).schedule.nextAt,'2026-12-07T03:00:00.000Z');
+ assert.deepEqual((await birchState()).awaiting,[]);
+ await cron('2026-12-07T03:00:00.000Z');
+ assert.deepEqual((await birchState()).awaiting.map(item=>[item.orderId,item.state]),[[later.id,'sent']]);
+ assert.equal((await birchState()).schedule.nextAt,'2026-12-08T02:00:00.000Z');
 });

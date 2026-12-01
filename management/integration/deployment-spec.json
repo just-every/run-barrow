@@ -502,6 +502,12 @@
       "name": "0082_nightly_order_feeds.sql",
       "sha256": "72e36af689c72df91182561a61dc7dd38fb9c607d1045499ebfeaf89f7e018ce",
       "sql": "CREATE TABLE bw_nightly_feeds (\n account_id TEXT PRIMARY KEY REFERENCES bw_accounts(id) ON DELETE CASCADE,\n id TEXT NOT NULL UNIQUE,\n revision TEXT NOT NULL,\n owner_id TEXT NOT NULL,\n owner_version INTEGER NOT NULL,\n config_json TEXT NOT NULL CHECK(json_valid(config_json)),\n starts_at TEXT NOT NULL,\n hour INTEGER NOT NULL CHECK(hour BETWEEN 0 AND 23),\n enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),\n next_at TEXT NOT NULL,\n cycle_at TEXT,\n last_at TEXT,\n last_error TEXT,\n lease_token TEXT,\n lease_until INTEGER NOT NULL DEFAULT 0\n);\nCREATE INDEX bw_nightly_feeds_due ON bw_nightly_feeds(enabled,next_at);\nCREATE TABLE bw_nightly_deliveries (\n account_id TEXT NOT NULL REFERENCES bw_nightly_feeds(account_id) ON DELETE CASCADE,\n order_id TEXT NOT NULL REFERENCES bw_orders(id),\n identity TEXT NOT NULL UNIQUE,\n value_json TEXT NOT NULL CHECK(json_valid(value_json)),\n state TEXT NOT NULL CHECK(state IN ('pending','sent','processed')),\n checked_at TEXT NOT NULL DEFAULT '',\n PRIMARY KEY(account_id,order_id)\n);\nCREATE INDEX bw_nightly_deliveries_poll ON bw_nightly_deliveries(account_id,state,checked_at,order_id);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0083_nightly_scan_cursor.sql",
+      "sha256": "0c3c836633364c63c17358aa225b55c33cda5f85d714c5ca1b1a34b2d599fe08",
+      "sql": "ALTER TABLE bw_nightly_feeds ADD COLUMN scan_after TEXT;\n"
     }
   ],
   "compatibilityDate": "2026-09-08",

@@ -10,7 +10,7 @@ import type { SftpConfig } from './types'
 export type NightlyFeed = {
  account_id:string; id:string; revision:string; owner_id:string; owner_version:number
  config_json:string; starts_at:string; hour:number; enabled:0|1
- next_at:string; cycle_at:string|null; last_at:string|null; last_error:string|null; lease_until:number
+ next_at:string; cycle_at:string|null; scan_after:string|null; last_at:string|null; last_error:string|null; lease_until:number
 }
 
 export const activeNightlyAccount = (selector:string) => `EXISTS(SELECT 1 FROM bw_accounts a WHERE a.id=${selector}
@@ -39,14 +39,12 @@ export async function readNightlyFeed(env:Bindings,actor:Actor,accountId:string,
  if(after)stableId(after,'Order ID')
  const feed=await nightlyFeed(env.DB,accountId)
  if(!feed)return {schedule:null,awaiting:[],processed:[],next:null}
- const pending=env.DB.prepare("SELECT value_json FROM bw_nightly_deliveries WHERE account_id=? AND state<>'processed' AND order_id>? ORDER BY order_id LIMIT 51").bind(accountId,after)
- const processed=env.DB.prepare("SELECT value_json FROM bw_nightly_deliveries WHERE account_id=? AND state='processed' ORDER BY checked_at DESC,order_id LIMIT 20").bind(accountId)
+ const deliveryView="SELECT json_remove(value_json,'$.bytesBase64') AS value_json FROM bw_nightly_deliveries WHERE account_id=?"
+ const pending=env.DB.prepare(deliveryView+" AND state<>'processed' AND order_id>? ORDER BY order_id LIMIT 51").bind(accountId,after)
+ const processed=env.DB.prepare(deliveryView+" AND state='processed' ORDER BY checked_at DESC,order_id LIMIT 20").bind(accountId)
  const authority=env.DB.prepare("SELECT 'true' AS value_json FROM oa_operators WHERE id=? AND version=? AND role='owner' AND status='active'").bind(feed.owner_id,feed.owner_version)
  const [rows,recent,operator]=await env.DB.batch<{value_json:string}>([pending,processed,authority])
- const view=({value_json}:{value_json:string})=>{
-  const {bytesBase64,...delivery}=JSON.parse(value_json) as FeedDelivery
-  return delivery
- }
+ const view=({value_json}:{value_json:string})=>JSON.parse(value_json) as Omit<FeedDelivery,'bytesBase64'>
  const awaiting=rows.results.slice(0,50).map(view),config=JSON.parse(feed.config_json) as FeedConfiguration
  return {schedule:{id:feed.id,revision:feed.revision,enabled:feed.enabled===1,hour:feed.hour,startsAt:feed.starts_at,nextAt:feed.next_at,
   lastAt:feed.last_at,lastError:feed.last_error,needsConsent:feed.enabled===1&&!operator.results.length,busy:feed.lease_until>Date.now(),layout:config.layout,
@@ -81,7 +79,7 @@ export async function saveNightlyFeed(env:Bindings,actor:Actor,input:SettingsInp
  const scopeGuard=db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN ${activeNightlyAccount('?')} AND (?=0 OR NOT ${activeCutover('?')}) THEN 1 ELSE 0 END`).bind(accountId,Number(input.enabled),accountId)
  try {
   await commit(db,actor,[scopeGuard,prior
-   ? db.prepare(`UPDATE bw_nightly_feeds SET revision=?,owner_id=?,owner_version=?,hour=?,enabled=?,next_at=?,cycle_at=NULL,last_error=NULL
+   ? db.prepare(`UPDATE bw_nightly_feeds SET revision=?,owner_id=?,owner_version=?,hour=?,enabled=?,next_at=?,cycle_at=NULL,scan_after=NULL,last_error=NULL
       WHERE account_id=? AND revision=? AND lease_until<=?`).bind(revision,actor.id,actor.version,input.hour,Number(input.enabled),next,accountId,prior.revision,Date.now())
    : db.prepare(`INSERT OR IGNORE INTO bw_nightly_feeds(account_id,id,revision,owner_id,owner_version,config_json,starts_at,hour,enabled,next_at)
       VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(accountId,id,revision,actor.id,actor.version,configJson,at.toISOString(),input.hour,Number(input.enabled),next),

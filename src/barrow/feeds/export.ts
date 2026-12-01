@@ -55,15 +55,17 @@ export async function prepareExports(db:D1Database,snapshot:FeedSnapshot,cutoff:
 }
 
 /** Only a fully reserved, human-approved native order with its exact acceptance snapshot can leave Barrow. */
-export async function freezeExport(db:D1Database,order:Order,layout:FeedLayout,feedId:string,target:string):Promise<FeedDelivery|undefined> {
+export async function freezeExport(db:D1Database,order:Order,layout:FeedLayout,feedId:string,target:string,exactColumns=false):Promise<FeedDelivery|undefined> {
  if(order.status!=='approved'||!order.approvedBy||order.approvedBy.startsWith('agent:')||!order.pierOrderId||!fullyReserved({lines:order.reservation},order.lines))return
  const record=(await readConfirmations(db,order.id)).findLast(confirmation=>confirmation.stage==='accepted')
  if(!record||record.snapshot.accountId!==order.accountId||record.snapshot.totalCents!==order.totalCents||JSON.stringify(record.snapshot.lines)!==JSON.stringify(order.lines))return
  const approval=await db.prepare(`SELECT 1 AS found FROM bw_audit WHERE subject_id=? AND action='order.approved' AND actor_id=? AND json_extract(context_json,'$.revision')=?`).bind(order.id,order.approvedBy,record.snapshot.orderRevision).first()
  if(!approval)return
  const id=await digest(JSON.stringify([feedId,target,order.id]))
- const columns=displayedConfirmationColumns(record,layout.columns)
- const rows=layout.shape==='per-line'?[[...columns],...confirmationCsvRows(record,columns)]:feedCsv(new TextEncoder().encode(confirmationCsv(record,layout)))
+ const columns=exactColumns?layout.columns:displayedConfirmationColumns(record,layout.columns)
+ const rows=layout.shape==='per-line'
+  ? [[...columns],...confirmationCsvRows(record,columns)]
+  : feedCsv(new TextEncoder().encode(confirmationCsv(record,layout)))
  const csv=csvText([['delivery_identity','native_order','native_order_revision','confirmation_revision',...rows[0]],...rows.slice(1).map(cells=>[id,order.id,order.revision,record.snapshot.orderRevision,...cells])])
  return {id,destination:target,orderId:order.id,orderRevision:order.revision,confirmationRevision:record.snapshot.orderRevision,confirmation:record.number,layout:structuredClone(layout),filename:`barrow-${id}.csv`,bytesBase64:Buffer.from(csv,'utf8').toString('base64'),sha256:await digest(csv),preparedAt:order.preparedAt,state:'pending'}
 }
