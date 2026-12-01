@@ -36,7 +36,7 @@ export async function revisedOrder(env: Bindings, actor: Actor, order: Order, p:
  // Promiseable stock is checked only when a revision asks for more; a reduction never needs new stock.
  const increases = order.lines.some((line, index) => quantities.has(index) && Number(quantities.get(index)) > line.quantity)
  const raw = prepareLines(input, offers.items, today, increases)
- const priced=applyPromotions(raw.map((l,i)=>({...l,...(order.lines[i].quote?{quote:order.lines[i].quote}:{})})),(await promotionSettings(env.DB)).offers,selected.id,today)
+ const priced=order.showProspect ? raw : applyPromotions(raw.map((l,i)=>({...l,...(order.lines[i].quote?{quote:order.lines[i].quote}:{})})),(await promotionSettings(env.DB)).offers,selected.id,today)
  const changes: LineChange[] = []
  const lines: Line[] = order.lines.map((line, index) => {
   const next = priced[index], lineCents = line.lineCents ?? line.quantity * line.unitCents

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
-import { activateStaff, installation } from '../api/harness.mjs';
+import { activateStaff, archive, installation, restore } from '../api/harness.mjs';
 import { jpeg } from '../fixtures/confirmation-image.mjs';
 import { captureWidths, signedContext } from './browser-helpers.mjs';
 
@@ -64,9 +64,13 @@ test('a rep captures walk-ups offline; verified duplicate review hands one priva
  await expect(capture.getByText('Manage show assortment')).toHaveCount(0);
  const form = capture.getByRole('form', {name:'Capture walk-up prospect'});
  assert.deepEqual(await form.getByLabel('Show basket item 1').locator('option').allTextContents(), ['Choose a show item', 'Stoneware bowl (BOWL-1) · $23.50']);
+ const originalShow = (await h.api('/api/barrow/show-assortment')).show;
+ const captures = new Map();
  let loseResponse = true;
  await seller.route('**/api/barrow/commands', async route => {
-  if (loseResponse && route.request().postDataJSON()?.type === 'visit.prospect') {
+  const command = route.request().postDataJSON();
+  if (command?.type === 'visit.prospect') captures.set(command.payload.email, command.payload);
+  if (loseResponse && command?.type === 'visit.prospect') {
    loseResponse = false;
    await route.fetch();
    await route.abort('failed');
@@ -83,15 +87,26 @@ test('a rep captures walk-ups offline; verified duplicate review hands one priva
    'EIN (XX-XXXXXXX)':prospect === accepted ? '12-3456789' : '98-7654321', 'Expected annual volume in whole USD':'60000', 'Location name':'Downtown',
    'Address line 1':'101 Main Street', 'City':'Columbia', 'US state':'SC', 'ZIP code':'29201',
   })) await form.getByLabel(label, {exact:true}).fill(value);
-  await form.getByLabel('Private resale certificate photo').setInputFiles({name:'resale.jpg', mimeType:'image/jpeg', buffer:jpeg});
   await form.getByLabel('Show basket item 1').selectOption('BOWL-1');
   await form.getByLabel('Show basket quantity 1').fill('3');
   await expect(form.getByText('$70.50', {exact:true})).toBeVisible();
   await form.getByRole('checkbox', {name:/consents/}).check();
+  const file = form.getByLabel('Private resale certificate photo');
+  if (prospect === accepted) {
+   await file.setInputFiles({name:'invalid.jpg', mimeType:'image/jpeg', buffer:Buffer.from('Invalid image')});
+   await form.getByRole('button', {name:'Save walk-up prospect'}).click();
+   await expect(form.getByRole('alert')).toContainText('resale certificate photo');
+   await expect(capture.getByRole('list', {name:'Queued prospects'})).toHaveCount(0);
+   await expect(form.getByLabel('Company legal name')).toHaveValue(prospect.name);
+  }
+  await file.setInputFiles({name:'resale.jpg', mimeType:'image/jpeg', buffer:jpeg});
   await form.getByRole('button', {name:'Save walk-up prospect'}).click();
   await expect(capture.getByRole('list', {name:'Queued prospects'})).toContainText(prospect.name);
  }
  await captureWidths(page, 'show-prospects-offline');
+ await page.getByRole('button', {name:'Orders', exact:true}).click();
+ await page.getByRole('button', {name:'Order pad', exact:true}).click();
+ await expect(capture.getByRole('list', {name:'Queued prospects'}).getByRole('listitem')).toHaveCount(2);
  assert.equal((await outbox(accepted.email, verification)).length, 0);
  assert.deepEqual((await h.api('/api/barrow/state')).orders, []);
 
@@ -127,6 +142,7 @@ test('a rep captures walk-ups offline; verified duplicate review hands one priva
  const dune = rows.find(row => row.value.email === declined.email);
  assert.equal(cedar.show.name, show);
  assert.equal(cedar.show.capturedBy, rep.id);
+ assert.equal(cedar.show.assortmentRevision, originalShow.revision);
  assert.deepEqual(cedar.duplicates.map(({id,kind}) => ({id,kind})), [{id:'existing-cedar',kind:'account'}]);
  assert.equal(cedar.documents[0].type,'image/jpeg');
  assert.equal(cedar.documents[0].size,jpeg.length);
@@ -178,6 +194,16 @@ test('a rep captures walk-ups offline; verified duplicate review hands one priva
  assert.equal(draft.pierOrderId,undefined);
  assert.equal(draft.reservation,undefined);
  assert.notEqual(draft.accountId,'existing-cedar');
+ const exportJson = await h.api('/api/barrow/export.json');
+ assert.deepEqual(exportJson.applications.find(row => row.id === cedar.id).show, cedar.show);
+ const exportCsv = await (await h.request('/api/barrow/export/applications.csv')).text();
+ assert.ok(exportCsv.startsWith('"id","accountId","revision","state",'));
+ assert.ok(exportCsv.includes(JSON.stringify(cedar.show).replaceAll('"', '""')));
+ assert.equal((await h.api('/api/barrow/export.json', undefined, {as:otherBuyer})).applications.length, 0);
+ await h.command('promotion.save', {revision:null, offers:[{
+  id:'catalog-promotion', name:'Catalog promotion', kind:'mix', accounts:[draft.accountId], skus:['BOWL-1'],
+  minimumUnits:2, from:'2000-01-01', to:'2099-12-31', bps:1000, stackable:false,
+ }]});
  await h.command('order.submit', {orderId:draft.id}, {status:403});
  await h.api('/api/barrow/show-assortment', undefined, {as:otherBuyer, status:403});
  await h.api(`/api/barrow/orders/${draft.id}`, undefined, {as:otherBuyer, status:404});
@@ -197,5 +223,41 @@ test('a rep captures walk-ups offline; verified duplicate review hands one priva
  await expect(order).toContainText(/USD\s+70\.50/);
  await order.getByRole('button', {name:'Submit for supplier review', exact:true}).click();
  await expect(order.getByText('submitted', {exact:true})).toBeVisible();
+ const buyerExport = await buyer.request.get(h.origin+'/api/barrow/export.json');
+ assert.equal(buyerExport.status(),200);
+ const bought = await buyerExport.json();
+ assert.deepEqual(bought.applications.map(row=>row.id),[cedar.id]);
+ assert.equal(bought.applications[0].show,undefined);
+ const submitted = (await h.api('/api/barrow/state')).orders.find(row=>row.id===draft.id);
+ const revised = await buyer.evaluate(async ({id, revision}) => {
+  const response = await fetch('/api/barrow/commands', {method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({type:'order.revise',payload:{orderId:id,revision,changes:[{line:0,quantity:4}]}})});
+  return response.json();
+ }, submitted);
+ assert.equal(revised.result?.totalCents,9400);
+ assert.equal(revised.result?.lines[0].promotion,undefined);
  assert.deepEqual(stockWrites, [], 'only a subsequent supplier order approval can request a reservation');
+
+ const archiveRows = await archive(h);
+ const target = await installation();
+ t.after(() => target.close());
+ await restore(target, archiveRows);
+ const restored = (await target.api('/api/barrow/applications')).applications.find(row=>row.id===cedar.id);
+ assert.deepEqual(restored.show,cedar.show);
+ assert.deepEqual(restored.documents,cedar.documents);
+ assert.deepEqual((await target.api('/api/barrow/state')).orders.find(row=>row.id===draft.id).showProspect,draft.showProspect);
+ assert.deepEqual((await target.api('/api/barrow/show-assortment')).show,(await h.api('/api/barrow/show-assortment')).show);
+ assert.equal(target.mail.requests.length,0);
+
+ const rejectedCapture = {...captures.get(declined.email),captureId:crypto.randomUUID(),email:'mail-retry@example.test'};
+ h.mail.reject = true;
+ const sent = await h.command('visit.prospect', rejectedCapture, rep.who);
+ const replay = await h.command('visit.prospect', rejectedCapture, rep.who);
+ assert.equal(sent.delivery.status,'rejected');
+ assert.deepEqual(replay,sent);
+ assert.equal(h.mail.requests.filter(row=>row.message.to.includes(rejectedCapture.email)).length,1);
+ await h.db.prepare('UPDATE bw_application_intake SET created_at=? WHERE id=?').bind('2000-01-01T00:00:00.000Z',sent.id).run();
+ const expired = await h.command('visit.prospect', rejectedCapture, {...rep.who,status:410});
+ assert.equal(expired.error.code,'CAPTURE_CLOSED');
+ assert.equal(await h.db.prepare('SELECT 1 FROM bw_application_intake WHERE id=?').bind(sent.id).first(),null);
 });

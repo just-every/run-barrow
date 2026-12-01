@@ -44,7 +44,7 @@ export async function sendApplicationCode(env:Bindings,id:string,email:string) {
   status=result?.status??'not configured';providerMessageId=result?.providerMessageId??null
  }catch{status='failed'}
  const label = status === 'development' ? 'development, not delivered' : status
- await env.DB.prepare('INSERT INTO bw_audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'application','application.code-send-result',new Date().toISOString(),JSON.stringify({revision:id,source:'application.code',reason:`Code send result: ${label}; provider ID ${providerMessageId??'not recorded'}.`})).run()
+ await env.DB.prepare('INSERT INTO bw_audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'application','application.code-send-result',new Date().toISOString(),JSON.stringify({revision:id,source:'application.code',deliveryStatus:label,reason:`Code send result: ${label}; provider ID ${providerMessageId??'not recorded'}.`})).run()
  return {status:label}
 }
 export async function applicant(request:Request,env:Bindings,id?:string) {

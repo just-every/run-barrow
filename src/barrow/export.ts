@@ -55,7 +55,7 @@ const columns: Record<Kind, string[]> = {
  deltasources:['session_id','revision','source_json','report_json','created_at'],
  cutovers:['id','fingerprint','scope_json','state','native_fingerprint','source_json','report_json','approved_by','approved_at','reason','undone_by','undone_at'],
  reptargets:['id','userId','from','to','timeZone','completedVisits','newAccounts','revision','reason','createdBy','createdAt','updatedBy','updatedAt'],
- applications:['id','accountId','revision','state','name','dba','ein','noEin','contactName','email','phone','annualVolumeUsd','requestedTermsDays','locations','consent','createdAt','updatedAt'],
+ applications:['id','accountId','revision','state','name','dba','ein','noEin','contactName','email','phone','annualVolumeUsd','requestedTermsDays','locations','consent','createdAt','updatedAt','show'],
  applicationdocuments:['id','applicationId','name','type','bytes','sha256','time','path','available','screening','reason'],
  accounts: ['id', 'revision', 'name', 'email', 'pierCustomerId', 'termsDays', 'minimumCents', 'currency', 'city', 'state', 'lifecycle', 'channel', 'territory', 'assignedRep', 'catalogs', 'providerReferences', 'priceRevisions', 'usdConversion'],
  prices: ['accountId', 'accountRevision', 'sku', 'currency', 'unitCents', 'msrpCents', 'minQty', 'casePack', 'increment', 'units', 'pricing'],
@@ -197,5 +197,5 @@ export async function exportResponse(env: Bindings, actor: Actor, kind: Kind | '
  if (kind === 'json') return new Response(JSON.stringify(data, null, 2), { headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="barrow-export.json"' } })
  const list = (data as unknown as Record<Kind, Record<string, unknown>[] | undefined>)[kind]
  if (!list) fail('FORBIDDEN', 'Staff records are available to the supplier only.', 403)
- return new Response(csvText([columns[kind], ...list.map(row => columns[kind].map(column => ['buyingProfile','sellThrough','prebook','prebookRelease'].includes(column) ? json(row[column]) : row[column]))]), { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="barrow-${kind}.csv"` } })
+ return new Response(csvText([columns[kind], ...list.map(row => columns[kind].map(column => ['buyingProfile','sellThrough','prebook','prebookRelease','show','locations'].includes(column) ? json(row[column]) : row[column]))]), { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="barrow-${kind}.csv"` } })
 }

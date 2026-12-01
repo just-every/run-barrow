@@ -100,15 +100,22 @@ export async function applicationResponse(request:Request,env:Bindings):Promise<
 /** Signed-in walk-ups enter the same private intake as the public trade form. */
 export async function captureShowProspect(env: Bindings, actor: Actor, p: any) {
  requireShowSeller(actor)
- if (p.capturedBy !== actor.id) fail('FORBIDDEN', 'Sign in as the rep who captured this prospect.', 403)
- if (!applicationsOpen(env)) fail('APPLICATIONS_CLOSED', 'Configure verification mail before syncing show prospects.', 503)
+ if (p?.capturedBy !== actor.id) fail('FORBIDDEN', 'Sign in as the rep who captured this prospect.', 403)
  if (p.consent !== true) fail('CONSENT', 'Consent to application review is required.', 400)
  const captureId = text(p.captureId, 'Capture ID', 40)
  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(captureId)) fail('INPUT', 'Use a unique capture ID.', 400)
  const id = await digest(`show-prospect:${actor.id}:${captureId}`)
- const existing = () => env.DB.prepare('SELECT id FROM bw_application_intake WHERE id=? UNION ALL SELECT id FROM bw_applications WHERE id=?').bind(id,id).first()
- if (await existing()) return { id, synced: true }
+ const replay = async () => {
+  const saved = await env.DB.prepare('SELECT state FROM bw_application_intake WHERE id=? UNION ALL SELECT state FROM bw_applications WHERE id=?').bind(id,id).first<{state:string}>()
+  if (!saved) return
+  if (saved.state !== 'unverified') return { id, synced: true, delivery: {status:'verified'} }
+  const status = await env.DB.prepare("SELECT json_extract(context_json,'$.deliveryStatus') AS status FROM bw_audit WHERE subject_id=? AND action='application.code-send-result' ORDER BY created_at DESC,rowid DESC LIMIT 1").bind(id).first<{status:string|null}>()
+  return { id, synced: true, delivery: {status:status?.status ?? 'uncertain'} }
+ }
  await purgeUnverified(env)
+ const previous = await replay()
+ if (previous) return previous
+ if (!applicationsOpen(env)) fail('APPLICATIONS_CLOSED', 'Configure verification mail before syncing show prospects.', 503)
  const value = applicationValue(p)
  const show = await showProspect(env.DB, actor, p)
  const document = await readDocument(p.document, 'A resale certificate photo', 'resale certificate photo')
@@ -116,13 +123,16 @@ export async function captureShowProspect(env: Bindings, actor: Actor, p: any) {
  const at = new Date().toISOString(), revision = crypto.randomUUID()
  try {
   await commit(env.DB, actor, [
-   env.DB.prepare("INSERT INTO bw_application_intake SELECT ?,?,?,'unverified',NULL,?,? WHERE NOT EXISTS(SELECT 1 FROM bw_applications WHERE id=?)")
+   env.DB.prepare("INSERT INTO bw_application_intake SELECT ?,?,?,'unverified',NULL,?,? WHERE NOT EXISTS(SELECT 1 FROM bw_audit WHERE subject_id=? AND action='application.show-captured')")
     .bind(id, JSON.stringify({...value, show, documents: [document]}), revision, at, at, id),
    changed(env.DB),
    audit(env.DB, actor, id, 'application.show-captured', {revision, source:'visit.prospect', reason:'Rep synced a walk-up application and private certificate for email verification.'}),
   ])
  } catch (error) {
-  if (await existing()) return { id, synced: true }
+  const previous = await replay()
+  if (previous) return previous
+  if (await env.DB.prepare("SELECT 1 FROM bw_audit WHERE subject_id=? AND action='application.show-captured'").bind(id).first())
+   fail('CAPTURE_CLOSED', 'This earlier capture expired or was removed. Capture it again only with the prospect’s consent.', 410)
   throw error
  }
  return { id, synced: true, delivery: await sendApplicationCode(env, id, value.email) }

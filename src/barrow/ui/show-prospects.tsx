@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { documentLimit, readDocument } from '../documents'
 import type { ShowAssortment } from '../show-assortments'
 import { usAddress } from '../us-address'
 import { applicationFile } from './application-files'
@@ -59,6 +60,18 @@ export function WalkUpProspects({ actorId, canPublish }: { actorId: string; canP
   // Keep files and contact details in this signed-in tab's memory until synced.
   const [queue, setQueue] = useState<Queued[]>([])
   const [message, setMessage] = useState('')
+  const [mailIssues, setMailIssues] = useState<{id: string; name: string; status: string}[]>([])
+  const hasQueued = queue.length > 0
+
+  useEffect(() => {
+    if (!hasQueued) return
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [hasQueued])
 
   useEffect(() => {
     function connected() {
@@ -89,13 +102,16 @@ export function WalkUpProspects({ actorId, canPublish }: { actorId: string; canP
   useEffect(() => {
     if (!online || !next) return
     let live = true
-    void request<{result: {delivery?: {status: string}}}>('/api/barrow/commands', { type: 'visit.prospect', payload: next }).then(({result}) => {
+    void request<{result: {id: string; delivery: {status: string}}}>('/api/barrow/commands', { type: 'visit.prospect', payload: next }).then(({result}) => {
       if (!live) return
       setQueue(rows => rows.filter(row => row.payload.captureId !== next.captureId))
-      const status = result.delivery?.status
-      setMessage(status && ['failed', 'rejected', 'uncertain', 'not configured', 'rate_limited'].includes(status)
-        ? `${next.name} synced. Verification mail status: ${status}. Check the mail provider before asking the prospect to verify.`
-        : `${next.name} synced for email verification.`)
+      const status = result.delivery.status
+      if (['failed', 'rejected', 'uncertain', 'not configured', 'rate_limited'].includes(status)) {
+        setMailIssues(issues => [...issues, {id:result.id, name:next.name, status}])
+        setMessage(`${next.name} synced. Verification mail needs attention.`)
+      } else {
+        setMessage(status === 'verified' ? `${next.name} already verified their email.` : `${next.name} synced for email verification.`)
+      }
     }).catch(cause => {
       if (live) setQueue(rows => rows.map(row => row.payload.captureId === next.captureId ? {...row, error: errorMessage(cause)} : row))
     })
@@ -116,7 +132,10 @@ export function WalkUpProspects({ actorId, canPublish }: { actorId: string; canP
       }} />
     </> : <p>{loaded ? 'Publish a show assortment to start capturing prospects.' : 'Open this tab online to load the show assortment.'}</p>}
     {message && <p role="status">{message}</p>}
-    {!!queue.length && <ul aria-label="Queued prospects">{queue.map(({payload, error}) => <li key={payload.captureId}>
+    {!!mailIssues.length && <ul aria-label="Verification mail issues">{mailIssues.map(({id, name, status}) => <li key={id}>
+      {name} · Verification mail {status}. Share the <a href={`/apply?application=${encodeURIComponent(id)}`}>verification page</a> so the prospect can request a fresh code with their original email.
+    </li>)}</ul>}
+    {hasQueued && <ul aria-label="Queued prospects">{queue.map(({payload, error}) => <li key={payload.captureId}>
       {payload.name} · {error ?? (online && next === payload ? 'Syncing' : 'Waiting to sync')}
       {error && <div className="br-actions">
         <button type="button" disabled={!online} onClick={() => setQueue(rows => rows.map(row => row.payload === payload ? {payload} : row))}>Retry sync</button>
@@ -142,7 +161,7 @@ function ProspectForm({ show, actorId, onQueue }: { show: ShowAssortment; actorI
     const read = (name: string) => String(data.get(name) ?? '').trim()
     const photo = data.get('photo')
     setError('')
-    if (!(photo instanceof File) || !photo.size || photo.size > 1048576) {
+    if (!(photo instanceof File) || !photo.size || photo.size > documentLimit) {
       setError('Attach a PNG or JPEG resale certificate photo up to 1 MB.')
       return
     }
@@ -160,11 +179,14 @@ function ProspectForm({ show, actorId, onQueue }: { show: ShowAssortment; actorI
         name: read(`location-${id}`), line1: read(`line1-${id}`), line2: read(`line2-${id}`), city: read(`city-${id}`),
         ...usAddress(read(`state-${id}`), read(`zip-${id}`)),
       }))
+      const document = await applicationFile(photo)
+      if ((await readDocument(document, 'A resale certificate photo', 'resale certificate photo')).type === 'application/pdf')
+        throw new Error('Attach a PNG or JPEG resale certificate photo.')
       onQueue({
         captureId: crypto.randomUUID(), capturedBy: actorId, showRevision: show.revision,
         name: read('name'), contactName: read('contactName'), email: read('email'), phone: read('phone'),
         annualVolumeUsd: Number(read('annualVolumeUsd')), ein: read('ein'), noEin, consent: data.has('consent'),
-        locations, document: await applicationFile(photo),
+        locations, document,
         lines: lines.map(({sku, quantity}) => ({sku, quantity: Number(quantity)})),
       })
       form.reset()

@@ -5,7 +5,7 @@ import { pierState } from './pier'
 
 type ShowOffer = Pick<Price, 'sku' | 'unitCents' | 'minQty'> & { name: string }
 export type ShowAssortment = { revision: string; name: string; offers: ShowOffer[] }
-export type ShowProspect = { name: string; capturedBy: string; lines: (ShowOffer & { quantity: number })[] }
+export type ShowProspect = { name: string; capturedBy: string; assortmentRevision: string; lines: (ShowOffer & { quantity: number })[] }
 
 export function requireShowSeller(actor: Actor) {
  requireSupplier(actor)
@@ -54,5 +54,5 @@ export async function showProspect(db: D1Database, actor: Actor, p: any): Promis
  })
  if (new Set(lines.map(line => line.sku)).size !== lines.length) fail('INPUT', 'Each basket SKU can appear only once.', 400)
  if (!Number.isSafeInteger(lines.reduce((total, line) => total + line.unitCents * line.quantity, 0))) fail('MONEY', 'The basket total is outside the supported exact-cent range.', 400)
- return { name: show.name, capturedBy: actor.id, lines }
+ return { name: show.name, capturedBy: actor.id, assortmentRevision: show.revision, lines }
 }
