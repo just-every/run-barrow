@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "cfdc41c375d196fb634feadf4e12f0a90c07779b88391f013e94bafdac6f9e43",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "513476996429b072c19fcf07db237d103c18b74e583f66de11f7d4b9e7c182cf",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "c907e20f359f9ec6173bc6b6d69a12c957b1cc5667707d9f2b0d13fbb301ed7e",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -267,7 +267,7 @@
       "executable": false
     },
     "docs/ORDER-SEARCH.md": {
-      "sha256": "5672476c25d21eb455e898333adbcf96680a000f61b99198efde7241bf5284ab",
+      "sha256": "b71a57bda021c8d9a80382a477b856d8b7f9559f30c6d1ec9cc4c766fdc92b9d",
       "executable": false
     },
     "docs/ORDERS.md": {
@@ -319,7 +319,7 @@
       "executable": false
     },
     "docs/SHIPMENT-TRACKING.md": {
-      "sha256": "2a972c50bd8237fd109f3724a6a221c214d046681ba67269f006ded03306b29c",
+      "sha256": "ffa07667932585c1126c14d742425556d50a706bcece8185549cebf827079636",
       "executable": false
     },
     "docs/SOURCES.md": {
@@ -363,7 +363,7 @@
       "executable": false
     },
     "management/integration/deployment-spec.json": {
-      "sha256": "1e89d4a4ff7d8edb85a5d2ca05144d1f954f8d7832b3230c08308d1a46e30a98",
+      "sha256": "5005188526c9be8e67e5515402ea99dacb3d821f87dd4057e1aa606fa527789b",
       "executable": false
     },
     "migrations/core/0001_owner.sql": {
@@ -688,6 +688,10 @@
     },
     "migrations/core/0081_agent_door_authority.sql": {
       "sha256": "2e1e8b7bcef8b76b5cf75ab4135cba587323ed95c2ded98d4020fdff5689062a",
+      "executable": false
+    },
+    "migrations/core/0082_tracking_number_search.sql": {
+      "sha256": "d4f4299e54985e7e51a970c36a5ac10b03c8b4da4a84fa87a29485356149cb17",
       "executable": false
     },
     "ONBOARDING.md": {
@@ -2487,7 +2491,7 @@
       "executable": false
     },
     "src/barrow/order-search.ts": {
-      "sha256": "91efbeff0fb9272511986d8ec433f10575d9052687c23b4a4a69bb44df7b8379",
+      "sha256": "d1c739dad298c33685b825dae98670c80cd89fc687270a07f23a6a3cfe97e4db",
       "executable": false
     },
     "src/barrow/orders.ts": {
@@ -3023,7 +3027,7 @@
       "executable": false
     },
     "src/barrow/ui/order-search.tsx": {
-      "sha256": "25fc9ff4420195cdb9c441432549cc35a426cdaa9365e747877b1f88f522342f",
+      "sha256": "095164d2e56955e8b48e1527f961cdf4ed3608c3a696e813033cd0faa5f1d2fc",
       "executable": false
     },
     "src/barrow/ui/order-shipping.tsx": {
@@ -6171,7 +6175,7 @@
       "executable": false
     },
     "tests/api/order-search.test.mjs": {
-      "sha256": "a38e329e3d9cd289759f7409dcba3537a39c0234da1a8578200750b7377aee6c",
+      "sha256": "7a066050c217275abff290fd395319d83c358ebe85276420eb24e59d7ad76628",
       "executable": false
     },
     "tests/api/payment-promises.test.mjs": {
@@ -6490,6 +6494,10 @@
       "sha256": "527ab8cf4cab1c9ca6766146261f7f24fa92011a53201eb4ab0ab177e66bfa29",
       "executable": false
     },
+    "tests/journeys/order-search.test.mjs": {
+      "sha256": "07adb13845120bfd900fc03f7be2cde63cdb6d213776ee2762e8b9f28b3a4d34",
+      "executable": false
+    },
     "tests/journeys/payment-promises.test.mjs": {
       "sha256": "aefa944dd3136d015cfe6fd85d2c9fc58a6723bcb413f61962937eea0a13f62a",
       "executable": false
@@ -6567,7 +6575,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "501f17035b81094d19b8b3fb3d9dd1ee6244510e7fc06c609337e51c972e0dd3",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
