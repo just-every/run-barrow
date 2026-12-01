@@ -1,4 +1,4 @@
-import { effectiveBook } from './currency'
+import { commercialBookBasis } from './currency'
 import { observePierConfiguration } from './connection-security'
 import { demoEffect } from '../modules/demo/index.mjs'
 import { demoPierOrigin } from '../demo-data'
@@ -38,7 +38,6 @@ export const pierOrigin = (env: Bindings) => demoEffect(() => env.PIER_ORIGIN &&
 export const pierConfigured = (env: Bindings) => demoEffect(async () => { await observePierConfiguration(env); return Boolean(env.PIER_ORIGIN && env.PIER_SESSION) }, true)
 export const pierState = (env: Bindings) => demoEffect(() => call(env,'/api/pier/state'), demoPierState)
 export async function catalogue(env: Bindings,account: Account) {
- account=effectiveBook(account,await now())
  const state=await pierState(env)
  if(!Array.isArray(state.items)||!Array.isArray(state.positions)||!Array.isArray(state.locations)||!Array.isArray(state.parties)) fail('PIER_RESPONSE','Pier stock response is incomplete.',502)
  if(!state.parties.some((p:any)=>p.id===account.value.pierCustomerId && p.kind==='customer')) fail('PIER_CUSTOMER','Map this account to an existing Pier customer.',409)
@@ -51,7 +50,8 @@ export async function catalogue(env: Bindings,account: Account) {
   const warehouses=stockByItem.get(position.itemId)??new Map<string,bigint>(),warehouse=bins.get(position.locationId)!
   warehouses.set(warehouse,(warehouses.get(warehouse)??0n)+decimal(position.available));stockByItem.set(position.itemId,warehouses)
  }
- const items=account.value.prices.flatMap(price=>{
+ const observedAt = await now(), book = commercialBookBasis(account, observedAt)
+ const items=book.prices.flatMap(price=>{
   const item=activeItems.get(price.sku)
   if(!item) return []
   const byWarehouse=stockByItem.get(item.id)??new Map<string,bigint>()
@@ -61,7 +61,8 @@ export async function catalogue(env: Bindings,account: Account) {
   sellingUnits(offer)
   return [offer]
  })
- return {account,items,currency:account.value.currency??'USD',observedAt:(await now()).toISOString()}
+ return {account:{...account, value:{...account.value, prices:book.prices}},items,currency:book.currency,
+  bookEffectiveFrom:book.effectiveFrom,observedAt:observedAt.toISOString()}
 }
 /** STK-002: unreceived quantity on committed Pier POs for one item, by promise date (null when the PO gives none), earliest first. */
 function incoming(state:any,itemId:string) {

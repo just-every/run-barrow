@@ -1,4 +1,4 @@
-import { effectiveBook } from './currency'
+import { commercialBookBasis, effectiveBook } from './currency'
 import { now } from './clock'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
@@ -25,7 +25,8 @@ function searchRow(item: Offer, attributes?: VariantAttributes) {
  }
 }
 export type CatalogSearchPage = {
- observedAt: string; items: ReturnType<typeof searchRow>['value'][]; page: number; pageSize: number; hasNext: boolean
+ accountRevision: string; profileRevision?: string; brandRevision?: string; bookEffectiveFrom: string | null
+ currency: string; observedAt: string; items: ReturnType<typeof searchRow>['value'][]; page: number; pageSize: number; hasNext: boolean
 }
 
 /** Explicitly rebuild one account's observations. No inventory or ordering authority is created here. */
@@ -51,7 +52,9 @@ export async function refreshCatalogIndex(env: Bindings, actor: Actor, input: an
  return {accountId:selected.id,revision,count:rows.length,observedAt:live.observedAt}
 }
 /** Search only a currently entitled price book. Indexed observations expire when their source changes. */
-export async function searchCatalog(env: Bindings, actor: Actor, query: URLSearchParams) {
+export async function searchCatalog(env: Bindings, actor: Actor, query: URLSearchParams): Promise<CatalogSearchPage & {
+ accountId: string; revision: string | null; availability: string
+}> {
  requirePerson(actor)
  const base = await account(env.DB, actor, text(query.get('accountId'), 'Account ID', 100))
  const { selected } = await resolveBuyingProfile(env.DB, actor, base, query.get('profileId'))
@@ -75,13 +78,15 @@ export async function searchCatalog(env: Bindings, actor: Actor, query: URLSearc
  const source = await pierOrigin(env)
  const index = selected.buyingProfile ? null : await env.DB.prepare('SELECT * FROM bw_catalog_indexes WHERE account_id=?')
   .bind(selected.id).first<{revision:string;account_revision:string;attributes_revision:string;pier_origin:string;observed_at:string}>()
+ const book = commercialBookBasis(selected, await now())
  const common = {
-  accountId: selected.id, accountRevision: selected.revision, currency: selected.value.currency ?? 'USD',
+  accountId: selected.id, accountRevision: selected.revision, currency: book.currency, bookEffectiveFrom: book.effectiveFrom,
+  profileRevision: selected.buyingProfile?.revision, brandRevision: selected.buyingProfile?.brandRevision,
   availability: 'Observed stock only; preparation and submission recheck live Pier.', page, pageSize,
  }
  if (index && index.account_revision === selected.revision && index.attributes_revision === (attributes.revision ?? '') &&
      index.pier_origin === (source ?? 'demo') &&
-     effectiveBook(selected, new Date(index.observed_at)).value.prices === effectiveBook(selected, await now()).value.prices) {
+     effectiveBook(selected, new Date(index.observed_at)).value.prices === book.prices) {
   const clauses = ['account_id=?'], values: (string | number)[] = [selected.id]
   for (const [key, term] of terms) {
    clauses.push(key === 'q' ? 'instr(search_text,?)>0' : `${searchColumns[key]}=?`)
@@ -100,6 +105,7 @@ export async function searchCatalog(env: Bindings, actor: Actor, query: URLSearc
   return (inStock === undefined || inStock === row.inStock) &&
    terms.every(([key, term]) => key === 'q' ? row.searchText.includes(term) : keys[key] === term)
  }).sort((a, b) => Buffer.compare(Buffer.from(a.sku), Buffer.from(b.sku)))
- return { ...common, revision: null, observedAt: live.observedAt, items: matches.slice(offset, offset + pageSize).map(row => row.value),
+ return { ...common, bookEffectiveFrom: live.bookEffectiveFrom,
+  revision: null, observedAt: live.observedAt, items: matches.slice(offset, offset + pageSize).map(row => row.value),
   hasNext: matches.length > offset + pageSize }
 }

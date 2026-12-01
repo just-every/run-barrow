@@ -1,17 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { CatalogSearchPage } from '../catalog-search'
 import type { PriceDisplay } from '../price-display'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
 import { StorefrontPrice } from './storefront-price'
-import { when, type Catalogue } from './types'
+import { when } from './types'
 
 const emptyFilters = { q: '', size: '', color: '', availability: 'all' }
 type SearchRequest = { filters: typeof emptyFilters; page: number }
 type SearchOutcome = { request: SearchRequest; result?: CatalogSearchPage; error?: string }
 
-export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
-  accountId: string; profileId?: string; catalogue: Catalogue; onChoose: (sku: string) => void
+export function CatalogSearch({ accountId, profileId, priceDisplay, busy, onChoose }: {
+  accountId: string; profileId?: string; priceDisplay: PriceDisplay; busy: boolean
+  onChoose: (sku: string, result: CatalogSearchPage) => void
 }) {
   const [filters, setFilters] = useState(emptyFilters)
   const [submitted, setSubmitted] = useState<SearchRequest>()
@@ -31,12 +32,6 @@ export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
 
   const current = outcome?.request === submitted ? outcome : undefined
   const result = current?.result, error = current?.error
-  const offers = useMemo(() => new Map(catalogue.items.map(item => [item.sku, item])), [catalogue.items])
-  const matches = result?.items.flatMap(variant => {
-    const offer = offers.get(variant.sku)
-    return offer ? [{ variant, offer }] : []
-  })
-  const priceDisplay: PriceDisplay = catalogue.storefront?.priceDisplay ?? 'wholesale'
   function search() { setSubmitted({ filters, page: 1 }) }
 
   return <section className="br-catalog-search br-card br-stack" role="search" aria-label="Search private catalog">
@@ -61,14 +56,15 @@ export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
     </div>
     <div role="status">
       {submitted && !result && !error && <p>Searching catalog…</p>}
-      {result && <p>{matches?.length ? `Page ${result.page} · ${matches.length} matching ${matches.length === 1 ? 'variant' : 'variants'}.` : `No matching variants on page ${result.page}.`} Stock observed {when(result.observedAt)}.</p>}
+      {result && <p>{result.items.length ? `Page ${result.page} · ${result.items.length} matching ${result.items.length === 1 ? 'variant' : 'variants'}.` : `No matching variants on page ${result.page}.`} Stock observed {when(result.observedAt)}.</p>}
     </div>
     {error && <Notice error>{error}</Notice>}
-    {Boolean(matches?.length) && <ul className="br-catalog-matches" aria-label="Matching variants">
-      {matches?.map(({ variant, offer }) => <li key={offer.sku}>
-        <div><strong>{offer.name}</strong><p>{[offer.sku, variant.color, variant.size].filter(Boolean).join(' · ')}</p></div>
-        <span><StorefrontPrice item={offer} currency={catalogue.currency} display={priceDisplay} /></span>
-        <button type="button" className="br-secondary" onClick={() => onChoose(offer.sku)}>
+    {result && result.items.length > 0 && <ul className="br-catalog-matches" aria-label="Matching variants">
+      {result.items.map(variant => <li key={variant.sku}>
+        <div><strong>{variant.name}</strong><p>{[variant.sku, variant.color, variant.size].filter(Boolean).join(' · ')}</p></div>
+        <span>{Number(variant.available) > 0 ? 'In stock' : 'Out of stock'}</span>
+        <StorefrontPrice item={variant} currency={result.currency} display={priceDisplay} />
+        <button type="button" className="br-secondary" disabled={busy} onClick={() => onChoose(variant.sku, result)}>
           {variant.size ? `Choose size ${variant.size}` : 'Choose variant'}
         </button>
       </li>)}

@@ -6,7 +6,7 @@ import { browserCatalogFixture } from '../fixtures/catalog-search.mjs';
 import { signedContext } from './browser-helpers.mjs';
 
 test('a buyer searches 10,000 variants, drafts the selected size and keeps the private SKU from another account', async t => {
-  const { h, items, target, buyer } = await browserCatalogFixture(t);
+  const { h, items, target, added, value, buyer } = await browserCatalogFixture(t);
   const email = 'other@example.test';
   await h.command('account.save', { id: 'wren', value: { ...accountValue('wren', email), name: 'Wren Grocery' } });
   const other = await h.signIn(email);
@@ -64,17 +64,37 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   await term.fill(target.sku.toLowerCase());
   await term.press('Enter');
   await expect(results.getByRole('listitem')).toContainText(target.sku);
+
+  // This scale fixture exceeds the account editor's public batch cap. Change its
+  // revision while the buyer's page and the supplier-refreshed index are open.
+  const prices = value.prices.map(price => price.sku === target.sku ? { ...price, unitCents: 1250 } : price);
+  prices.push({ sku: added.sku, unitCents: 1900, minQty: 1 });
+  await h.db.prepare('UPDATE bw_accounts SET value_json=?,revision=? WHERE id=?')
+    .bind(JSON.stringify({ ...value, prices }), 'synthetic-barrow-updated-book', 'cedar').run();
+  await term.press('Enter');
+  await expect(results.getByRole('listitem')).toContainText('USD 12.50');
+  await term.fill(added.sku);
+  await term.press('Enter');
+  await expect(results.getByRole('listitem')).toContainText(added.sku);
+  await expect(results.getByRole('listitem')).toContainText('USD 19.00');
+  await results.getByRole('button', { name: 'Choose variant', exact: true }).click();
+  const addedQuantity = matrix.getByRole('spinbutton', { name: 'L quantity for Blue woven shirt', exact: true });
+  await expect(addedQuantity).toBeFocused();
+  await addedQuantity.fill('1');
+
   await matrix.getByRole('button', { name: 'Review cart' }).click();
   await expect(quantity).toHaveValue('9');
+  await expect(addedQuantity).toHaveValue('1');
   const reference = 'Catalog search draft';
   await page.getByLabel('Your purchase order / reference').fill(reference);
   await page.getByRole('button', { name: 'Prepare draft', exact: true }).click();
   const draft = page.locator('article.br-order').filter({ hasText: reference });
-  await expect(draft).toContainText('USD 108.00');
+  await expect(draft).toContainText('USD 131.50');
   const order = (await h.api('/api/barrow/state', undefined, buyer)).orders.find(order => order.reference === reference);
   assert.equal(order.status, 'draft');
   assert.deepEqual(order.lines.map(({ sku, size, quantity, unitCents }) => ({ sku, size, quantity, unitCents })),
-    [{ sku: target.sku, size: 'M', quantity: 9, unitCents: 1200 }]);
+    [{ sku: target.sku, size: 'M', quantity: 9, unitCents: 1250 },
+      { sku: added.sku, size: undefined, quantity: 1, unitCents: 1900 }]);
 
   const second = await openCatalog(other);
   await second.page.setViewportSize({ width: 390, height: 1000 });

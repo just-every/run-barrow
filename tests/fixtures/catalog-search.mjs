@@ -27,10 +27,11 @@ async function installSearchFixture(h, customerId, items) {
 // HTTP/D1 stack. Its only external dependency is Pier's read-only stock edge.
 export async function browserCatalogFixture(t) {
  const items = variantsFor(10000), target = items[9997];
+ const added = { id: 'added-variant', sku: 'NEW-BLUE-L', name: 'Blue woven shirt', unit: 'case' };
  const origin = 'https://pier.example.test', session = 'synthetic-barrow-pier-session';
  const state = {
-  items: [{ id: 'oats', sku: 'OAT-1', name: 'Toasted oat granola', unit: 'case' }, ...items],
-  positions: ['oats', target.id].map(itemId => ({ itemId, locationId: 'stock', status: 'sellable', available: '20' })),
+  items: [{ id: 'oats', sku: 'OAT-1', name: 'Toasted oat granola', unit: 'case' }, ...items, added],
+  positions: ['oats', target.id, added.id].map(itemId => ({ itemId, locationId: 'stock', status: 'sellable', available: '20' })),
   locations: [{ id: 'stock', kind: 'bin', warehouse: 'Main' }],
   parties: ['cedar', 'wren'].map(id => ({ id, kind: 'customer' })),
   orders: [], purchaseOrders: [],
@@ -46,5 +47,5 @@ export async function browserCatalogFixture(t) {
   },
  });
  t.after(() => h.close());
- return { target, ...await installSearchFixture(h, 'cedar', items) };
+ return { target, added, ...await installSearchFixture(h, 'cedar', items) };
 }
