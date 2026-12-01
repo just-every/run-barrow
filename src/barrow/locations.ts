@@ -99,3 +99,8 @@ export async function activeShipTo(db: D1Database, accountId: string, id: string
  if (!id) return undefined
  return (await db.prepare("SELECT id FROM bw_locations WHERE id=? AND account_id=? AND kind='ship-to' AND archived=0").bind(id, accountId).first<{ id: string }>())?.id
 }
+
+/** Fence a reviewed location against concurrent edits or archival. */
+export function locationGuard(db: D1Database, location: LocationSnapshot) {
+ return db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_locations WHERE id=? AND revision=? AND archived=0) THEN 1 ELSE 0 END').bind(location.id, location.revision)
+}

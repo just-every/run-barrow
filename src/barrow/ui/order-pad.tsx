@@ -3,6 +3,7 @@ import { supplierDate } from '../model'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
+import { OrderReleasePad } from './order-release-pad'
 import { UnitDraft } from './unit-draft'
 import { UnitOrder } from './unit-order'
 import { CartImport, type CartLine } from './cart-import'
@@ -27,6 +28,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const currency=account.value.currency??'USD'
   const money=(cents:number,code=currency as 'USD'|'AUD'|'CAD'|'EUR'|'GBP')=>formatMoney(cents,code)
   const unitDraft=Boolean(draft?.lines.some(line=>line.unit && line.unit!==line.baseUnit))
+  const [splitting, setSplitting] = useState(false)
   const [unitOrder,setUnitOrder] = useState(false)
   const [importing,setImporting] = useState(false)
   const [listing,setListing] = useState(false)
@@ -65,6 +67,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   // Opening a draft fills the pad with its quantities; a new order starts empty.
   useEffect(() => {
     setValidationAttempt(0)
+    setSplitting(false)
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
   }, [draft?.id, account.id])
@@ -157,6 +160,9 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
 
   if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
 
+  if (splitting) return <OrderReleasePad account={account} cart={padCart} shipTos={shipTos} today={today} busy={busy} run={run}
+    onBack={() => setSplitting(false)} onConfirmed={() => { setSplitting(false); setQuantities({}); setAliases({}); onPrepared() }} />
+
   return <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
     {inactive && <Notice error>This account is {account.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
@@ -186,6 +192,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
       {canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
+      {!supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive || !chosen.length || invalid || Boolean(pricingProblem)} onClick={() => setSplitting(true)}>Split cart into releases</button>}
       <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft}>{busy ? 'Preparing…' : 'Prepare draft'}</button>
       {hint && <p className="br-quiet-text">{hint}</p>}
       {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => { setQuantities(current => ({ ...current, [sku]: value })); cells.current.get(sku)?.focus() }}>Use {value} for {sku}</button>)}</div>}

@@ -82,6 +82,7 @@ import { current,digest,commit,audit } from './access'
 import { account,accountCommand } from './accounts'
 import { accountPage, duplicateAccountPage } from './account-directory'
 import { orderCommand,readOrder } from './orders'
+import { orderReleaseCommand, readReleaseGroup } from './order-releases'
 import { cartCommand } from './cart-import'
 import { listCommand, readLists } from './lists'
 import { deliveryOptions, quoteShippingContext, saveShipping, shippingResponse, shippingSettings } from './shipping'
@@ -288,6 +289,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(accountRead && request.method==='GET'){const value=await account(env.DB,actor,decodeURIComponent(accountRead[1]));return json(actor.staff&&!['sales-manager','rep'].includes(actor.staff.role)?{...value,value:{...value.value,prices:[]}}:value)}
   if(path==='/api/barrow/orders/search' && request.method==='GET') return json(await searchOrders(env,actor,url.searchParams))
   if(path==='/api/barrow/orders/history' && request.method==='GET') return json(await workspaceOrders(env,actor,url.searchParams))
+  const releaseGroup=/^\/api\/barrow\/order-release-groups\/([a-f0-9]{64})$/.exec(path)
+  if(releaseGroup&&request.method==='GET')return json(await readReleaseGroup(env,actor,releaseGroup[1]))
   if(path==='/api/barrow/locations' && request.method==='GET') return json({locations:await readLocations(env.DB,actor,url.searchParams.get('accountId')??'')})
   if(path==='/api/barrow/lists' && request.method==='GET') return json({lists:await readLists(env.DB,actor,url.searchParams.get('accountId')??'')})
   if(path==='/api/barrow/quotes' && request.method==='GET') return json({quotes:await readQuotes(env.DB,actor,url.searchParams.get('accountId'))})
@@ -444,6 +447,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(body.type==='variant.image')result=await saveVariantImage(env.DB,actor,body.payload)
    else if(['terms.publish','terms.assign'].includes(body.type)) result=await salesTermsCommand(env,actor,body.type,body.payload)
    else if(['account.save','account.invite','account.erase'].includes(body.type)) result=await accountCommand(request,env,actor,body.type,body.payload)
+   else if(['order.release-preview','order.release-confirm','order.release-approve'].includes(body.type)) result=await orderReleaseCommand(env,actor,body.type,body.payload)
    else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.company-approve','order.submit','order.approve','order.refresh','order.cancel','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
    else if(['substitution.preview','substitution.propose','substitution.accept','substitution.decline','substitution.execute'].includes(body.type)) result=await substitutionCommand(env,actor,body.type,body.payload)
    else if(body.type==='shipping.settings') result=await saveShipping(env,actor,body.payload)

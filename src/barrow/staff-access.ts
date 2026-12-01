@@ -98,6 +98,10 @@ const commandRoles:Record<string,string[]>={
 export async function staffCommandGate(env:Bindings,actor:Actor,type:string,p:any) {
  if(!actor.staff)return
  const grant=actor.staff
+ if(type==='order.release-approve') {
+  if(commandRoles['order.approve'].includes(grant.role)&&grant.warehouses==='all')return
+  return denied(env,actor,type)
+ }
  if(type.startsWith('application.')) {
   if(applicationAccess(actor)==='review' && ['application.request-information','application.approve','application.decline'].includes(type)) return
   return denied(env,actor,type)

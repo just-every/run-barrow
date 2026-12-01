@@ -20,6 +20,7 @@ import { OrderFollowthrough } from './order-followthrough'
 import { OrderTimeline } from './order-timeline'
 import { OrderSearch } from './order-search'
 import { request, errorMessage } from './api'
+import { OrderReleaseGroup } from './order-release-group'
 import { OrderTerms, type TermsChoice } from './sales-terms'
 
 const explanations: Record<Order['status'], string> = {
@@ -81,6 +82,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
   }
   const person = (id: string) => id.startsWith('agent:') ? 'Your agent' : id === viewer ? 'You' : history?.people[id] ?? people[id] ?? 'A former user'
   const shown = orders
+  const releaseGroups = new Map(shown.flatMap(order => order.releaseGroup ? [[order.releaseGroup.id, order.releaseGroup] as const] : []))
   return <div className="br-stack br-orders" aria-busy={loading || busy}>
     <div className="br-heading-row"><h2>{supplier ? 'All orders' : 'Your orders'}</h2>
       <div className="br-segments" role="group" aria-label="Show orders">{filters.map(([name, status]) => <button key={name} type="button" aria-pressed={filter === status} disabled={loading} onClick={() => {setPage(1);setFilter(status)}}>{name} <span>{count(status)}</span></button>)}</div>
@@ -98,11 +100,13 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
     {history && <p role="status">History page {history.page} · {shown.length} orders shown</p>}
     {history && count('all')===0 && <Empty title="No orders yet">Choose products from a trade account’s catalog to prepare your first order.</Empty>}
     {history && count('all') > 0 && !shown.length && <p className="br-quiet-text">No orders in this view.</p>}
+    {[...releaseGroups.values()].map(link => <OrderReleaseGroup key={link.id} link={link} version={all} canOperate={canOperate} busy={busy} run={run} />)}
     {shown.map(order => {
       const moved = order.status==='draft' && history?.accountRevisions[order.accountId] !== order.accountRevision, units = order.lines.reduce((sum, line) => sum + Number(line.baseQuantity??line.quantity), 0)
       return <article key={order.id} className={`br-card br-order${moved ? ' br-order-moved' : ''}`}>
         <div className="br-order-main">
           <div className="br-order-meta"><span className="br-order-id">{orderNumber(order.id)}</span><span className={`br-status br-status-${order.status}`}>{order.status}</span>{byAgent(order) && <span className="br-agent-tag"><span className="br-rivet" aria-hidden="true" />Prepared by your agent</span>}{order.replaces && <span className="br-replaces">Replaces {orderNumber(order.replaces)}</span>}</div>
+          {order.releaseGroup && <p className="br-quiet-text">Release {order.releaseGroup.position} of {order.releaseGroup.count} · Group {order.releaseGroup.reference}{order.shipTo && ` · Ship to ${order.shipTo.name}`}</p>}
           <h3>{order.customerName}</h3>{order.buyingProfile&&<p>Seller: {order.buyingProfile.seller.legalName} · {order.buyingProfile.brandName} · Profile {order.buyingProfile.name} · {order.currency} · Account owner: {order.accountId}</p>}
           <p className="br-quiet-text">{when(order.preparedAt)} · {order.reference ? `Reference: ${order.reference}` : 'No customer reference'}{order.season && ` · ${order.season}`}{order.poRelease && ` · release ${order.poRelease.number} of ${orderNumber(order.poRelease.of)}`}{order.deliveryLocation && ` · ${order.deliveryLocation}`}</p>{(order.requestedDate || order.cancelAfter) && <p className="br-quiet-text">{order.requestedDate && `Requested delivery ${day(order.requestedDate)}`}{order.requestedDate && order.cancelAfter && ' · '}{order.cancelAfter && `Cancel after ${day(order.cancelAfter)}`} (Eastern time)</p>}{order.instructions && <p>Instructions: {order.instructions}</p>}{order.document && <p><a href={`/api/barrow/orders/${encodeURIComponent(order.id)}/document`} download>PO document: {order.document.name}</a> ({Math.ceil(order.document.size / 1024)} KB)</p>}
           {order.status === 'draft' && canPurchase && <label className="br-quiet-text">{order.document ? 'Replace the PO document' : 'Attach the PO document'} (PDF, PNG or JPEG, up to 1 MB)<input type="file" accept="application/pdf,image/png,image/jpeg" disabled={busy} onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) void attach(order, file) }} /></label>}{order.reorderedFrom && <p>Reordered from {orderNumber(order.reorderedFrom)}</p>}{order.quote && <p>From quote {order.quote.id} revision {order.quote.revision} at the quoted prices{order.quote.shipping && ` · Shipping: ${order.quote.shipping}`}</p>}
