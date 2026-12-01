@@ -1,5 +1,6 @@
 import { ProposalGrant } from './proposal-grant'
 import { Webhooks } from './webhooks'
+import { NightlyOrderExport } from './nightly-order-export'
 import { ScheduledReports } from './scheduled-reports'
 import { RepPerformance } from './rep-performance'
 import { Commissions } from './commissions'
@@ -50,6 +51,7 @@ export function DataTools({ accounts, freshness, busy, run, owner=false }: { own
     <Followups />
     <ShippingSettings />
     <DiagnosticsCard />
+    {owner && <NightlyOrderExport accounts={accounts} />}
     {owner && <ConnectorReview />}
     <Webhooks />
     <AgentCredential />

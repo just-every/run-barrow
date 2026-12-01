@@ -26,7 +26,7 @@ export async function configurePierRouting(pier) {
  rule=await pier.command('routing.preview',{ruleId:rule.id,version:rule.version});
  await pier.command('routing.activate',{ruleId:rule.id,version:rule.version});
 }
-export async function installation({pier=false,bindings={},https=pier,built=false,captureLogs=false,networkEdge,clock,socketEdge=false}={}) {
+export async function installation({pier=false,bindings={},https=pier,built=false,captureLogs=false,networkEdge,clock,socketEdge=false,scheduled=false}={}) {
  const connected=nativePiers.get(bindings.PIER_ORIGIN);
  if(!pier&&connected&&connected.cookie===bindings.PIER_SESSION)await configurePierRouting(connected);
  const root=pier?await pierSource():resolve('.');
@@ -57,10 +57,11 @@ export async function installation({pier=false,bindings={},https=pier,built=fals
  };
  let origin='http://localhost';
  const options=port=>({...convertV4MiniflareOptions({host:'127.0.0.1',port,https:Boolean(https),...(tls?{httpsCert:tls.httpsCert,httpsKey:tls.httpsKey}:{}),modules:true,script:bundled.outputFiles[0].text,...(built?{assets:{directory:join(root,'dist/client'),binding:'ASSETS',run_worker_first:true,routerConfig:{has_user_worker:true}}}:{}),compatibilityDate:'2026-09-08',compatibilityFlags:['nodejs_compat'],d1Databases:['DB'],r2Buckets:['ERASURE_JOURNAL'],bindings:{AUTH_LOCAL:pier?'false':'true',AUTH_ORIGIN:origin,OWNER_EMAIL:'owner@example.test',SESSION_SECRET:secret,SETUP_TOKEN:setup,MAIL_PROVIDER:'resend',MAIL_API_KEY:'synthetic-barrow-1',MAIL_FROM:'auth@example.test',RER_DEV_KEY:key,...bindings},outboundService:mailEdge}),resourcePersistencePath:directory,...(logger?{log:logger}:{})});
+ const workerOptions=port=>({...options(port),unsafeTriggerHandlers:scheduled});
  const originalCwd=process.cwd();if(pier)process.chdir(root);
- const mf=new Miniflare(options(0));
+ const mf=new Miniflare(workerOptions(0));
  try {
-  const localOrigin=(await mf.ready).origin;origin=localOrigin;await mf.setOptions(options(Number(new URL(localOrigin).port)));await mf.ready;process.chdir(originalCwd);
+  const localOrigin=(await mf.ready).origin;origin=localOrigin;await mf.setOptions(workerOptions(Number(new URL(localOrigin).port)));await mf.ready;process.chdir(originalCwd);
   let db=await mf.getD1Database('DB');
   for(const file of (await readdir(join(root,'migrations/core'))).filter(f=>f.endsWith('.sql')).sort()) await db.batch(unstable_splitSqlQuery(await readFile(join(root,'migrations/core',file),'utf8')).map(sql=>db.prepare(sql)));
   let cookie='',closed=false;
@@ -98,7 +99,7 @@ export async function installation({pier=false,bindings={},https=pier,built=fals
    assert.equal(confirmed.status,303);
    return confirmed.headers.getSetCookie().map(v=>v.split(';')[0]).join('; ');
   };
-  const harness={mf,logs,certificatePath:tls?.certificatePath,get db(){return db},origin,cookie,request,raw,api,command,signIn,mail,async configure(next){for(const [name,value] of Object.entries(next)){if(value===undefined)delete bindings[name];else bindings[name]=value}await mf.setOptions(options(Number(new URL(localOrigin).port)));await mf.ready;db=await mf.getD1Database('DB')},async close(){if(closed)return;closed=true;nativePiers.delete(origin);await mf.dispose();await rm(directory,{recursive:true,force:true})}};
+  const harness={mf,logs,certificatePath:tls?.certificatePath,get db(){return db},origin,cookie,request,raw,api,command,signIn,mail,async configure(next){for(const [name,value] of Object.entries(next)){if(value===undefined)delete bindings[name];else bindings[name]=value}await mf.setOptions(workerOptions(Number(new URL(localOrigin).port)));await mf.ready;db=await mf.getD1Database('DB')},async close(){if(closed)return;closed=true;nativePiers.delete(origin);await mf.dispose();await rm(directory,{recursive:true,force:true})}};
   if(pier)nativePiers.set(origin,harness);
   return harness;
  }catch(error){process.chdir(originalCwd);await mf.dispose();await rm(directory,{recursive:true,force:true});throw error}

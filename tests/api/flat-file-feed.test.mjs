@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
-import {installation} from './harness.mjs';
+import {readFile,readdir,unlink,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {accountValue,archive,installation,restore} from './harness.mjs';
+import pier from '../agent-door/pier-edge.mjs';
 import {sftpFixture} from './sftp-fixture.mjs';
 
 test('owner tests a pinned merchant SFTP destination through the Worker; wrong host trust, credentials and non-owner calls refuse',async t=>{
@@ -23,4 +26,132 @@ test('owner tests a pinned merchant SFTP destination through the Worker; wrong h
  assert.equal((await h.api('/api/barrow/audit')).events.filter(row=>row.action==='feed.destination-tested').length,1);
  const demo=await installation({bindings:{RER_DEMO:'1',BARROW_SFTP_SECRETS:source.secrets}});t.after(()=>demo.close());const beforeDemo=source.logins;
  await demo.api('/api/barrow/feeds/probe',input,{status:409});assert.equal(source.logins,beforeDemo);
+});
+
+test('nightly SFTP sends scoped approved orders, retries the same file and closes only a matching ERP acknowledgment',async t=>{
+ const source=await sftpFixture(t);
+ const provider='https://nightly-pier.example.test',session='synthetic-barrow-1';
+ const h=await installation({scheduled:true,
+  bindings:{BARROW_TEST_CLOCK:'2026-12-02T00:00:00.000Z',BARROW_SFTP_SECRETS:source.secrets,PIER_ORIGIN:provider,PIER_SESSION:session},
+  networkEdge:request=>new URL(request.url).origin===provider?pier.fetch(request,{fixture:{cookie:session}}):undefined,
+ });
+ t.after(()=>h.close());
+ const path='/api/barrow/feeds/nightly',read=()=>h.api(path+'?accountId=cedar');
+ const exports=join(source.directory,'exports'),acks=join(source.directory,'acknowledgments');
+ const files=()=>readdir(exports);
+ const stockValues={minimumCents:0,prices:[{sku:'LINEN',unitCents:2400,minQty:1}]};
+ await h.command('account.save',{id:'cedar',value:{...accountValue('juniper'),...stockValues}});
+ await h.command('account.save',{id:'birch',value:{...accountValue('custody-review','birch@example.test'),name:'Birch Market',...stockValues}});
+ const place=async(accountId,reference,approve=true)=>{
+  const draft=await h.command('order.prepare',{accountId,reference,lines:[{sku:'LINEN',quantity:2}]});
+  const submitted=await h.command('order.submit',{orderId:draft.id});
+  if(!approve)return submitted;
+  const order=await h.command('order.approve',{orderId:draft.id});
+  assert.equal(order.status,'approved');return order;
+ };
+ const historical=await place('cedar','Before nightly setup');
+ await h.configure({BARROW_TEST_CLOCK:'2026-12-02T01:00:00.000Z'});
+ const layouts=await h.api('/api/barrow/confirmation-layouts');
+ const updated=await h.command('confirmation-layout.save',{revision:layouts.revision,name:'ERP order lines',columns:['currency','po','sku','quantity','unit_cents','terms_days']});
+ const layout=updated.layouts.at(-1);
+ const config={accountId:'cedar',connection:source.config,layoutId:layout.id,hour:2,enabled:true,consent:true,reason:'Owner approves nightly delivery for Cedar.'};
+ const bad={...config,consent:false};
+ await h.api(path,bad,{status:400});
+ const admin=await h.signIn('nightly-admin@example.test','admin');
+ const buyer=await h.signIn('buyer@example.test');
+ const {token}=await h.api('/api/barrow/agent-token',{});
+ for(const as of [admin,buyer]) {
+  await h.api(path+'?accountId=cedar',undefined,{as,status:403});
+  await h.api(path,config,{as,status:403});
+ }
+ await h.api(path+'?accountId=cedar',undefined,{as:'',headers:{authorization:'Bearer '+token},status:403});
+ const enabled=await h.api(path,config);
+ assert.equal(enabled.schedule.nextAt,'2026-12-02T02:00:00.000Z');
+ assert.deepEqual(enabled.schedule.layout.columns,layout.columns);
+ assert.equal(Object.hasOwn(enabled.schedule.destination,'secretId'),false);
+ assert.deepEqual(await files(),[]);
+ await h.configure({BARROW_TEST_CLOCK:'2026-12-02T01:30:00.000Z'});
+ const cedar=await place('cedar','Nightly Cedar 1'),second=await place('cedar','Nightly Cedar 2');
+ const birch=await place('birch','Other account'),submitted=await place('cedar','Awaiting supplier',false);
+ const cron=async time=>{
+  const response=await h.raw('/cdn-cgi/local/scheduled?cron=0%20*%20*%20*&time='+Date.parse(time));
+  assert.equal(response.status,200,await response.text());
+ };
+ const before=source.logins;
+ await cron('2026-12-02T01:00:00.000Z');
+ assert.equal(source.logins,before);
+ assert.deepEqual(await files(),[]);
+
+ source.denyWrites(true);
+ await cron('2026-12-02T02:00:00.000Z');
+ let state=await read();
+ assert.equal(state.schedule.lastError,'SFTP_FAILED');
+ assert.deepEqual(state.awaiting.map(delivery=>delivery.orderId).sort(),[cedar.id,second.id].sort());
+ assert.ok(state.awaiting.every(delivery=>delivery.state==='pending'&&!Object.hasOwn(delivery,'bytesBase64')));
+ const diagnostics=await h.api('/api/barrow/diagnostics.json');
+ assert.deepEqual(diagnostics.nightlyFeeds.map(feed=>[feed.accountId,feed.correlationId,feed.outstanding,feed.error]),
+  [['cedar',enabled.schedule.id,2,'SFTP_FAILED']]);
+ assert.deepEqual((await h.api('/api/barrow/diagnostics',undefined,{as:admin})).nightlyFeeds,[]);
+
+ assert.deepEqual(await files(),[]);
+ source.denyWrites(false);
+ await Promise.all([cron('2026-12-02T03:00:00.000Z'),cron('2026-12-02T03:00:00.000Z')]);
+ state=await read();
+ assert.equal(state.schedule.lastError,null);
+ const first=state.awaiting.find(delivery=>delivery.orderId===cedar.id),other=state.awaiting.find(delivery=>delivery.orderId===second.id);
+ assert.ok(first&&other);
+ assert.deepEqual((await files()).sort(),[first.filename,other.filename].sort());
+ assert.ok(state.awaiting.every(delivery=>delivery.state==='sent'));
+ assert.deepEqual((await h.api(path+'?accountId=birch')).awaiting,[]);
+ const csv=await readFile(join(exports,first.filename),'utf8');
+ assert.equal(csv.split(/\r?\n/)[0],'"delivery_identity","native_order","native_order_revision","confirmation_revision","currency","po","sku","quantity","unit_cents","terms_days"');
+ assert.match(csv,/"USD","Nightly Cedar 1","LINEN","2","2400","30"/);
+ for(const order of [historical,birch,submitted])assert.ok(!csv.includes(order.id));
+ assert.ok(csv.includes(cedar.revision));
+
+ const retry={accountId:'cedar',orderId:cedar.id,reason:'ERP pickup left this order without a processed receipt.'};
+ await h.api(path+'/retry',retry,{as:buyer,status:403});
+ await h.api(path+'/retry',{...retry,accountId:'birch'},{status:404});
+ await unlink(join(exports,first.filename));
+ const resent=await h.api(path+'/retry',retry);
+ assert.deepEqual((await files()).sort(),[first.filename,other.filename].sort());
+ assert.equal(await readFile(join(exports,first.filename),'utf8'),csv);
+ assert.equal(resent.awaiting.find(delivery=>delivery.orderId===cedar.id).id,first.id);
+ assert.equal(resent.awaiting.find(delivery=>delivery.orderId===cedar.id).state,'sent');
+
+ const acknowledgment=delivery=>({identity:delivery.id,orderId:delivery.orderId,orderRevision:delivery.orderRevision,status:'processed'});
+ await writeFile(join(acks,first.filename+'.ack.json'),JSON.stringify({...acknowledgment(first),orderRevision:other.orderRevision}));
+ await writeFile(join(acks,other.filename+'.ack.csv'),`identity,orderId,orderRevision,status\n${other.id},${other.orderId},${other.orderRevision},processed\n`);
+ await unlink(join(exports,first.filename));
+ await cron('2026-12-03T02:00:00.000Z');
+ state=await read();
+ assert.deepEqual(state.processed.map(delivery=>delivery.orderId),[second.id]);
+ assert.deepEqual(state.awaiting.map(delivery=>[delivery.orderId,delivery.state,delivery.error]),[[cedar.id,'sent','FEED_ACK_INVALID']]);
+ assert.deepEqual(await files(),[other.filename]);
+ await unlink(join(acks,first.filename+'.ack.json'));
+ await cron('2026-12-04T02:00:00.000Z');
+ assert.deepEqual((await read()).awaiting.map(delivery=>[delivery.orderId,delivery.state]),[[cedar.id,'sent']]);
+ assert.deepEqual(await files(),[other.filename]);
+ await writeFile(join(acks,first.filename+'.ack.json'),JSON.stringify(acknowledgment(first)));
+ await cron('2026-12-05T02:00:00.000Z');
+ state=await read();
+ assert.deepEqual(state.awaiting,[]);
+ assert.deepEqual(state.processed.map(delivery=>delivery.orderId).sort(),[cedar.id,second.id].sort());
+ await h.api(path+'/retry',retry,{status:404});
+ assert.equal((await h.api('/api/barrow/orders/'+cedar.id)).revision,cedar.revision);
+
+ const events=(await h.api('/api/barrow/audit?accountId=cedar')).events;
+ assert.ok(events.some(event=>event.action==='feed.nightly-enabled'&&event.actorKind==='human'&&event.revision===enabled.schedule.revision));
+ assert.ok(events.some(event=>event.action==='feed.nightly-retry'&&event.actorKind==='human'&&event.orderId===cedar.id));
+ assert.ok(events.some(event=>event.action==='feed.nightly-reconciled'&&event.actorId==='system:nightly-feeds'&&event.orderId===cedar.id&&event.revision===cedar.revision));
+
+ const restored=await installation({bindings:{BARROW_SFTP_SECRETS:source.secrets}});t.after(()=>restored.close());
+ await restore(restored,await archive(h));
+ const restoredState=await restored.api(path+'?accountId=cedar');
+ assert.equal(restoredState.schedule.enabled,false);
+ assert.deepEqual(restoredState.processed.map(delivery=>delivery.id).sort(),state.processed.map(delivery=>delivery.id).sort());
+ await h.api(path,{accountId:'cedar',revision:state.schedule.revision,hour:2,enabled:false,reason:'Owner pauses nightly order delivery.'});
+ const logins=source.logins;
+ await cron('2026-12-06T02:00:00.000Z');
+ assert.equal(source.logins,logins);
 });

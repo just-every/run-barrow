@@ -48,6 +48,7 @@
         "node scripts/edition-authoring/cli.mjs verify-base --offline",
         "BARROW_TEST_SHARD=2/32 pnpm run test:api",
         "BARROW_TEST_SHARD=50/64 pnpm run test:api",
+        "BARROW_TEST_SHARD=17/64 pnpm run test:api",
         "pnpm exec rer build --site",
         "node --test tests/site.test.mjs"
       ]

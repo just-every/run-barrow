@@ -12,7 +12,7 @@ export async function deltaEntryGuard(db:D1Database,accountId:string) {
 
 /** Keep the exact native revision stable while its retained file is in flight. */
 export async function deltaMutationGuard(db:D1Database,accountId:string) {
- const blocked=`EXISTS(SELECT 1 FROM bw_delta_cutovers d,json_each(d.scope_json) s WHERE s.value=? AND d.io_until>?)`
- if(await db.prepare(`SELECT 1 AS held WHERE ${blocked}`).bind(accountId,Date.now()).first())fail('CUTOVER_IO_BUSY','A cutover destination run is using this account snapshot. Retry the order change after it completes.')
- return db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN NOT ${blocked} THEN 1 ELSE 0 END`).bind(accountId,Date.now())
+ const blocked=`EXISTS(SELECT 1 FROM bw_delta_cutovers d,json_each(d.scope_json) s WHERE s.value=? AND d.io_until>?) OR EXISTS(SELECT 1 FROM bw_nightly_feeds WHERE account_id=? AND lease_until>?)`
+ if(await db.prepare(`SELECT 1 AS held WHERE ${blocked}`).bind(accountId,Date.now(),accountId,Date.now()).first())fail('CUTOVER_IO_BUSY','An SFTP export run is using this account snapshot. Retry the order change after it completes.')
+ return db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN NOT (${blocked}) THEN 1 ELSE 0 END`).bind(accountId,Date.now(),accountId,Date.now())
 }

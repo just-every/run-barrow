@@ -42,5 +42,9 @@ export async function diagnostics(env: Bindings, actor: Actor) {
  const accounting=(await env.DB.prepare("SELECT id AS correlationId,realm,state,error,owner_id AS ownerId,updated_at AS since,position,revision FROM bw_qbo_runs WHERE state<>'complete' ORDER BY updated_at").all()).results.map(row=>({...row,action:'Review QuickBooks in Settings; resume this correlation with qbo.resume, or reconnect and start a new read when authority changed.'}))
  const xeroAccounting=(await env.DB.prepare("SELECT id AS correlationId,tenant,state,error,owner_id AS ownerId,updated_at AS since,position,revision FROM bw_xero_runs WHERE state<>'complete' ORDER BY updated_at").all()).results.map(row=>({...row,action:'Review Xero in Settings; resume this correlation with xero.resume, or reconnect and start a new read when authority changed.'}))
  accounting.push(...xeroAccounting)
- return { accounting, checkedAt, pier, handoffs, notifications, webhooks, campaignFailures }
+ const nightlyFeeds=actor.role==='owner'&&!actor.staff?(await env.DB.prepare(`SELECT f.id AS correlationId,f.account_id AS accountId,f.owner_id AS ownerId,
+  f.enabled,f.next_at AS nextAt,f.last_at AS lastAt,f.last_error AS error,
+  (SELECT count(*) FROM bw_nightly_deliveries d WHERE d.account_id=f.account_id AND d.state<>'processed') AS outstanding
+  FROM bw_nightly_feeds f ORDER BY f.account_id`).all<{correlationId:string;accountId:string;ownerId:string;enabled:number;nextAt:string;lastAt:string|null;error:string|null;outstanding:number}>()).results:[]
+ return { accounting, checkedAt, pier, handoffs, notifications, webhooks, campaignFailures, nightlyFeeds }
 }

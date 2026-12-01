@@ -35,7 +35,7 @@ export async function createDelta(env:Bindings,actor:Actor,input:DeltaInput&{fre
  const id=crypto.randomUUID(),revision=crypto.randomUUID(),at=(await now()).toISOString(),scope=JSON.stringify([...input.scope].sort())
  const fingerprint=deltaFingerprint(prepared.source,prepared.report,{},sourceSystem)
  // Two owners cannot establish overlapping live cutoffs in concurrent batches.
- const overlap=env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM bw_delta_cutovers d,json_each(d.scope_json) a WHERE d.state IN ('rehearsal','signedoff','inactive') AND a.value IN (SELECT value FROM json_each(?))) THEN 1 ELSE 0 END").bind(scope)
+ const overlap=env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN NOT EXISTS(SELECT 1 FROM bw_delta_cutovers d,json_each(d.scope_json) a WHERE d.state IN ('rehearsal','signedoff','inactive') AND a.value IN (SELECT value FROM json_each(?))) AND NOT EXISTS(SELECT 1 FROM bw_nightly_feeds WHERE account_id IN (SELECT value FROM json_each(?))) THEN 1 ELSE 0 END").bind(scope,scope)
  await deltaCommit(env,actor,[overlap,
   env.DB.prepare("INSERT INTO bw_delta_cutovers(id,state,revision,fingerprint,source_system,scope_json,source_json,report_json,created_by,created_at,updated_at,reason) VALUES(?,'rehearsal',?,?,?,?,?,?,?,?,?,?)").bind(id,revision,fingerprint,sourceSystem,scope,JSON.stringify(prepared.source),JSON.stringify(prepared.report),actor.id,at,at,reason),
   env.DB.prepare('INSERT INTO bw_delta_sources(session_id,revision,source_json,report_json,created_at) VALUES(?,?,?,?,?)').bind(id,revision,JSON.stringify(prepared.source),JSON.stringify(prepared.report),at),

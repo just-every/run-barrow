@@ -1,6 +1,7 @@
 import { eraseAccountAgentArtifacts, checkAccountAgentArtifacts } from './agent-door/erasure.ts'
 import { eraseReturnAudit, eraseReturnNarrative } from './return-claim-custody'
 import { creditFinancialTables,creditFinancialDates,creditHistoryItems } from './credit-retention'
+import { nightlyErasure } from './feeds/nightly-custody'
 import { deltaErasure } from './imports/delta-custody'
 /** ct scope-review-56 §E: account erasure keeps the commercial account and
  * financial attribution. Only the current owner may review/authorize it. */
@@ -244,7 +245,7 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  // Pending invites may exist without a Native operator yet.
  add('access','account-invites:'+accountId,'revoke and remove','No pending account invitation survives',[sql('DELETE FROM bw_company_invites WHERE account_id=?',accountId)])
  // Commercial approval routing cannot retain operational authority for a closed account.
- if(op.mode==='erase')statements.push(sql('DELETE FROM bw_approval_notices WHERE account_id=?',accountId),sql("UPDATE bw_accounts SET value_json=json_set(value_json,'$.lifecycle','closed') WHERE id=?",accountId))
+ if(op.mode==='erase')statements.push(...nightlyErasure(accountId),sql('DELETE FROM bw_approval_notices WHERE account_id=?',accountId),sql("UPDATE bw_accounts SET value_json=json_set(value_json,'$.lifecycle','closed') WHERE id=?",accountId))
  statements.push(sql("UPDATE bw_company_delegations SET state='ended' WHERE account_id=?",accountId))
  for(const exclusion of op.exclusions){if(!restoring&&!items.some(item=>item.id===exclusion.id))fail('EXCLUSION','An excluded item is no longer in the current review.');if(items.some(item=>item.id===exclusion.id&&item.kind==='access'))fail('EXCLUSION','Access revocation cannot be excluded.')}
  for(const id of op.deleteOrderIds)if(!restoring&&!orders.some(row=>row.id===id))fail('INPUT','Choose a reviewed order for explicit deletion.',400)

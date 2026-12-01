@@ -110,6 +110,8 @@ import { Problem,fail,requirePerson,requireSupplier,supplier,text } from './mode
 import { dryRunAccountImport,applyAccountImport,listAccountImports,getAccountImport,undoAccountImport,type PierSkus } from './imports'
 import { previewCutover,applyCutover,listCutovers,readCutover,undoCutover } from './imports/cutover-service'
 import { probeSftp } from './feeds/probe'
+import { readNightlyFeed, saveNightlyFeed } from './feeds/nightly-settings'
+import { retryNightlyDelivery } from './feeds/nightly'
 /** MOVE-007: read-only SKU check of the connected Pier catalog; null when Pier cannot be read. */
 async function pierSkus(env:Bindings):Promise<PierSkus> {
  try { const state=await pierState(env); return Array.isArray(state?.items)?new Set(state.items.filter((item:any)=>!item.archived).map((item:any)=>String(item.sku))):null }
@@ -328,6 +330,11 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(followthrough && request.method==='GET') return json(await orderFollowthrough(env,actor,followthrough[1]))
   const timeline=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/timeline$/.exec(path)
   if(timeline && request.method==='GET') return json(await orderTimeline(env,await readOrder(env.DB,actor,timeline[1]),actor))
+  if(path==='/api/barrow/feeds/nightly') {
+   if(request.method==='GET')return json(await readNightlyFeed(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('after')??''))
+   if(request.method==='POST')return json(await saveNightlyFeed(env,actor,await boundedJson(request,10000)))
+  }
+  if(path==='/api/barrow/feeds/nightly/retry'&&request.method==='POST')return json(await retryNightlyDelivery(env,actor,await boundedJson(request,4000)))
   if(path==='/api/barrow/feeds/probe'&&request.method==='POST')return json(await probeSftp(env,actor,await boundedJson(request,10000)))
   if(path==='/api/barrow/cutover/deltas') {
    if(request.method==='GET')return json(await listDeltas(env,actor))
