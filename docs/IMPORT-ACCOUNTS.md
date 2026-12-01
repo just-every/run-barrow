@@ -20,6 +20,10 @@ Repeat the account details for every SKU price, with each SKU appearing once per
 
 Money uses nonnegative integer cents; quantities are positive whole units. Decimal prices, currency symbols, signs, exponents and leading zeros are rejected. Files are limited to 256 KiB, 1,000 account/price rows and 200 distinct accounts, with at most 200 prices per account. See the [complete CSV contract](MOVE-IN.md) for validation rules.
 
+Move in takes this account-and-price template and refuses unrecognized headers. For an installation restore, use the [Barrow archive](BACKUP-RESTORE.md). To move a subset of fields, join the commercial account and price downloads on the account ID and map them to this template. Those downloads record fields the template cannot create, including sales channel, territory, catalog assignments, source references, revisions, MSRP and advanced pricing. The archive also retains native settings such as tags and warehouse scopes. Review and re-enter any settings needed when moving only the template fields. Use Edit account and the recipient price-book import for CAD or other non-USD books.
+
+When updating an existing USD account, Move in retains native settings outside the template. Omit the optional town or quantity-rule columns to keep the saved values. Include the columns with blank cells to clear their values. The file replaces the base price list, so include each SKU you want to keep.
+
 ## Review and apply
 
 1. In **1. Add your CSV**, choose a file or paste its contents into CSV source. If you supply a source namespace, keep it unchanged when resuming.

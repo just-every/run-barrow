@@ -5,7 +5,7 @@ import {
 } from '../../modules/import-kit/src/d1/index';
 import { accountImportContext, accountImportPrincipal, authorizeAccountImport, type ImportActor } from './context';
 import { accountImportDestination, accountImportMappingVersion, accountImportSource } from './csv';
-import { importError, stableId, validateAccountValue } from './validation';
+import { importError, stableId, validateAccountValue, type AccountValue } from './validation';
 import { accountTargets } from './targets';
 import { duplicateCompany } from '../account-profile';
 import { stored } from '../../modules/import-kit/src/d1/jobs';
@@ -18,7 +18,7 @@ export type PierSkus = Set<string> | null;
 
 async function preparePlan(db: D1Database, actor: ImportActor, input: AccountImportInput, skus: PierSkus) {
   await authorizeAccountImport(db, actor);
-  const source = accountImportSource(input.csv, input.namespace);
+  const { source, includesTown, includesRules } = accountImportSource(input.csv, input.namespace);
   // A source identity names one immutable export. Account target IDs remain the
   // caller's stable, non-email IDs, permitting later exports to supersede them.
   const namespace = `${source.records[0].namespace}:${source.artifacts[0].sha256}`;
@@ -33,17 +33,16 @@ async function preparePlan(db: D1Database, actor: ImportActor, input: AccountImp
   for (const [index, record] of source.records.entries()) {
     record.namespace = namespace;
     const previous = existing.get(record.sourceId);
-    const current = previous?.value as Record<string, Json> | undefined;
-    // CSV does not own the native commercial profile. Omitted columns must not
-    // reopen a held account or erase staff-maintained metadata.
-    const preserved = Object.fromEntries(['lifecycle', 'channel', 'territory', 'assignedRep', 'catalogs', 'providerReferences', 'currency', 'priceDisplay', 'priceRevisions', 'usdConversion'].filter(key => current?.[key] !== undefined).map(key => [key, current![key]]));
+    const current = previous?.value as AccountValue | undefined;
     if(current?.currency && current.currency!=='USD')importError('ACCOUNT_CURRENCY','The legacy account CSV has no currency column. Use the explicit recipient price-book import for a non-USD account.');
     const supplied = incoming.get(record.sourceId)!;
-    const priorPrices = (current?.prices ?? []) as unknown as {sku:string;units?:unknown;pricing?:unknown;msrpCents?:number}[];
-    const account = validateAccountValue({ ...preserved, ...supplied, prices:supplied.prices.map(price=>{
-      const {units,pricing,msrpCents}=priorPrices.find(prior=>prior.sku===price.sku)??{};
-      return {...price,...(msrpCents!==undefined?{msrpCents}:{}),...(units ? {units} : {}),...(pricing ? {pricing} : {})};
-    }) });
+    const { city, state, prices: priorPrices = [], ...profile } = current ?? {};
+    const prices = supplied.prices.map(price => {
+      const { casePack, increment, ...prior } = priorPrices.find(row => row.sku === price.sku) ?? {};
+      return { ...prior, ...(!includesRules ? { casePack, increment } : {}), ...price };
+    });
+    // Only the fields represented by this template replace native settings.
+    const account = validateAccountValue({ ...profile, ...(!includesTown ? { city, state } : {}), ...supplied, prices });
     if (native.some(row => row.targetId !== record.sourceId && (row.value as Record<string, Json>).email === account.email))
       importError('ACCOUNT_EMAIL_DUPLICATE', 'That email already belongs to another trade account.');
     const duplicateReviews: { id: string; revision: string }[] = [];
@@ -86,7 +85,7 @@ export async function dryRunAccountImport(db: D1Database, actor: ImportActor, in
 export async function applyAccountImport(db: D1Database, actor: ImportActor, input: AccountImportInput & { fingerprint: string }, skus: PierSkus) {
   await authorizeAccountImport(db, actor);
   if (typeof input.fingerprint !== 'string' || !/^[a-f0-9]{64}$/.test(input.fingerprint)) importError('IMPORT_APPROVAL', 'Supply the exact fingerprint approved after dry-run.');
-  const source = accountImportSource(input.csv, input.namespace);
+  const { source } = accountImportSource(input.csv, input.namespace);
   const namespace = `${source.records[0].namespace}:${source.artifacts[0].sha256}`;
   const context = accountImportContext(db, actor, namespace);
   context.reviewedFingerprint = input.fingerprint;

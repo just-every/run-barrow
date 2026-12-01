@@ -4,6 +4,26 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, stock, accountValue, archive, restore } from './harness.mjs';
 
+test('recipient price-book CSV preserves exact SKUs, currency, and optional MSRP', async t => {
+ const h = await installation(); t.after(() => h.close());
+ const prices = [
+  { sku: '-KIT', unitCents: 8000, msrpCents: 10500, minQty: 3, casePack: 3 },
+  { sku: "'-KIT", unitCents: 8100, minQty: 1 },
+  { sku: 'KIT,"PART"', unitCents: 8200, msrpCents: 0, minQty: 1 },
+ ];
+ const value = { ...accountValue('pier-cedar'), currency: 'CAD', prices };
+ const source = await h.command('account.save', { id: 'cedar', value });
+ const target = await h.command('account.save', { id: 'harbor', value: { ...value, name: 'Harbor Provisions', email: 'harbor@example.test', pierCustomerId: 'pier-harbor', prices: [] } });
+ const csv = await (await h.request('/api/barrow/price-book.csv?accountId=cedar')).text();
+ assert.ok(csv.includes('"\'-KIT"'));
+ assert.ok(csv.includes('"\'\'-KIT"'));
+ const roundTrip = account => h.command('price-book.import', { accountId: account.id, revision: account.revision, csv });
+ assert.deepEqual((await roundTrip(source)).value.prices, source.value.prices);
+ const copied = await roundTrip(target);
+ assert.equal(copied.value.currency, 'CAD');
+ assert.deepEqual(copied.value.prices, prices.map(({ casePack, ...price }) => price));
+});
+
 test('PRI-002 / PRI-007: dated volume/graduated breaks, account/group precedence and approved overrides explain and freeze exact commercial totals',async t=>{
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'500');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,BARROW_TEST_CLOCK:'2026-10-27T12:00:00Z'}});t.after(()=>h.close());

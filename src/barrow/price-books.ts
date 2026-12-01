@@ -7,6 +7,11 @@ import { commit } from './access'
 import { fail, requireSupplier, supplierDate, text, type Actor, type Account } from './model'
 import { validateAccountValue } from './imports'
 import { parseCsv, csvText } from './cart-csv'
+
+// csvText adds one apostrophe to formula-like cells. Encode a literal
+// leading apostrophe as well so the CSV round trip distinguishes both SKUs.
+const escapedSku = /^'+(?=[=+@-])/
+
 export async function importPriceBook(env:Bindings,actor:Actor,p:any) {
  requireSupplier(actor)
  const selected=await account(env.DB,actor,text(p.accountId,'Account'))
@@ -34,11 +39,17 @@ export async function priceBookValue(selected:Account,p:any,at?:Date) {
  const currentPrices=effectiveBook(selected,at).value.prices,active=selected.value.priceRevisions?.filter(row=>row.effectiveFrom<=supplierDate(at)).at(-1)
  const sameCurrency=rows[0][1]===(selected.value.currency??'USD')
  if(!sameCurrency&&(selected.value.priceRevisions?.length||selected.value.usdConversion||selected.value.prices.some(p=>p.units?.length||p.pricing)))fail('INPUT','Currency changes require explicitly repricing configured selling units and rules in Edit account first.',400)
- const prices=rows.map(row=>{if(row.length!==5)fail('INPUT','Each price row needs five columns.',400);const prior=currentPrices.find(price=>price.sku===row[0]);return {...prior,sku:row[0],unitCents:integer(row[2]),msrpCents:row[3]===''?undefined:integer(row[3]),minQty:integer(row[4])}})
+ const prices=rows.map(row=>{
+  if(row.length!==5)fail('INPUT','Each price row needs five columns.',400)
+  const sku=escapedSku.test(row[0])?row[0].slice(1):row[0]
+  const prior=currentPrices.find(price=>price.sku===sku)
+  return {...prior,sku,unitCents:integer(row[2]),msrpCents:row[3]===''?undefined:integer(row[3]),minQty:integer(row[4])}
+ })
  return validateAccountValue({...selected.value,currency:rows[0][1],...(active?{priceRevisions:selected.value.priceRevisions!.map(row=>row===active?{...row,prices}:row)}:{prices})})
 }
 export async function priceBookCsv(env:Bindings,actor:Actor,id:string) {
  requireSupplier(actor)
  const a=effectiveBook(await account(env.DB,actor,id),await now())
- return new Response(csvText([['sku','currency','unitCents','msrpCents','minQty'],...a.value.prices.map(p=>[p.sku,a.value.currency??'USD',p.unitCents,p.msrpCents,p.minQty])]),{headers:{'content-type':'text/csv; charset=utf-8','cache-control':'no-store','content-disposition':'attachment; filename="price-book.csv"'}})
+ const rows = a.value.prices.map(p=>[escapedSku.test(p.sku)?"'"+p.sku:p.sku,a.value.currency??'USD',p.unitCents,p.msrpCents,p.minQty])
+ return new Response(csvText([['sku','currency','unitCents','msrpCents','minQty'],...rows]),{headers:{'content-type':'text/csv; charset=utf-8','cache-control':'no-store','content-disposition':'attachment; filename="price-book.csv"'}})
 }

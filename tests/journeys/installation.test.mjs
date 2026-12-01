@@ -117,7 +117,7 @@ test('RPT-006: native account directory and selectors keep later-page accounts r
  const root=await freshCheckout(directory,'accounts');running=await start(root);
  browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});
  const {context,page}=await signIn(browser,running);
- for(let i=0;i<55;i++)await api(context,running,'/api/barrow/commands',{type:'account.save',payload:{id:`sample-${String(i).padStart(2,'0')}`,value:{name:`Sample company ${String(i).padStart(2,'0')}`,email:`sample-${i}@example.test`,pierCustomerId:`source-${i}`,termsDays:30,minimumCents:10000,prices:[{sku:'OAT-1',unitCents:6500,minQty:2}]}}});
+ for(let i=0;i<55;i++)await api(context,running,'/api/barrow/commands',{type:'account.save',payload:{id:`sample-${String(i).padStart(2,'0')}`,value:{name:`Sample company ${String(i).padStart(2,'0')}`,email:`sample-${i}@example.test`,pierCustomerId:`source-${i}`,termsDays:30,minimumCents:10000,prices:[{sku:'OAT-1',unitCents:6500,minQty:2}],...(i===54?{channel:'Direct employer'}:{})}}});
  const state=await api(context,running,'/api/barrow/state');assert.equal(state.accounts.length,25);assert.equal(state.accountPage.hasNext,true);
  for(const width of [1440,390]){
   await page.setViewportSize({width,height:1000});await page.goto(running.origin+'/app');
@@ -128,6 +128,11 @@ test('RPT-006: native account directory and selectors keep later-page accounts r
   await cards.getByRole('button',{name:'Next accounts',exact:true}).click();await cards.getByText('Account page 2 · 25 shown',{exact:true}).waitFor();await shot('second',cards);
   await cards.getByRole('button',{name:'Next accounts',exact:true}).click();await cards.getByText('Account page 3 · 5 shown',{exact:true}).waitFor();assert.equal(await cards.getByRole('button',{name:'Next accounts',exact:true}).isDisabled(),true);await shot('last',cards);
   await cards.getByLabel('Sort trade accounts').selectOption('name-desc');await cards.getByText('Account page 1 · 25 shown',{exact:true}).waitFor();assert.equal(await cards.locator('article h2').first().textContent(),'Sample company 54');await shot('sorted',cards);
+  await cards.getByLabel('Find trade accounts').fill('EMPLOYER');
+  await cards.getByText('Account page 1 · 1 shown',{exact:true}).waitFor();
+  const categorized = cards.locator('article').filter({ hasText: 'Sample company 54' });
+  await categorized.getByText('Sales channel',{exact:true}).waitFor();
+  await categorized.getByText('Direct employer',{exact:true}).waitFor();
   await cards.getByLabel('Find trade accounts').fill('no matching company');await cards.getByText('No matching trade accounts on this page.').waitFor();await shot('empty',cards);
   await page.route('**/api/barrow/accounts?*',route=>route.abort());
   await cards.getByLabel('Find trade accounts').fill('sample-54');await cards.getByRole('alert').waitFor();await shot('error',cards);

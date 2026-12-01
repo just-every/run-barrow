@@ -20,6 +20,8 @@ For an archive into a fresh checkout, first start the empty destination and fini
 
 The owner journal endpoint is `GET /api/barrow/erasure-journal` for a private download and `POST` for an explicit, reasoned `JOURNAL` confirmation. Buyers, admins, functional staff and agents are refused. The following tool uses a regular mode-0600 file holding an owner session’s Cookie header; it never prints the session or journal contents. Keep both files outside the checkout. For a fresh restore use an owner session from the empty destination, not a transplanted browser profile.
 
+For a local backup, open the private link printed by `rer dev` as the owner. In that same browser profile, open the Network panel and visit `/api/barrow/erasure-journal` on the running installation. Save the value of that request's Cookie header to the private session file using a local editor. Use the installation's exact loopback origin in the command. For an attach, repeat this with a separate owner session on the empty destination, then remove the session files when the operation is complete.
+
 ```sh
 node scripts/erasure-journal.mjs export --origin https://SOURCE --session-file /private/source-session --file /private/current-journal.json
 node scripts/erasure-journal.mjs attach --origin https://DESTINATION --session-file /private/destination-session --file /private/current-journal.json --confirm JOURNAL --reason 'Owner verified the complete current source journal before restore'

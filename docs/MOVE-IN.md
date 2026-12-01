@@ -56,10 +56,13 @@ invitations, orders, messages, background jobs or Pier mutations.
 ## Native integration
 
 The parent supplies `bw_accounts(id TEXT PRIMARY KEY, value_json TEXT NOT NULL,
-revision TEXT NOT NULL)` and `bw_orders.account_id`. Every account JSON has
-exactly `{name,email,pierCustomerId,termsDays,minimumCents,prices}`; each price
-has exactly `{sku,unitCents,minQty}`. Reuse `validateAccountValue` for manual
-account editing. Revisions must change on every manual write.
+revision TEXT NOT NULL)` and `bw_orders.account_id`. The CSV sets the required
+account and price fields and can carry town and quantity rules through optional
+columns. Native accounts and prices can store other settings, which an update
+keeps for the account and each SKU retained by the CSV. See the [owner CSV
+guide](IMPORT-ACCOUNTS.md) for the field boundaries. Reuse
+`validateAccountValue` for manual account editing. Revisions must change on
+every manual write.
 
 Each exported action takes a real D1 binding and a trusted actor `{id,role}`
 obtained from the native authenticated server handler. Each action checks that

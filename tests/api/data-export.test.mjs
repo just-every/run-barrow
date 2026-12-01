@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { installation, stock, accountValue, archive } from './harness.mjs';
+import { installation, stock, accountValue, archive, restore } from './harness.mjs';
 
 const csvRows = text => text.trim().split('\r\n').map(line => line.slice(1, -1).split('","'));
 const sum = (list, key) => list.reduce((total, row) => total + Number(row[key]), 0);
@@ -79,6 +79,46 @@ test('DATA-001: owner and buyer export open JSON/CSV commercial records that rec
  const archived = JSON.stringify(await archive(h));
  assert.ok(archived.includes('legacy-aud'));
  for (const secret of [token, pier.cookie]) assert.ok(!archived.includes(secret));
+});
+
+test('sales channels stay scoped and the archive restores the complete account while Move in accepts only its template', async t => {
+ const h = await installation(); t.after(() => h.close());
+ const value = {
+  ...accountValue('pier-cedar'), city: 'Toronto', state: 'ON', channel: 'Direct employer',
+  tags: ['training'], warehouses: ['Ontario'], providerReferences: { quickbooks: 'QB-118' },
+  prices: [{ sku: 'OAT-1', unitCents: 6500, minQty: 6, casePack: 3, increment: 3, msrpCents: 8000 }],
+ };
+ const cedar = await h.command('account.save', { id: 'cedar', value });
+ await h.command('account.save', { id: 'harbor', value: { ...accountValue('pier-harbor', 'harbor@example.test'), name: 'Harbor Provisions' } });
+ const buyer = { as: await h.signIn(cedar.value.email) };
+ const other = { as: await h.signIn('harbor@example.test') };
+ const directory = '/api/barrow/accounts?q=EMPLOYER';
+ assert.deepEqual((await h.api(directory)).accounts.map(account => account.id), ['cedar']);
+ assert.deepEqual((await h.api(directory, undefined, buyer)).accounts.map(account => account.id), ['cedar']);
+ assert.deepEqual((await h.api(directory, undefined, other)).accounts, []);
+ assert.deepEqual((await h.api('/api/barrow/export.json', undefined, other)).accounts.map(account => account.id), ['harbor']);
+
+ const exported = await (await h.request('/api/barrow/export/accounts.csv')).text();
+ const [head, row] = csvRows(exported);
+ assert.equal(row[head.indexOf('channel')], cedar.value.channel);
+ const preview = csv => h.api('/api/barrow/imports/preview', { csv });
+ const refused = await h.api('/api/barrow/imports/preview', { csv: exported }, { status: 409 });
+ assert.equal(refused.error.code, 'CSV_HEADERS');
+ assert.match(refused.error.message, /For a full Barrow restore/);
+ const header = 'accountId,name,email,pierCustomerId,termsDays,minimumCents,sku,unitCents,minQty';
+ const csvRow = 'cedar,Cedar Street Pantry,buyer@example.test,pier-cedar,15,24000,OAT-1,6600,6';
+ const [legacy, explicit] = [
+  await preview(`${header}\n${csvRow}\n`),
+  await preview(`${header},city,state,casePack,increment\n${csvRow},,,,\n`),
+ ].map(result => result.plan.entries[0].effects[0].value);
+ assert.deepEqual(legacy, { ...cedar.value, termsDays: 15, minimumCents: 24000, prices: [{ ...cedar.value.prices[0], unitCents: 6600 }] });
+ const { city, state, prices, ...profile } = legacy;
+ assert.deepEqual(explicit, { ...profile, prices: [{ sku: 'OAT-1', unitCents: 6600, minQty: 6, msrpCents: 8000 }] });
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/cedar'), cedar);
+
+ const target = await installation(); t.after(() => target.close());
+ await restore(target, await archive(h));
+ assert.deepEqual((await target.api(directory)).accounts, [cedar]);
 });
 
 test('a company finance viewer exports only invoiced orders, never drafts, quotes or agreed prices', async t => {

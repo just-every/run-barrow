@@ -4,7 +4,7 @@
 
 | Download | Where | What it contains |
 | --- | --- | --- |
-| Commercial records | **Data → Download your commercial records**, or owner `GET /api/barrow/export.json` and `/api/barrow/export/KIND.csv` | Open records for analysis or transfer, including a JSON manifest with counts and totals. Attachment rows link to the original signed-in download. Fetch those files while source access is available if you're leaving Barrow. |
+| Commercial records | **Data → Download your commercial records**, or owner `GET /api/barrow/export.json` and `/api/barrow/export/KIND.csv` | Open records for analysis or transfer, including a JSON manifest with counts and totals. Attachment rows link to the original signed-in download. Fetch those files while source access is available if you're leaving Barrow. These files are not inputs for Move in or `rer import`. |
 | Resumable Barrow archive | `rer export --output /private/barrow.rer` | Supported native records, settings, order history, retained documents and import custody. Restore-only. |
 | Independent erasure journal | Owner journal export, below | The latest R2 custody record that must accompany a restore. |
 
@@ -14,13 +14,14 @@ Before moving, privately retain the exact code revision, private installation co
 
 ## Make a local backup
 
-1. Stop commercial writes. With Barrow still running, export the source's current independent journal. From the source checkout, the local owner shortcut is:
+1. Stop commercial writes. With Barrow still running, export the source's current independent journal using an [owner session file](RETENTION.md). From the source checkout:
 
    ```sh
-   node scripts/erasure-journal.mjs export --local-dev --origin http://127.0.0.1:SOURCE_PORT --file /private/current-journal.json
+   node scripts/erasure-journal.mjs export --origin http://127.0.0.1:SOURCE_PORT \
+     --session-file /private/source-session --file /private/current-journal.json
    ```
 
-   Use the running app's actual loopback origin. For hosted or ordinary-session access use the [owner session-file procedure](RETENTION.md).
+   Use the running app's exact origin and a session signed in as its owner.
 
 2. Stop the source server and export to a new path outside the served checkout:
 
@@ -37,8 +38,9 @@ Before moving, privately retain the exact code revision, private installation co
 2. Attach the complete current source journal to the running destination:
 
    ```sh
-   node scripts/erasure-journal.mjs attach --local-dev --origin http://127.0.0.1:DESTINATION_PORT \
-     --file /private/current-journal.json --confirm JOURNAL --reason 'Owner verified the current source journal'
+   node scripts/erasure-journal.mjs attach --origin http://127.0.0.1:DESTINATION_PORT \
+     --session-file /private/destination-session --file /private/current-journal.json \
+     --confirm JOURNAL --reason 'Owner verified the current source journal'
    ```
 
 3. Stop the destination, import and restart. Keep the destination's D1 and journal binding together.

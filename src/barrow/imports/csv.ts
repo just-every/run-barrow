@@ -8,11 +8,8 @@ export const accountCSVTownHeaders = [...accountCSVHeaders, 'city', 'state'] as 
 /** PRI-003: optional whole-unit case pack and increment for each price row. */
 export const accountCSVRuleHeaders = [...accountCSVTownHeaders, 'casePack', 'increment'] as const;
 function headerColumns(row: string[] | undefined): number {
-  const header = row?.join(',');
-  if (header === accountCSVHeaders.join(',')) return accountCSVHeaders.length;
-  if (header === accountCSVTownHeaders.join(',')) return accountCSVTownHeaders.length;
-  if (header === accountCSVRuleHeaders.join(',')) return accountCSVRuleHeaders.length;
-  return 0;
+  return [accountCSVHeaders, accountCSVTownHeaders, accountCSVRuleHeaders]
+    .find(header => row?.length === header.length && header.every((name, index) => row[index] === name))?.length ?? 0;
 }
 export const defaultAccountNamespace = 'barrow-trade-accounts';
 export const accountImportMappingVersion = 'barrow-trade-accounts-v1';
@@ -58,14 +55,14 @@ function integerCell(value: string, field: string): number {
   return Number(value);
 }
 
-export function accountImportSource(csv: string, namespace = defaultAccountNamespace): SourceBundle {
+export function accountImportSource(csv: string, namespace = defaultAccountNamespace) {
   stableId(namespace, 'namespace');
   if (typeof csv !== 'string' || csv.length > 256 * 1024) importError('CSV_SIZE', 'CSV must be UTF-8 text of at most 256 KiB.');
   const bytes = Buffer.from(csv, 'utf8');
   if (bytes.length > 256 * 1024 || bytes.toString('utf8') !== csv) importError('CSV_SIZE', 'CSV must be valid UTF-8 text of at most 256 KiB.');
   const rows = parseCSV(csv);
   const columns = headerColumns(rows.shift());
-  if (!columns) importError('CSV_HEADERS', `Use these exact headers: ${accountCSVHeaders.join(',')} (optionally followed by ,city,state or ,city,state,casePack,increment)`);
+  if (!columns) importError('CSV_HEADERS', `Move in requires the account template, with these exact headers: ${accountCSVHeaders.join(',')} (optionally followed by ,city,state or ,city,state,casePack,increment). For a full Barrow restore, use rer import with a Barrow archive.`);
   if (!rows.length) importError('CSV_EMPTY', 'Supply at least one account.');
   const accounts = new Map<string, { value: AccountValue; row: number }>();
   for (const [index, cells] of rows.entries()) {
@@ -93,5 +90,6 @@ export function accountImportSource(csv: string, namespace = defaultAccountNames
     value.prices.sort((a, b) => a.sku.localeCompare(b.sku, 'en'));
     return { namespace, kind: 'trade-account', sourceId, payload: value, payloadHash: sha256(canonicalJson(value)), artifactHash: hash, location: { artifact, row: account.row } };
   });
-  return { records, diagnostics: [], artifacts: [{ name: artifact, sha256: hash, size: bytes.length, original: { status: 'available', base64: bytes.toString('base64') } }] };
+  const source: SourceBundle = { records, diagnostics: [], artifacts: [{ name: artifact, sha256: hash, size: bytes.length, original: { status: 'available', base64: bytes.toString('base64') } }] };
+  return { source, includesTown: columns >= accountCSVTownHeaders.length, includesRules: columns === accountCSVRuleHeaders.length };
 }
