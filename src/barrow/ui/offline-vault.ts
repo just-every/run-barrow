@@ -4,6 +4,8 @@ export const offlinePath = '/rep-offline'
 export const offlineManifest = { rel: 'manifest', href: '/barrow-rep.webmanifest' } as const
 export const vaultName = 'barrow-rep-offline-v1'
 export const shellReadyMessage = 'barrow-rep-shell-ready'
+export const shellFailedMessage = 'barrow-rep-shell-failed'
+export const shellPreparePath = offlinePath + '?prepare=1'
 export type OfflineSnapshot = OfflineDownload['snapshot']
 export type OfflineDraft = { quantities: Record<string, string> }
 export type Vault = { receipt: string; salt: string; iv: string; encrypted: string }
@@ -85,7 +87,11 @@ export async function checkVault(vault: Vault): Promise<'offline' | 'authorized'
  return result?.authorized === true ? 'authorized' : 'unverified'
 }
 
-export async function prepareOfflineShell() {
+export function prepareOfflineShell() {
+ return navigator.locks.request(vaultName + '-shell', warmOfflineShell)
+}
+
+async function warmOfflineShell() {
  const registration = await navigator.serviceWorker.register('/barrow-rep-worker.js', { scope: offlinePath })
  const worker = registration.active ?? registration.installing ?? registration.waiting
  if (!worker) throw new Error('The offline workspace could not start.')
@@ -108,10 +114,12 @@ export async function prepareOfflineShell() {
   const frame = document.createElement('iframe')
   frame.hidden = true
   frame.title = 'Preparing offline workspace'
-  frame.src = offlinePath
+  frame.src = shellPreparePath
   const timer = window.setTimeout(() => finish(new Error('The offline workspace could not be downloaded. Try again while connected.')), 45_000)
   function message(event: MessageEvent) {
-   if (event.source === frame.contentWindow && event.origin === location.origin && event.data === shellReadyMessage) finish()
+   if (event.source !== frame.contentWindow || event.origin !== location.origin) return
+   if (event.data === shellReadyMessage) finish()
+   if (event.data === shellFailedMessage) finish(new Error('The offline workspace could not be saved on this device.'))
   }
   function finish(error?: Error) {
    clearTimeout(timer)

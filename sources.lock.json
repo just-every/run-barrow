@@ -719,7 +719,7 @@
       "executable": false
     },
     "public/barrow-rep-worker.js": {
-      "sha256": "db0d5cdd355da8f90c00cbad9d86728e402ee18d00f6fb19641edfca851565e1",
+      "sha256": "a91e3f52073abf4c3a7a02fb3e4a19dcdd63a8d2012a55b47d609607d4b8b87c",
       "executable": false
     },
     "public/barrow-rep.webmanifest": {
@@ -3019,11 +3019,11 @@
       "executable": false
     },
     "src/barrow/ui/offline-rep.tsx": {
-      "sha256": "1fb82ad0716fd7f69e14243de92e4b9984c1a3f440deeb9467783489a8aa8d4f",
+      "sha256": "1666d5bedb916c3c20809ac9b1dce332cac386a1cb050716925ca217538033ca",
       "executable": false
     },
     "src/barrow/ui/offline-vault.ts": {
-      "sha256": "0c4930993e915551d08157370e33ff1d1c1a1f5f34fc92e3170339b09c1a126c",
+      "sha256": "b152a6a4b9b7a131fa417ea44fef3251103d24284109208747fd208545939aee",
       "executable": false
     },
     "src/barrow/ui/order-confirmations.tsx": {

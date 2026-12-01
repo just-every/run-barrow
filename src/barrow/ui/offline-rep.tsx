@@ -5,7 +5,7 @@ import { StyleMatrix } from './style-matrix'
 import { groupStyles } from './styles'
 import { when } from './types'
 import {
- checkVault, clearVault, readVault, saveOfflineDraft, shellReadyMessage, supportsOfflineRep, unlockVault, vaultName,
+ checkVault, clearVault, readVault, saveOfflineDraft, shellFailedMessage, shellPreparePath, shellReadyMessage, supportsOfflineRep, unlockVault, vaultName,
  type OfflineSnapshot, type Vault,
 } from './offline-vault'
 import { errorMessage } from './api'
@@ -32,7 +32,14 @@ export function OfflineRepWorkspace() {
   if (window.parent !== window) {
    const loaded = async () => {
     await document.fonts.ready
-    if (navigator.serviceWorker.controller) window.parent.postMessage(shellReadyMessage, location.origin)
+    const controller = navigator.serviceWorker.controller
+    if (location.pathname + location.search !== shellPreparePath || !controller) return
+    const channel = new MessageChannel()
+    channel.port1.onmessage = event => {
+     window.parent.postMessage(event.data === true ? shellReadyMessage : shellFailedMessage, location.origin)
+     channel.port1.close()
+    }
+    controller.postMessage('barrow-rep-commit-shell', [channel.port2])
    }
    if (document.readyState === 'complete') void loaded()
    else window.addEventListener('load', loaded, { once: true })
@@ -186,7 +193,7 @@ function OfflineMatrix({ snapshot, quantities, onQuantity, online, onSave }: {
    {snapshot.profile && <p>{snapshot.profile.brandName} · Seller {snapshot.profile.seller.legalName} · {snapshot.profile.name}</p>}
    <p>{online ? 'Connected · Device snapshot' : 'Offline · Device snapshot'} · {snapshot.currency}</p>
    <p>Stock observed <time dateTime={snapshot.observedAt}>{when(snapshot.observedAt)}</time> ({age(snapshot.observedAt, time)}). Prices as of <time dateTime={snapshot.pricesAt}>{when(snapshot.pricesAt)}</time> ({age(snapshot.pricesAt, time)}).</p>
-   <p>Quantities are saved as a local draft. Prepare and review the order online with current prices, stock and terms. No stock is reserved.</p>
+   <p>Amounts use downloaded unit prices. Save quantities as a local draft, then prepare and review the order online with current prices, stock and terms. No stock is reserved.</p>
    {snapshot.sheet?.presentation && <details><summary>{snapshot.sheet.presentation.title}</summary><p>{snapshot.sheet.presentation.introduction}</p>
     {snapshot.sheet.presentation.sections.map((section, index) => <section key={index}><h3>{section.title}</h3><p>{section.text}</p><p>{section.skus.join(', ')}</p></section>)}
    </details>}
