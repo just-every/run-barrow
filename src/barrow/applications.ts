@@ -4,7 +4,7 @@ import { readStaffGrant } from './staff-policy'
 import { staffRequestGate } from './staff-access'
 import { boundedJson } from '@runeditrun/rer/modules/portability/http'
 import type { Bindings } from '../auth.server'
-import { current, audit, changed, commit } from './access'
+import { current, audit, changed, commit, digest } from './access'
 import { accountCommand, prepareAccountSave } from './accounts'
 import { applicationLocationStatements } from './application-locations'
 import { applicationDocumentReason } from './application-document-policy'
@@ -14,6 +14,7 @@ import { applicationRow, applicationValue, applicationView, applicationEvent, ap
 import { applicationTaskStatements } from './application-followup'
 import { sendApplicationStatus } from './application-mail'
 import { formToken, spamCheck, applicationsOpen, sendApplicationCode, applicant, verifyApplication } from './application-auth'
+import { requireShowSeller, showProspect } from './show-assortments'
 const json=(value:unknown,headers:Record<string,string>={})=>Response.json(value,{headers:{'cache-control':'no-store','x-content-type-options':'nosniff',...headers}})
 const docStatement=(env:Bindings,id:string,doc:Awaited<ReturnType<typeof readDocument>>,at:string)=>env.DB.prepare('INSERT INTO bw_application_documents VALUES(?,?,?,?,?,?,?,?)').bind(crypto.randomUUID(),id,doc.name,doc.type,doc.size,doc.sha256,doc.contentBase64,at)
 const rowGuard=(env:Bindings,row:ApplicationRow)=>env.DB.prepare('UPDATE bw_applications SET revision=revision WHERE id=? AND revision=? AND state=?').bind(row.id,row.revision,row.state)
@@ -94,6 +95,36 @@ export async function applicationResponse(request:Request,env:Bindings):Promise<
  }
  return null
 }
+/** Signed-in walk-ups enter the same private intake as the public trade form. */
+export async function captureShowProspect(env: Bindings, actor: Actor, p: any) {
+ requireShowSeller(actor)
+ if (!applicationsOpen(env)) fail('APPLICATIONS_CLOSED', 'Configure verification mail before syncing show prospects.', 503)
+ if (p.consent !== true) fail('CONSENT', 'Consent to application review is required.', 400)
+ const captureId = text(p.captureId, 'Capture ID', 40)
+ if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(captureId)) fail('INPUT', 'Use a unique capture ID.', 400)
+ const id = await digest(`show-prospect:${actor.id}:${captureId}`)
+ const existing = () => env.DB.prepare('SELECT id FROM bw_application_intake WHERE id=? UNION ALL SELECT id FROM bw_applications WHERE id=?').bind(id,id).first()
+ if (await existing()) return { id, synced: true }
+ await purgeUnverified(env)
+ const value = applicationValue(p)
+ const show = await showProspect(env.DB, actor, p)
+ const document = await readDocument(p.document, 'A resale certificate photo', 'resale certificate photo')
+ if (document.type === 'application/pdf') fail('DOCUMENT', 'Attach a PNG or JPEG resale certificate photo.', 400)
+ const at = new Date().toISOString(), revision = crypto.randomUUID()
+ try {
+  await commit(env.DB, actor, [
+   env.DB.prepare("INSERT INTO bw_application_intake SELECT ?,?,?,'unverified',NULL,?,? WHERE NOT EXISTS(SELECT 1 FROM bw_applications WHERE id=?)")
+    .bind(id, JSON.stringify({...value, show, documents: [document]}), revision, at, at, id),
+   changed(env.DB),
+   audit(env.DB, actor, id, 'application.show-captured', {revision, source:'visit.prospect', reason:'Rep synced a walk-up application and private certificate for email verification.'}),
+  ])
+ } catch (error) {
+  if (await existing()) return { id, synced: true }
+  throw error
+ }
+ return { id, synced: true, delivery: await sendApplicationCode(env, id, value.email) }
+}
+
 export async function applicationCommand(request:Request,env:Bindings,actor:Actor,type:string,p:any) {
  requireApplicationAccess(actor, true)
  const row=await applicationRow(env.DB,text(p.id,'Application ID')),value=JSON.parse(row.value_json)

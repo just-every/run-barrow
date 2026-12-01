@@ -28,10 +28,10 @@ export function applicationAudit(db:D1Database,actor:Actor,id:string,action:stri
  return audit(db,actor,id,action,{revision,source:'application',reason})
 }
 export async function applicationView(db:D1Database,row:ApplicationRow,staff=false) {
- const value=JSON.parse(row.value_json)
+ const {show,...value}=JSON.parse(row.value_json)
  const documents=(await db.prepare('SELECT id,name,type,size,sha256,created_at FROM bw_application_documents WHERE application_id=? ORDER BY created_at,id').bind(row.id).all<any>()).results.map(doc=>({...doc,path:`/api/barrow/applications/${row.id}/documents/${doc.id}`,available:false,screening:'not malware-screened',reason:applicationDocumentReason}))
  const history=(await db.prepare('SELECT state,reason,created_at FROM bw_application_history WHERE application_id=? ORDER BY created_at,rowid').bind(row.id).all<any>()).results
- return {id:row.id,value,revision:row.revision,state:row.state,accountId:row.account_id,createdAt:row.created_at,updatedAt:row.updated_at,documents,history,addressCheck,documentLabels:applicationDocumentLabels,...(staff?{duplicates:await applicationDuplicates(db,row),review:await applicationReview(db,row.id,supplierDate(await now())),statusEmails:await applicationStatusEmails(db,row.id)}:{})}
+ return {id:row.id,value,revision:row.revision,state:row.state,accountId:row.account_id,createdAt:row.created_at,updatedAt:row.updated_at,documents,history,addressCheck,documentLabels:applicationDocumentLabels,...(staff?{...(show?{show}:{}),duplicates:await applicationDuplicates(db,row),review:await applicationReview(db,row.id,supplierDate(await now())),statusEmails:await applicationStatusEmails(db,row.id)}:{})}
 }
 export async function applicationDuplicates(db:D1Database,row:ApplicationRow) {
  const value=JSON.parse(row.value_json),name=normalizedCompanyName(value.name)

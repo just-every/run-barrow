@@ -53,7 +53,7 @@ import { readApplicationRules,saveApplicationRules } from './application-rules'
 import { withApprovalStatus } from './company-approval'
 import { staffRequestGate,staffCommandGate } from './staff-access'
 import { bootstrapLegacyCompanyMembers, companyMembership, companyCommand, readCompanyMembers, readCompanyCollisions, ownCompanyInvitations, requireCompanyRight } from './company-members'
-import { applicationResponse, applicationCommand } from './applications'
+import { applicationResponse, applicationCommand, captureShowProspect } from './applications'
 import { readUsageTerms, requireUsageTerms, usageTermsCommand, usageDocument } from './usage-terms'
 import { readReportSchedules, reportScheduleCommand, reportDownload } from './report-schedules'
 import { runSavedReport } from './report-runs'
@@ -92,6 +92,7 @@ import { followupCommand, readFollowups } from './followups'
 import { readApprovalNotices } from './approval-notices'
 import { approvalEscalationCommand } from './approval-escalation'
 import { readVisits, visitCommand } from './visits'
+import { publishShowAssortment, showAssortment } from './show-assortments'
 import { locationCommand, readLocations } from './locations'
 import { quoteAttachment, quoteCommand, quoteResponse, readQuotes } from './quotes'
 import { statementResponse } from './statements'
@@ -270,6 +271,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const noticeSource=/^\/api\/barrow\/order-notices\/([-a-zA-Z0-9_]+)\/source$/.exec(path)
   if(noticeSource&&request.method==='GET')return json(await orderNoticeSource(env,actor,noticeSource[1]))
   if(path==='/api/barrow/approval-notices' && request.method==='GET') return json(await readApprovalNotices(env.DB,actor))
+  if(path==='/api/barrow/show-assortment' && request.method==='GET') return json(await showAssortment(env.DB,actor) ?? {})
   if(path==='/api/barrow/visits' && request.method==='GET') return json(await readVisits(env,actor,url.searchParams))
   if(path==='/api/barrow/webhooks.json' && request.method==='GET')return new Response(JSON.stringify(await webhookHistory(env,actor)),{headers:{'content-type':'application/json','content-disposition':'attachment; filename="barrow-webhooks.json"','cache-control':'no-store','x-content-type-options':'nosniff'}})
   if(path==='/api/barrow/webhooks' && request.method==='GET')return json(await readWebhooks(env,actor))
@@ -427,6 +429,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(['company.route.save','company.delegate','company.undelegate'].includes(body.type))return json({result:await companyRouteCommand(env,actor,body.type,body.payload)})
    if(['company.invite','company.accept','company.update','company.remove','company.erase'].includes(body.type))return json({result:await companyCommand(request,env,actor,body.type,body.payload)})
    if(['usage.publish','usage.accept'].includes(body.type))return json({result:await usageTermsCommand(env,actor,body.type,body.payload)})
+   if(body.type==='show.publish')return json({result:await publishShowAssortment(env,actor,body.payload)})
+   if(body.type==='visit.prospect')return json({result:await captureShowProspect(env,actor,body.payload)})
    if(body.type==='application.rules.save')return json({result:await saveApplicationRules(env.DB,actor,body.payload)})
    if(['application.approve','application.decline','application.request-information'].includes(body.type))return json({result:await applicationCommand(request,env,actor,body.type,body.payload)})
    if(['report.save','report.remove-recipient'].includes(body.type))result=await reportScheduleCommand(env,actor,body.type,body.payload)

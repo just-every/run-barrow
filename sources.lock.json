@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "3c6e4ed8823aa8f143b65e4ac5cf8bb7fc7057f1da730151e7b6998ca7af0a02",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -1939,7 +1939,7 @@
       "executable": false
     },
     "src/barrow/application-records.ts": {
-      "sha256": "c08f0f23a55636920e2d6b5bfce576bf709ea3007550f51254b7aa290ad49c96",
+      "sha256": "0c87e11d91eafc45eb6854b2651d91e91f322b8369a9e60c1bfa608424dd2bdb",
       "executable": false
     },
     "src/barrow/application-reviewers.ts": {
@@ -1951,7 +1951,7 @@
       "executable": false
     },
     "src/barrow/applications.ts": {
-      "sha256": "ad7ae5876711689307c22c81180ec25fa8e12e744b826c494f4fdb31f7adf72f",
+      "sha256": "9345e6fcbbb489ad2717eb16aca642dd6e7fe36ca669d76032191ae0580b947c",
       "executable": false
     },
     "src/barrow/approval-escalation.ts": {
@@ -2715,7 +2715,7 @@
       "executable": false
     },
     "src/barrow/staff-access.ts": {
-      "sha256": "5c95bfce8acb733e770b86fbaf4efc804365b59a1dbd6964bb818c7755890ca1",
+      "sha256": "bf24a57ebf8c151934c2d167cbad9ece16b2500802418b56646d3df329281cf0",
       "executable": false
     },
     "src/barrow/staff-members.ts": {
