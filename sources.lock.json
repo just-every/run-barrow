@@ -690,6 +690,10 @@
       "sha256": "2e1e8b7bcef8b76b5cf75ab4135cba587323ed95c2ded98d4020fdff5689062a",
       "executable": false
     },
+    "migrations/core/0082_offline_drafts.sql": {
+      "sha256": "51b6f9eb9318b90da68cf041a59be25a71f0f9de52a2f07d4f038497e78717c2",
+      "executable": false
+    },
     "ONBOARDING.md": {
       "sha256": "afbad85325b7a2d3c051346fc2b41a3c42dfa758ced0d3ea8ca35ad3d638ea42",
       "executable": false
@@ -1903,7 +1907,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "0e9d7b2142f32ba950404f27f0fae16c12c2ded91c8eba1f89e54595fc54e401",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2474,6 +2478,10 @@
       "sha256": "06f35169d0ba00cfab6ec9b70374814a53b0ccc80c4722c1c6d9b53ebbd75d47",
       "executable": false
     },
+    "src/barrow/offline-draft.ts": {
+      "sha256": "f385627afe14540a0a92c248e365ae53f959ef964c17c41e82ac8fd3899f2b10",
+      "executable": false
+    },
     "src/barrow/order-followthrough.ts": {
       "sha256": "be2e0361819425b09f54c4e1f0a96b8d7c41286c4851a32d01699faf26b00143",
       "executable": false
@@ -2491,7 +2499,7 @@
       "executable": false
     },
     "src/barrow/orders.ts": {
-      "sha256": "f682f7e21e6c98ec1f0b71039adc69a7ea8ae0499d9ca8772dbf8d2b6458cb9b",
+      "sha256": "f6613e0efbcf840bf1d4bd3325eacae72d4321081541075be04d8df6d551e73d",
       "executable": false
     },
     "src/barrow/payment-promises.ts": {
@@ -2715,7 +2723,7 @@
       "executable": false
     },
     "src/barrow/staff-access.ts": {
-      "sha256": "5c95bfce8acb733e770b86fbaf4efc804365b59a1dbd6964bb818c7755890ca1",
+      "sha256": "12d327df22f020285f0c7c7adca3bdbca0392f0b3595bd8a8c657006939e6aa6",
       "executable": false
     },
     "src/barrow/staff-members.ts": {
@@ -3187,7 +3195,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "aa9b55e5c4c9b0c3eb04300e548ae56475fb96423afa9c3442e177e82c8d4f93",
+      "sha256": "fb3f3b02cccfa2aa6db7652d4002d406bcc0e2f0d90a1e539032938e304b3acb",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -6152,6 +6160,14 @@
     },
     "tests/api/nuorder-fixture.mjs": {
       "sha256": "de3850c207037129f2728ca43909f7ef98ed178d5a315a010c73285ca274d51e",
+      "executable": false
+    },
+    "tests/api/offline-draft-fixture.mjs": {
+      "sha256": "a829126b578772f98ee4f2fbc97b2e675d60aa67c2b45d894f9d0409ac699437",
+      "executable": false
+    },
+    "tests/api/offline-draft.test.mjs": {
+      "sha256": "233cd5e3f530b77045b61e8120432bf5fdb8585a976030b5f43389d718d2ad3c",
       "executable": false
     },
     "tests/api/order-followthrough-fixture.mjs": {
