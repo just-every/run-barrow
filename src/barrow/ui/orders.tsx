@@ -188,12 +188,12 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
           <CancellationRequest order={order} canRequest={!supplier&&canPurchase} canDecide={canOperate} busy={busy} run={run} />
           {!!order.invoice&&supplier&&canQuote&&<ReturnClaims order={order}/>}
           {['approved','cancelled'].includes(order.status)&&!!order.invoice&&finance&&<CreditPanel order={order}/>}
-          {!order.fromReturn&&<OrderShipping order={order} supplier={canQuote} canSelect={canPurchase} busy={busy} run={run} />}
+          {!order.fromReturn&&!order.prebook?.paymentSchedule&&<OrderShipping order={order} supplier={canQuote} canSelect={canPurchase} busy={busy} run={run} />}
           <p id={`order-result-${order.id}`} tabIndex={-1} role="status" className="br-order-explain">{checkoutRestored?'Restored checkout. Ask the supplier to check the original reservation in Pier.':checkoutPending?'Checkout is recorded. Pier has yet to confirm stock for this order.':order.checkout&&order.status==='approved'?'Order placed on net terms. Pier reserved the stock.':order.prebook?'Seasonal commitment recorded; stock allocation is confirmed on each linked release.':order.status === 'reserving' && !order.pierOrderId ? 'Approval is recorded, but the reservation result is not confirmed. Retry the reservation for this same order.' :order.status==='approved'&&(order.fromReturn||!finance)?'Stock is reserved in full.':explanations[order.status]}</p>
         </div>
         <div className="br-order-side">
           <p className="br-order-amount">{money(order.totalCents, order.currency ?? 'AUD')}</p>
-          <p className="br-quiet-text">{units} {order.lines.some(line=>line.baseQuantity) ? 'base units' : units === 1 ? 'unit' : 'units'} · {order.termsDays === 0 ? 'Due on receipt' : `${terms(order.termsDays)} payment terms`}</p>
+          <p className="br-quiet-text">{units} {order.lines.some(line=>line.baseQuantity) ? 'base units' : units === 1 ? 'unit' : 'units'} · {order.prebook?.paymentSchedule ? 'Seasonal payment schedule' : order.prebookRelease?.balanceDueOn ? `Balance due ${day(order.prebookRelease.balanceDueOn)}` : order.termsDays === 0 ? 'Due on receipt' : `${terms(order.termsDays)} payment terms`}</p>
           <div className="br-actions br-order-actions">
             {canPurchase&&['submitted','reserving','shortfall','approved'].includes(order.status) && <button className="br-secondary" disabled={busy} onClick={() => setReorder(order)}>Reorder selected lines</button>}
             {order.status === 'draft' && canPurchase && moved && <button disabled={busy} onClick={() => onOpen(order)}>Open in order pad</button>}

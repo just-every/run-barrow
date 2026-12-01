@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import {installation,stock,accountValue} from './harness.mjs';
 import {cardEdge} from './card-fixture.mjs';
 export async function prebookFixture(t,{built=false,surchargeBps=0}={}) {
@@ -46,4 +47,32 @@ export async function releasedDepositFixture(t,options={}) {
  }
  const allocation=(index,amountCents)=>({paymentId:payment.id,orderId:releases[index].id,orderRevision:releases[index].revision,sourceRevision:commitment.revision,amountCents,reason:'Finance reviewed this exact deposit principal for the linked release invoice.'});
  return {...f,commitment,payment,releases,allocation};
+}
+
+export async function paymentScheduleFixture(t,{built=false}={}) {
+ const edge=cardEdge(),pierOrigin='https://pier-schedule.example.test';
+ const items=[{id:'oat',sku:'OAT-1',name:'Oat granola',unit:'case'},{id:'rye',sku:'RYE-1',name:'Rye crisps',unit:'case'}];
+ const networkEdge=async request=>{
+  const url=new URL(request.url);
+  if(url.origin!==pierOrigin)return edge.networkEdge(request);
+  if(url.pathname==='/api/pier/state')return Response.json({
+   items,positions:[],locations:[],parties:[{id:'cedar-party',kind:'customer'}],
+   purchaseOrders:[{id:'spring-po',status:'committed',promiseDate:'2027-03-01',lines:items.map(({id})=>({itemId:id,quantity:'20'}))}],
+  });
+  assert.equal(url.pathname,'/api/pier/commands');
+  const command=await request.json();
+  assert.equal(command.type,'order.create');
+  return Response.json({result:{id:command.commandId,reference:'Test release',lines:command.payload.lines.map(line=>({...line,reserved:line.quantity,cancelled:'0',dispatched:'0'}))}});
+ };
+ const clock='2027-03-04T15:00:00Z';
+ const h=await installation({built,https:built,networkEdge,...(built?{clock}:{}),bindings:{PIER_ORIGIN:pierOrigin,PIER_SESSION:'fixture-session',...(!built?{BARROW_TEST_CLOCK:clock}:{}),CARD_WEBHOOK_ORIGIN:'https://barrow-schedule.example.test'}});
+ t.after(()=>h.close());
+ const account=await h.command('account.save',{id:'cedar',value:{...accountValue('cedar-party'),minimumCents:0,state:'NY',prices:[{sku:'OAT-1',unitCents:6500,minQty:1},{sku:'RYE-1',unitCents:3000,minQty:1}]}});
+ await h.command('shipping.settings',{revision:null,methods:[{id:'parcel',name:'Parcel',kind:'parcel',accountIds:[],states:[],warehouses:[],minCents:0,maxCents:null,baseCents:1500,handlingCents:250,freeOverCents:null,transitMinDays:2,transitMaxDays:5,quoteRequired:false}]});
+ const buyer={as:await h.signIn(account.value.email)};
+ const publication={id:'spring',name:'Spring',opensAt:'2027-03-01T00:00:00Z',closesAt:'2027-03-06T00:00:00Z',minimumCents:0,depositCents:10001,revision:null,reason:'Publish the seasonal payment terms.',windows:[
+  {id:'first',name:'First spring shipment',shipDate:'2027-03-05',cancelAfter:'2027-03-20'},
+  {id:'second',name:'Late spring shipment',shipDate:'2027-03-10',cancelAfter:'2027-03-30'},
+ ]};
+ return {h,edge,account,buyer,publication};
 }

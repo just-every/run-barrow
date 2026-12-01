@@ -103,7 +103,7 @@ async function recordReservation(env:Bindings,actor:Actor,order:Order,result:any
  order={...order,pierOrderId:result.id,pierReference:result.reference,reservation:result.lines,status:full?'approved':'shortfall'}
  if(full && !order.invoice && !order.fromReturn) {
   const at=await now(),issuedAt=supplierDate(at),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
-  order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:due.toISOString().slice(0,10)}
+  order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:order.prebookRelease?.balanceDueOn??due.toISOString().slice(0,10)}
   if(order.checkout)order.approvedAt=at.toISOString()
  }
  return save(env,actor,order,full?'order.reserved':'order.shortfall')
@@ -327,9 +327,10 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   const stale=staleStock(order,await freshnessLimit(env.DB),await now());if(stale)fail('STOCK_STALE',stale)
   const at=(await now()).toISOString(),entry=decision?decidedEntry(decision,actor,at):null,route=order.approvalRoute&&entry?{...order.approvalRoute,decided:[...order.approvalRoute.decided,entry]}:undefined
   const how=decision?`${decision.via==='delegate'?` as delegate for ${decision.delegatedFrom}`:decision.via==='escalation'?' by escalation':''}`:''
-  if(decision&&!decision.last)return save(env,actor,{...order,approvalRoute:{...route!,stepRequestedAt:at}},'order.company-step-approved',[...listingGuards,approval.guard,approval.preparerGuard,activeAccountGuard(env.DB,selected),shippingGuard(env.DB,order.delivery)],`Step ${decision.step} (${decision.label}) approved${how}: ${text(p.reason,'Company approval reason',1000)}`)
+  const shippingGuards=order.prebook?.paymentSchedule?[]:[shippingGuard(env.DB,order.delivery)]
+  if(decision&&!decision.last)return save(env,actor,{...order,approvalRoute:{...route!,stepRequestedAt:at}},'order.company-step-approved',[...listingGuards,approval.guard,approval.preparerGuard,activeAccountGuard(env.DB,selected),...shippingGuards],`Step ${decision.step} (${decision.label}) approved${how}: ${text(p.reason,'Company approval reason',1000)}`)
   const release=await purchaseRelease(env.DB,actor,order,p.release,at),terms=await termsAtCompanyRelease(env,actor,selected,order,p.termsAcceptance,at)
-  return save(env,actor,{...order,status:'submitted',...(route?{approvalRoute:route}:{}),...(release.poRelease?{poRelease:release.poRelease}:{}),companyApprovedBy:actor.id,companyApprovedAt:at,...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})},'order.company-approved',[...prebookGuards,...listingGuards,release.guard,approval.guard,approval.preparerGuard,activeAccountGuard(env.DB,selected),shippingGuard(env.DB,order.delivery),terms.guard,...terms.statements],`${decision?`Final step ${decision.step} (${decision.label}) approved${how}: `:''}${text(p.reason,'Company approval reason',1000)}`)
+  return save(env,actor,{...order,status:'submitted',...(route?{approvalRoute:route}:{}),...(release.poRelease?{poRelease:release.poRelease}:{}),companyApprovedBy:actor.id,companyApprovedAt:at,...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})},'order.company-approved',[...prebookGuards,...listingGuards,release.guard,approval.guard,approval.preparerGuard,activeAccountGuard(env.DB,selected),...shippingGuards,terms.guard,...terms.statements],`${decision?`Final step ${decision.step} (${decision.label}) approved${how}: `:''}${text(p.reason,'Company approval reason',1000)}`)
  }
  if(type==='order.withdraw') {
   if(order.status!=='awaiting-company-approval')fail('COMPANY_APPROVAL','Only a request waiting for company approval can be withdrawn.')
@@ -339,6 +340,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   return save(env,actor,backToDraft(order),'order.company-withdrawn',[companyRightsGuard(env.DB,member)],`Withdrew the unapproved request; every approval so far is void and a resubmission needs fresh approval: ${text(p.reason,'Withdrawal reason',1000)}`)
  }
  if(type==='shipping.select' || type==='shipping.quote') {
+  if(order.prebook?.paymentSchedule)fail('PREBOOK_IMMUTABLE','This prebook uses the published seasonal payment schedule.')
   if(order.status!=='draft')fail('SHIPPING_LOCKED','Delivery changes require a new reviewed draft.')
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected,context={currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes}
   if(type==='shipping.quote') {
@@ -378,12 +380,14 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   if(order.delivery && (['owner','admin'].includes(actor.role)||actor.staff))fail('BUYER_REQUIRED','The account buyer must accept the final delivery before ordering.',403)
   // REP-001: a rep prepares for the buyer's approval. Where the account has a signed-in buyer, that buyer submits, so the company's own limits and approvers apply and a rep cannot stand in for them.
   if(actor.staff&&await activeBuyerExists(env.DB,order.accountId))fail('BUYER_REQUIRED','This account has a buyer. Your prepared order waits for the buyer to review and submit it under the company’s own approval policy.',403)
-  const delivery=await acceptDelivery(env,actor,{currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes},order.delivery,p.deliveryAcknowledged)
+  const scheduledPrebook=Boolean(order.prebook?.paymentSchedule)
+  const delivery=scheduledPrebook?undefined:await acceptDelivery(env,actor,{currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes},order.delivery,p.deliveryAcknowledged)
+  const shippingGuards=scheduledPrebook?[]:[shippingGuard(env.DB,delivery)]
   if(order.releaseGroup)await assertSameAddress(env.DB,order)
   const at=(await now()).toISOString(),release=await purchaseRelease(env.DB,actor,order,p.release,at),terms=await termsAtSubmission(env,actor,selected,order.id,p.termsAcceptance,at)
   const submission=await companySubmission(env,actor,{...reviewedRelease(order),delivery,totalCents:deliveryTotal(order.lines,delivery),status:'submitted',submittedBy:actor.id,...(release.poRelease?{poRelease:release.poRelease}:{}),...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})})
   if(p.expectCompanyApproval===true&&!submission.waiting)fail('CHECKOUT_APPROVAL_CHANGED','Company approval is no longer required. Review the available checkout options again.')
-  const guards=[...prebookGuards,...listingGuards,submission.guard,...(submission.routeGuard?[submission.routeGuard]:[]),activeAccountGuard(env.DB,selected),...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements]
+  const guards=[...prebookGuards,...listingGuards,submission.guard,...(submission.routeGuard?[submission.routeGuard]:[]),activeAccountGuard(env.DB,selected),...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...shippingGuards,release.guard,terms.guard,...terms.statements]
   if(policy) {
    if(submission.waiting)fail('CHECKOUT_APPROVAL','Request the company’s outstanding approval before this order can proceed.')
    const commissions=await commissionSnapshot(env.DB,selected,submission.order,at)
