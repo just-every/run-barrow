@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "3143764ae2866bd016b2f67248703f3e804b3762290158961430fffc8de31a7c",
+      "sha256": "ba16d454311af243944ed588207c4bc4e8e4b7859971de1fe87285b6ac4cd690",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "ea5bddd7ac57704173611ad3f0f96be65979594d7359da36cc79c549f126c5b6",
+      "sha256": "9dbed19d6299c02cfa36ff7d2d506b1767d227c4967dec0d469543fccf123c37",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "100873b151e79d2888969ce90f9f6cce6c3d49e4cf3c8c253a0847bd54f528ae",
+      "sha256": "94b188a0c2dc435c806baec264a583c5de2218aeb1382cc311e3fa88a20317eb",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -747,7 +747,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "6ca1d543762d2cce95c7bfe54c4604ad3fbab1c703054b55c4cb9d5fa2f8fd1b",
+      "sha256": "743261b77428213d557f53bcc801df78fec394df0d1feb65311754d24d58834a",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -2875,7 +2875,7 @@
       "executable": false
     },
     "src/barrow/ui/catalog-search.tsx": {
-      "sha256": "faa1644f8902eed43df16e82b95db911b254cf081da82e48cc3011d24410b684",
+      "sha256": "5c838a5386646ad910f20f8e9d8ccc74de44bc43c9642430b1792893fca845a4",
       "executable": false
     },
     "src/barrow/ui/commercial-audit.tsx": {
@@ -3019,7 +3019,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "790f5b8582c891b78966bc7fff918ba261b25177c21bbc962f707921e780eb8a",
+      "sha256": "99e7961d737d47cce19be09b2742a5884d9a8b1955fa2995a20cd138099c27de",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -6419,7 +6419,7 @@
       "executable": false
     },
     "tests/journeys/catalog-search.test.mjs": {
-      "sha256": "5d7d1553d6955cf2d70fa81e546563180a7ec1e49489a402903fe6000929e8e8",
+      "sha256": "4df1955205789ecbbdaca2999945ea0f748ceb33de38f92214a950b1b7fe15e6",
       "executable": false
     },
     "tests/journeys/company.test.mjs": {

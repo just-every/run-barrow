@@ -19,6 +19,7 @@
 .br-catalog-matches{list-style:none;margin:0;padding:0}
 .br-catalog-matches li{display:flex;align-items:center;flex-wrap:wrap;gap:8px 16px;padding:12px 0;border-top:1px solid var(--br-rule)}
 .br-catalog-matches li>div{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}
+.br-catalog-search button[aria-disabled=true]{opacity:.55;cursor:default}
 .br-pad-pages{padding:8px 6px}
 .br-pad-send{grid-area:send;display:grid;justify-items:end;gap:6px;max-width:260px}
 .barrow .br-pad-send button{min-height:48px;padding:12px 22px;font-size:16px}

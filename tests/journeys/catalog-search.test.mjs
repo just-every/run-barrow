@@ -7,7 +7,6 @@ import { signedContext } from './browser-helpers.mjs';
 
 test('a buyer searches 10,000 variants, drafts the selected size and keeps the private SKU from another account', async t => {
   const { h, items, target, buyer } = await browserCatalogFixture(t);
-  await h.command('catalog.refresh', { accountId: 'cedar' });
   const email = 'other@example.test';
   await h.command('account.save', { id: 'wren', value: { ...accountValue('wren', email), name: 'Wren Grocery' } });
   const other = await h.signIn(email);
@@ -31,12 +30,19 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   const { page, search, term } = await openCatalog(buyer.as);
   const results = search.getByRole('list', { name: 'Matching variants' });
   const status = search.getByRole('status');
+  await term.fill(target.sku);
+  await term.press('Enter');
+  await expect(results.getByRole('listitem')).toContainText(target.sku);
+  await h.command('catalog.refresh', { accountId: 'cedar' });
   await term.fill('wholesale cotton shirt');
   await term.press('Enter');
   await expect(status).toContainText('Page 1 · 25 matching variants');
   await expect(results.getByRole('listitem').first()).toContainText(items[0].sku);
-  await search.getByRole('button', { name: 'Next results' }).click();
+  const next = search.getByRole('button', { name: 'Next results' });
+  await next.focus();
+  await next.press('Enter');
   await expect(status).toContainText('Page 2 · 25 matching variants');
+  await expect(next).toBeFocused();
   await expect(results.getByRole('listitem').first()).toContainText(items[25].sku);
   await search.getByRole('button', { name: 'Previous results' }).click();
   await expect(results.getByRole('listitem').first()).toContainText(items[0].sku);

@@ -127,7 +127,10 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
     if (!canPurchase || busy || unitOrder || unitDraft) return
     if (blocked || requestedDateProblem || dateProblem) {
       setCollectionId('')
-      if (paged) setShowCart(chosen.length > 0 || invalid)
+      if (paged) {
+        setShowCart(chosen.length > 0 || invalid)
+        setBrowsePage(1)
+      }
       setValidationAttempt(value => value + 1)
       return
     }
@@ -208,7 +211,11 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       {canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
       <button disabled={!canPurchase || busy || !catalogue || inactive || unitDraft}>{busy ? 'Preparing…' : 'Prepare draft'}</button>
       {hint && <p className="br-quiet-text">{hint}</p>}
-      {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => { setQuantities(current => ({ ...current, [sku]: value })); cells.current.get(sku)?.focus() }}>Use {value} for {sku}</button>)}</div>}
+      {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => {
+        setQuantities(current => ({ ...current, [sku]: value }))
+        if (paged && !cells.current.has(sku)) chooseVariant(sku)
+        else cells.current.get(sku)?.focus()
+      }}>Use {value} for {sku}</button>)}</div>}
     </div>
     <ErrorSummary className="br-pad-errors" problems={problems} attempt={validationAttempt} />
     {loading && <p role="status" className="br-pad-status br-card">Fetching live stock and agreed prices from Pier…</p>}

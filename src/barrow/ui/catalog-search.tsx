@@ -7,29 +7,30 @@ import { StorefrontPrice } from './storefront-price'
 import { when, type Catalogue } from './types'
 
 const emptyFilters = { q: '', size: '', color: '', availability: 'all' }
+type SearchRequest = { filters: typeof emptyFilters; page: number }
+type SearchOutcome = { request: SearchRequest; result?: CatalogSearchPage; error?: string }
 
 export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
   accountId: string; profileId?: string; catalogue: Catalogue; onChoose: (sku: string) => void
 }) {
   const [filters, setFilters] = useState(emptyFilters)
-  const [submitted, setSubmitted] = useState<{ filters: typeof emptyFilters; page: number }>()
-  const [result, setResult] = useState<CatalogSearchPage>()
-  const [error, setError] = useState('')
+  const [submitted, setSubmitted] = useState<SearchRequest>()
+  const [outcome, setOutcome] = useState<SearchOutcome>()
   useEffect(() => {
     if (!submitted) return
     let current = true
-    setResult(undefined)
-    setError('')
     const query = new URLSearchParams({
       accountId, ...(profileId ? { profileId } : {}), fallback: 'live',
       ...submitted.filters, page: String(submitted.page),
     })
     void request<CatalogSearchPage>(`/api/barrow/catalogue/search?${query}`)
-      .then(data => { if (current) setResult(data) })
-      .catch(cause => { if (current) setError(errorMessage(cause)) })
+      .then(result => { if (current) setOutcome({ request: submitted, result }) })
+      .catch(cause => { if (current) setOutcome({ request: submitted, error: errorMessage(cause) }) })
     return () => { current = false }
   }, [accountId, profileId, submitted])
 
+  const current = outcome?.request === submitted ? outcome : undefined
+  const result = current?.result, error = current?.error
   const offers = useMemo(() => new Map(catalogue.items.map(item => [item.sku, item])), [catalogue.items])
   const matches = result?.items.flatMap(variant => {
     const offer = offers.get(variant.sku)
@@ -55,7 +56,7 @@ export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
     <div className="br-actions">
       <button type="button" onClick={search}>Search catalog</button>
       {submitted && <button type="button" className="br-secondary" onClick={() => {
-        setFilters(emptyFilters); setSubmitted(undefined); setResult(undefined); setError('')
+        setFilters(emptyFilters); setSubmitted(undefined); setOutcome(undefined)
       }}>Clear search</button>}
     </div>
     <div role="status">
@@ -72,9 +73,13 @@ export function CatalogSearch({ accountId, profileId, catalogue, onChoose }: {
         </button>
       </li>)}
     </ul>}
-    {submitted && result && (result.page > 1 || result.hasNext) && <nav className="br-actions" aria-label="Search result pages">
-      <button type="button" className="br-secondary" disabled={result.page === 1} onClick={() => setSubmitted({ ...submitted, page: result.page - 1 })}>Previous results</button>
-      <button type="button" className="br-secondary" disabled={!result.hasNext} onClick={() => setSubmitted({ ...submitted, page: result.page + 1 })}>Next results</button>
+    {submitted && (submitted.page > 1 || outcome?.result?.hasNext) && <nav className="br-actions" aria-label="Search result pages">
+      <button type="button" className="br-secondary" aria-disabled={submitted.page === 1} onClick={() => {
+        if (submitted.page > 1) setSubmitted({ ...submitted, page: submitted.page - 1 })
+      }}>Previous results</button>
+      <button type="button" className="br-secondary" aria-disabled={!result?.hasNext} onClick={() => {
+        if (result?.hasNext) setSubmitted({ ...submitted, page: submitted.page + 1 })
+      }}>Next results</button>
     </nav>}
   </section>
 }
