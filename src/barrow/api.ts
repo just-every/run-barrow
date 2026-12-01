@@ -241,7 +241,6 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(campaignBuyer&&request.method==='GET'){const d=await campaignRecipient(env,actor,campaignBuyer[1]);if(campaignBuyer[2])return sheetDownload(env,actor,d.sheet_id,campaignBuyer[2] as 'pdf'|'xlsx');return json({...await readSheet(env,actor,d.sheet_id),campaignDeliveryId:d.id})}
   if(path==='/api/barrow/rep-offline'&&request.method==='GET')return json(await downloadOfflineRep(env,actor,url.searchParams))
   if(path==='/api/barrow/rep-offline/check'&&request.method==='POST'){
-   if(request.headers.get('origin')!==env.AUTH_ORIGIN)fail('ORIGIN','Use this installation’s own origin.',403)
    const input=await boundedJson(request,4096) as {receipt?:string}|null
    return json(await checkOfflineRep(env,actor,text(input?.receipt,'Offline download',3000)))
   }

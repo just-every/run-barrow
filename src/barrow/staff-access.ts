@@ -33,7 +33,8 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  if(!actor.staff)return
  const relative=path.slice('/api/barrow/'.length),role=actor.staff.role
  if(relative==='commands')return
- if(role==='rep'&&(relative==='rep-offline'&&method==='GET'||relative==='rep-offline/check'&&method==='POST'))return
+ if(relative==='rep-offline/check'&&method==='POST')return // The leaf binds the receipt to the current person, including after a role change.
+ if(role==='rep'&&relative==='rep-offline'&&method==='GET')return
  if(relative==='catalog-media'||relative.startsWith('catalog-media/'))return // Leaf admission checks explicit catalog entitlement and audits refusals.
  if (relative === 'applications' || relative.startsWith('applications/')) {
   if (method === 'GET' && applicationAccess(actor) && (relative === 'applications' || /^applications\/[^/]+\/documents\/[^/]+$/.test(relative))) return

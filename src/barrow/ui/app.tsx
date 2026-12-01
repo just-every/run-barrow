@@ -1,4 +1,4 @@
-import { checkVault, clearVault, offlinePath, readVault, supportsOfflineRep } from './offline-vault'
+import { checkVault, offlinePath, readVault, removeOfflineDownload, supportsOfflineRep } from './offline-vault'
 import type { CSSProperties } from 'react'
 import { StorefrontSettings } from './storefront-branding'
 import { defaultStorefrontBranding, storefrontAccents, storefrontCanvases } from '../storefront-branding-options'
@@ -202,7 +202,7 @@ export function BarrowApp() {
     try {
       const response = await fetch('/auth/signout', { method: 'POST', credentials: 'same-origin' })
       if (!response.ok) throw new Error('Sign out could not be completed. Please try again.')
-      try { clearVault() } catch { /* A browser with blocked storage has no download. */ }
+      try { if (supportsOfflineRep()) await removeOfflineDownload() } catch { /* A browser with blocked storage has no download. */ }
       window.location.assign('/')
     } catch (error) { setError(errorMessage(error)); setSigningOut(false) }
   }

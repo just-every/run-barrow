@@ -2,10 +2,11 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { Notice } from './primitives'
 import { StyleCard } from './style-card'
 import { StyleMatrix } from './style-matrix'
+import { StorefrontPrice } from './storefront-price'
 import { groupStyles } from './styles'
 import { when } from './types'
 import {
- checkVault, clearVault, readVault, saveOfflineDraft, shellFailedMessage, shellPreparePath, shellReadyMessage, supportsOfflineRep, unlockVault, vaultName,
+ checkVault, readVault, removeOfflineDownload, saveOfflineDraft, shellFailedMessage, shellPreparePath, shellReadyMessage, supportsOfflineRep, unlockVault, vaultName,
  type OfflineSnapshot, type Vault,
 } from './offline-vault'
 import { errorMessage } from './api'
@@ -18,7 +19,7 @@ function age(value: string, time: number) {
 
 export function OfflineRepWorkspace() {
  const [vault, setVault] = useState<Vault | null>(null)
- const [access, setAccess] = useState<'checking' | 'offline' | 'authorized' | 'unverified'>('checking')
+ const [access, setAccess] = useState<'checking' | Exclude<Awaited<ReturnType<typeof checkVault>>, 'removed'>>('checking')
  const [opened, setOpened] = useState<Awaited<ReturnType<typeof unlockVault>> | null>(null)
  const [quantities, setQuantities] = useState<Record<string, string>>({})
  const [passphrase, setPassphrase] = useState('')
@@ -71,7 +72,7 @@ export function OfflineRepWorkspace() {
      return
     }
     ready.current = status === 'authorized' || status === 'offline'
-    if (!ready.current) { setOpened(null); setQuantities({}) }
+    if (!ready.current) { setOpened(null); setQuantities({}); setPassphrase('') }
     setAccess(status)
    } catch (cause) {
     if (current !== generation) return
@@ -121,7 +122,7 @@ export function OfflineRepWorkspace() {
  }
 
  async function remove() {
-  await navigator.locks.request(vaultName, clearVault)
+  await removeOfflineDownload()
   setVault(null); setOpened(null); setQuantities({}); setPassphrase(''); setProblem('')
  }
 
@@ -137,6 +138,7 @@ export function OfflineRepWorkspace() {
   <main id="main-content" className="br-main br-main-pad br-stack">
    {problem && <Notice error>{problem}</Notice>}
    {access === 'checking' && <p role="status">Checking offline download…</p>}
+   {vault && access === 'sign-in' && <Notice error>Sign in as the rep who downloaded this device copy to check access.</Notice>}
    {vault && access === 'unverified' && <Notice error>Barrow could not verify access. Reconnect or open the online workspace to sign in.</Notice>}
    {vault && view && opened && <OfflineMatrix snapshot={opened.snapshot} quantities={quantities} onQuantity={setQuantities} online={access === 'authorized'}
     onSave={async quantities => {
@@ -171,7 +173,8 @@ function OfflineMatrix({ snapshot, quantities, onQuantity, online, onSave }: {
  const [saving, setSaving] = useState(false)
  const [saved, setSaved] = useState('')
  const [problem, setProblem] = useState('')
- const { rows, columns } = groupStyles(snapshot.items, snapshot.currency)
+ const { rows, columns } = groupStyles(snapshot.items.filter(item => item.eligible !== false), snapshot.currency)
+ const unavailable = snapshot.items.filter(item => item.eligible === false)
  const shown = rows.find(row => row.key === selected) ?? rows[0]
 
  useEffect(() => {
@@ -193,9 +196,15 @@ function OfflineMatrix({ snapshot, quantities, onQuantity, online, onSave }: {
    {snapshot.profile && <p>{snapshot.profile.brandName} · Seller {snapshot.profile.seller.legalName} · {snapshot.profile.name}</p>}
    <p>{online ? 'Connected · Device snapshot' : 'Offline · Device snapshot'} · {snapshot.currency}</p>
    <p>Stock observed <time dateTime={snapshot.observedAt}>{when(snapshot.observedAt)}</time> ({age(snapshot.observedAt, time)}). Prices as of <time dateTime={snapshot.pricesAt}>{when(snapshot.pricesAt)}</time> ({age(snapshot.pricesAt, time)}).</p>
-   <p>Amounts use downloaded unit prices. Save quantities as a local draft, then prepare and review the order online with current prices, stock and terms. No stock is reserved.</p>
+   <p>{snapshot.display !== 'retail' && 'Amounts use downloaded unit prices. '}Save quantities as a local draft. Prepare and review the order in the online workspace with current prices, stock and terms. No stock is reserved.</p>
    {snapshot.sheet?.presentation && <details><summary>{snapshot.sheet.presentation.title}</summary><p>{snapshot.sheet.presentation.introduction}</p>
     {snapshot.sheet.presentation.sections.map((section, index) => <section key={index}><h3>{section.title}</h3><p>{section.text}</p><p>{section.skus.join(', ')}</p></section>)}
+   </details>}
+   {!!snapshot.sheet?.packs?.length && <details><summary>Size runs and assortment packs</summary>
+    <ul>{snapshot.sheet.packs.map(pack => <li key={pack.id}>{pack.name} ({pack.kind === 'run' ? 'size run' : 'assortment pack'}) · {pack.lines.map(line => `${line.sku} × ${line.quantity}`).join(', ')}</li>)}</ul>
+   </details>}
+   {unavailable.length > 0 && <details><summary>Unavailable variants at download</summary>
+    <ul>{unavailable.map(item => <li key={item.sku}>{item.sku} · {item.name} <StorefrontPrice item={item} currency={snapshot.currency} display={snapshot.display} /></li>)}</ul>
    </details>}
   </section>
   {rows.length > 0 ? <div className="br-pad">

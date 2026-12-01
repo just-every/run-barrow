@@ -4,8 +4,9 @@ import { resolveBuyingProfile } from './buying-profiles'
 import { requireCompanyRight } from './company-policy'
 import { readSheet, storedSheet } from './line-sheets'
 import { catalogue } from './pier'
-import { fail, requirePerson, type Actor } from './model'
-import { storefrontCatalogue } from './storefront-branding'
+import { fail, Problem, requirePerson, type Actor } from './model'
+import { readStaffGrant } from './staff-policy'
+import { storefrontBranding } from './storefront-branding'
 
 type Selection = { accountId: string; profileId: string | null; sheetId: string | null; revision: string | null }
 type Scope = Selection & { rep: string }
@@ -27,7 +28,7 @@ async function openScope(env: Bindings, receipt: string): Promise<Scope> {
   const clear = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes.slice(0, 12) }, await scopeKey(env), bytes.slice(12))
   return JSON.parse(new TextDecoder().decode(clear))
  } catch {
-  return fail('NOT_FOUND', 'This download is no longer available.', 404)
+  return fail('OFFLINE_DOWNLOAD_INVALID', 'This download is no longer available.', 404)
  }
 }
 
@@ -46,9 +47,17 @@ async function authorize(env: Bindings, actor: Actor, selection: Selection) {
 }
 
 export async function checkOfflineRep(env: Bindings, actor: Actor, receipt: string) {
+ requirePerson(actor)
  const scope = await openScope(env, receipt)
- if (scope.rep !== actor.id) fail('FORBIDDEN', 'Sign in as the rep who downloaded this snapshot.', 403)
- await authorize(env, actor, scope)
+ if (scope.rep !== actor.id) fail('OFFLINE_REP_MISMATCH', 'Sign in as the rep who downloaded this snapshot.', 403)
+ try {
+  await authorize(env, actor, scope)
+ } catch (cause) {
+  if (cause instanceof Problem && [403, 404].includes(cause.status)) {
+   fail('OFFLINE_ACCESS_ENDED', 'Access to this download ended.', cause.status)
+  }
+  throw cause
+ }
  return { authorized: true }
 }
 
@@ -57,7 +66,14 @@ export async function downloadOfflineRep(env: Bindings, actor: Actor, query: URL
  const { base, sheet } = await authorize(env, actor, selection)
  const source = sheet ? await readSheet(env, actor, sheet.id) : await catalogue(env, base)
  const scope = { ...selection, rep: actor.id, revision: sheet?.revision ?? null }
- const display = sheet?.display ?? (await storefrontCatalogue(env.DB, source.items.map(item => item.sku))).priceDisplay
+ const display = sheet?.display ?? (await storefrontBranding(env.DB)).priceDisplay
+ // The stock provider can take time. Recheck scope before issuing the private download.
+ const current = await authorize(env, { ...actor, staff: await readStaffGrant(env.DB, actor) }, scope)
+ if (current.base.revision !== base.revision ||
+     current.base.buyingProfile?.revision !== base.buyingProfile?.revision ||
+     current.base.buyingProfile?.brandRevision !== base.buyingProfile?.brandRevision) {
+  fail('CHANGED', 'The account or buying profile changed. Download it again.')
+ }
  return {
   receipt: await sealScope(env, scope),
   snapshot: {
@@ -67,9 +83,13 @@ export async function downloadOfflineRep(env: Bindings, actor: Actor, query: URL
    currency: source.currency,
    display,
    profile: sheet?.buyingProfile ?? base.buyingProfile,
-   sheet: sheet ? { name: sheet.name, season: sheet.season, shipStart: sheet.shipStart, shipEnd: sheet.shipEnd, presentation: sheet.presentation } : null,
-   items: source.items.filter(item => !('eligible' in item) || item.eligible).map(item => ({
+   sheet: sheet ? {
+    name: sheet.name, season: sheet.season, shipStart: sheet.shipStart, shipEnd: sheet.shipEnd,
+    presentation: sheet.presentation, packs: sheet.packs,
+   } : null,
+   items: source.items.map(item => ({
     sku: item.sku, itemId: item.itemId, name: item.name, unit: item.unit, available: item.available,
+    eligible: !('eligible' in item) || item.eligible,
     minQty: item.minQty, casePack: item.casePack, increment: item.increment,
     unitCents: display === 'retail' ? 0 : item.unitCents ?? 0,
     msrpCents: display === 'wholesale' ? undefined : item.msrpCents ?? undefined,

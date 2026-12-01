@@ -8,7 +8,7 @@ export const shellFailedMessage = 'barrow-rep-shell-failed'
 export const shellPreparePath = offlinePath + '?prepare=1'
 export type OfflineSnapshot = OfflineDownload['snapshot']
 export type OfflineDraft = { quantities: Record<string, string> }
-export type Vault = { receipt: string; salt: string; iv: string; encrypted: string }
+export type Vault = { receipt: string; salt: string; iv: string; encrypted: string; needsSignIn?: boolean }
 type Payload = { snapshot: OfflineSnapshot; draft: OfflineDraft }
 
 const encoder = new TextEncoder()
@@ -24,8 +24,12 @@ export function readVault(): Vault | null {
  return value ? JSON.parse(value) : null
 }
 
-export function clearVault() {
+function clearVault() {
  localStorage.removeItem(vaultName)
+}
+
+export function removeOfflineDownload() {
+ return navigator.locks.request(vaultName, clearVault)
 }
 
 export function supportsOfflineRep() {
@@ -54,7 +58,10 @@ export async function saveOfflineDownload(download: OfflineDownload, passphrase:
  const salt = crypto.getRandomValues(new Uint8Array(16))
  const key = await deviceKey(passphrase, salt)
  const vault = await encrypt({ salt: encode(salt), receipt: download.receipt }, key, { snapshot: download.snapshot, draft: { quantities: {} } })
- await navigator.locks.request(vaultName, () => localStorage.setItem(vaultName, JSON.stringify(vault)))
+ await navigator.locks.request(vaultName, async () => {
+  if (await verifyReceipt(vault.receipt) !== 'authorized') throw new Error('Barrow could not confirm access. Sign in and download again.')
+  localStorage.setItem(vaultName, JSON.stringify(vault))
+ })
 }
 
 export async function saveOfflineDraft(vault: Vault, key: CryptoKey, snapshot: OfflineSnapshot, draft: OfflineDraft) {
@@ -66,25 +73,38 @@ export async function saveOfflineDraft(vault: Vault, key: CryptoKey, snapshot: O
  })
 }
 
-export async function checkVault(vault: Vault): Promise<'offline' | 'authorized' | 'removed' | 'unverified'> {
+async function verifyReceipt(receipt: string) {
  let response: Response
  try {
   response = await fetch('/api/barrow/rep-offline/check', {
    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout(12_000),
-   headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ receipt: vault.receipt }),
+   headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ receipt }),
   })
- } catch (error) {
-  if (navigator.onLine && error instanceof DOMException && error.name === 'TimeoutError') return 'unverified'
-  return 'offline'
+ } catch {
+  return navigator.onLine ? 'unverified' : 'offline'
  }
- if ([401, 403, 404, 410].includes(response.status)) {
-  await navigator.locks.request(vaultName, () => {
-   if (readVault()?.receipt === vault.receipt) clearVault()
-  })
-  return 'removed'
- }
- const result = response.ok ? await response.json<{ authorized?: boolean }>().catch(() => null) : null
- return result?.authorized === true ? 'authorized' : 'unverified'
+ const result = await response.json<{ authorized?: boolean; error?: { code?: string } }>().catch(() => null)
+ if (response.ok && result?.authorized === true) return 'authorized'
+ if (response.status === 401 || result?.error?.code === 'OFFLINE_REP_MISMATCH') return 'sign-in'
+ if ([403, 404].includes(response.status) && ['OFFLINE_ACCESS_ENDED', 'OFFLINE_DOWNLOAD_INVALID'].some(code => code === result?.error?.code)) return 'removed'
+ return 'unverified'
+}
+
+export async function checkVault(vault: Vault) {
+ const status = await verifyReceipt(vault.receipt)
+ return navigator.locks.request(vaultName, () => {
+  const current = readVault()
+  if (current?.receipt !== vault.receipt) return 'unverified'
+  if (status === 'removed') clearVault()
+  if (status === 'sign-in' && !current.needsSignIn) {
+   localStorage.setItem(vaultName, JSON.stringify({ ...current, needsSignIn: true }))
+  }
+  if (status === 'authorized' && current.needsSignIn) {
+   const { needsSignIn, ...confirmed } = current
+   localStorage.setItem(vaultName, JSON.stringify(confirmed))
+  }
+  return status === 'offline' && current.needsSignIn ? 'sign-in' : status
+ })
 }
 
 export function prepareOfflineShell() {
