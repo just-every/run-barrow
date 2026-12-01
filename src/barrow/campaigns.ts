@@ -14,6 +14,7 @@ import { sheetDownload, sheetDocument, storedSheet, type Sheet } from './line-sh
 import { operatorMail } from '../mail.server.mjs'
 import { reportSuppressed } from './report-access'
 import { observeMailConfiguration } from './quote-mail-config'
+import { catalogSeasonGuard } from './catalog-seasons'
 
 export const campaignMissing=()=>fail('NOT_FOUND','Campaign not found.',404)
 export function campaignSeller(actor:Actor){requirePerson(actor);if(!supplier(actor)||actor.staff&&!['sales-manager','rep'].includes(actor.staff.role))fail('FORBIDDEN','Campaigns require current supplier selling rights.',403)}
@@ -73,7 +74,7 @@ async function audience(env:Bindings,actor:Actor,f:any){
 async function source(env:Bindings,actor:Actor,p:any){
  if(p.source?.kind==='sheet'){
   const sheet=await storedSheet(env,actor,text(p.source.id,'Source sheet'))
-  return {brandId:sheet.buyingProfile?.brandId,profileId:sheet.buyingProfile?.id,sourceAccountId:sheet.accountId,suggestions:sheet.suggestions,name:sheet.name,season:sheet.season,display:sheet.display,shipStart:sheet.shipStart,shipEnd:sheet.shipEnd,skus:sheet.items.map(i=>i.sku),packs:sheet.packs,presentation:sheet.presentation,imageRefs:sheet.imageRefs}
+  return {brandId:sheet.buyingProfile?.brandId,profileId:sheet.buyingProfile?.id,sourceAccountId:sheet.accountId,suggestions:sheet.suggestions,name:sheet.name,season:sheet.season,display:sheet.display,shipStart:sheet.shipStart,shipEnd:sheet.shipEnd,skus:sheet.items.map(i=>i.sku),packs:sheet.packs,presentation:sheet.presentation,imageRefs:sheet.catalogSeason ? undefined : sheet.imageRefs}
  }
  let rows:any[]=[],brandId:string|undefined,profileId:string|undefined,sourceAccountId:string|undefined
  if(p.source?.kind==='list')rows=(await readList(env.DB,actor,text(p.source.id,'Source list'))).lines
@@ -164,7 +165,9 @@ async function makeSheet(env:Bindings,actor:Actor,campaign:any,selected:Account)
  selected=context.selected
  const live=await catalogue(env,selected)
  if(template.skus.some((sku:string)=>!live.items.some(i=>i.sku===sku)))fail('ASSORTMENT','A source SKU is unavailable for this recipient; review their assortment before sending.')
- return {...template,...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id:crypto.randomUUID(),revision:crypto.randomUUID(),accountId:selected.id,state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:selected.value.priceRevisions?.filter(r=>r.effectiveFrom<=today).at(-1)?.effectiveFrom,currency:live.currency,items:live.items.filter(i=>template.skus.includes(i.sku)),campaignId:campaign.id,suggestions:campaign.suggestions}
+ const items=live.items.filter(i=>template.skus.includes(i.sku))
+ const imageRefs=live.catalogSeason ? Object.fromEntries(items.flatMap(item=>item.image ? [[item.sku,item.image]] : [])) : template.imageRefs
+ return {...template,catalogSeason:live.catalogSeason,imageRefs,...(selected.buyingProfile?{buyingProfile:selected.buyingProfile}:{}),id:crypto.randomUUID(),revision:crypto.randomUUID(),accountId:selected.id,state:'published',publishedAt:(await now()).toISOString(),publishedBy:actor.id,bookRevision:selected.revision,bookEffectiveFrom:selected.value.priceRevisions?.filter(r=>r.effectiveFrom<=today).at(-1)?.effectiveFrom,currency:live.currency,items,campaignId:campaign.id,suggestions:campaign.suggestions}
 }
 async function freezeCampaign(env:Bindings,actor:Actor,campaign:any){
  const f=campaign.segmentId?(await segment(env,actor,campaign.segmentId)).filters:campaign.filters
@@ -176,7 +179,7 @@ async function freezeCampaign(env:Bindings,actor:Actor,campaign:any){
   try{recipientProfile=await campaignProfile(env,{id:person.id,email:person.email,version:person.version,role:'member',agent:false},campaign,selected)}catch{resolved.excluded.push({accountId:selected.id,buyerId:person.id,name:selected.value.name,reason:'buying profile not approved or not mapped for this recipient'});continue}
   const sheet=await makeSheet(env,actor,campaign,selected),id=crypto.randomUUID()
   const suppressed=await campaignSuppressed(env,person.email)
-  statements.push(recipientProfile.guard,env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(sheet.id,selected.id,JSON.stringify(sheet),sheet.revision),env.DB.prepare('INSERT INTO bw_campaign_deliveries(id,campaign_id,account_id,recipient_id,recipient_version,sheet_id,status,reason,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,campaign.id,selected.id,person.id,person.version,sheet.id,suppressed?'suppressed':'queued',suppressed?'terminal address suppression':null,stamp))
+  statements.push(recipientProfile.guard,catalogSeasonGuard(env.DB,selected.id,new Date(stamp),sheet.catalogSeason?.revision),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(selected.id,selected.revision),env.DB.prepare('INSERT INTO bw_line_sheets VALUES(?,?,?,?)').bind(sheet.id,selected.id,JSON.stringify(sheet),sheet.revision),env.DB.prepare('INSERT INTO bw_campaign_deliveries(id,campaign_id,account_id,recipient_id,recipient_version,sheet_id,status,reason,updated_at) VALUES(?,?,?,?,?,?,?,?,?)').bind(id,campaign.id,selected.id,person.id,person.version,sheet.id,suppressed?'suppressed':'queued',suppressed?'terminal address suppression':null,stamp))
  }
  const {id,revision,createdBy,state,restored,...value}=campaign
  statements.push(env.DB.prepare("UPDATE bw_campaigns SET value_json=?,state='sent' WHERE id=? AND revision=? AND restored=0").bind(JSON.stringify({...value,excluded:resolved.excluded}),id,revision),changed(env.DB),audit(env.DB,actor,id,'campaign.sent',{revision,source:'campaign.send',reason:'Resolved current approved buyers; existing recipient identities are never queued twice.'}))

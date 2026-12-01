@@ -19,12 +19,13 @@ export async function catalogSource(env: Bindings): Promise<CatalogSourceItem[] 
 }
 const missingEntities = ['accounts', 'buyers', 'locations', 'prices', 'lists', 'quoteLines', 'orderLines', 'openReleases', 'invoices', 'balances']
 /** Only reads D1 and Pier; there is deliberately no preview persistence or refresh operation. */
-export async function prepareCatalogMaintenance(env: Bindings, actor: Actor, input: CatalogInput) {
+type CatalogImportMode = 'merge' | 'replace'
+export async function prepareCatalogMaintenance(env: Bindings, actor: Actor, input: CatalogInput, mode: CatalogImportMode = 'merge') {
  requireCatalogOwner(actor)
- return buildCatalogMaintenance(env,input)
+ return buildCatalogMaintenance(env, input, mode)
 }
 /** Read-only preparation shared with the scoped API; activation still requires a person. */
-export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput) {
+export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput, mode: CatalogImportMode = 'merge') {
  const sourceRoute = catalogSourceRoute(env)
  const [workbook, context, source] = await Promise.all([catalogWorkbook(input?.workbook), catalogContext(env.DB), catalogSource(env)])
  const issues: CatalogIssue[] = []
@@ -45,7 +46,7 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
   const sku = string('sku', 100, true), variantKey = string('variantKey', 100, true)
   const style = string('style', 100), color = string('color', 60), size = string('size', 30), mediaSha256 = string('mediaSha256', 64)
   const listing = string('listing', 10, true), item = items.get(sku)
-  if (!['listed', 'removed'].includes(listing)) issue(row, 'listing', 'INVALID_LISTING', 'listing must be listed or removed; omitted rows are never deleted.', sku)
+  if (!['listed', 'removed'].includes(listing)) issue(row, 'listing', 'INVALID_LISTING', 'listing must be listed or removed.', sku)
   if (skus.has(sku)) issue(row, 'sku', 'DUPLICATE_VARIANT', 'This SKU appears more than once in the workbook.', sku)
   skus.add(sku)
   if (source && (!item || item.archived && listing !== 'removed')) issue(row, 'sku', 'SOURCE_OWNED', 'SKU must identify an existing active Pier item. Create, rename or reactivate it in Pier first.', sku, sourceRoute)
@@ -80,7 +81,8 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
   const mediaSlots=context.store.listings.find(prior=>prior.sku===sku)?.mediaSlots
   planned.push({ sku, variantKey, style, color, size, attributes, categories: list('categories'), assortments: list('assortments'), mediaSha256: listing === 'removed' ? '' : mediaSha256, ...(mediaSlots?{mediaSlots}:{}), listing: listing === 'removed' ? 'removed' : 'listed', sourceItemId: item?.id ?? '', source: 'Pier', revision: '' })
  }
- const merged = new Map(context.store.listings.map(listing => [listing.sku, listing]))
+ const priorListings = mode === 'replace' ? [] : context.store.listings
+ const merged = new Map(priorListings.map(listing => [listing.sku, listing]))
  for (const listing of planned) merged.set(listing.sku, listing)
  const allKeys = new Map<string, string>()
  for (const listing of merged.values()) if (listing.listing === 'listed') {
@@ -106,12 +108,12 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
   rejectedFields: workbook.rejectedFields, missingSourceEntities: missingEntities.map(kind => ({ kind, disposition: 'Not supplied by this catalog workbook; no records changed and no financial authority imported.' })),
   skuCheck: source ? 'Checked read-only against connected Pier catalog' : 'Did not run: Pier unavailable',
   removedListings: planned.filter(row => row.listing === 'removed').map(row => row.sku),
-  unchangedOmittedListings: context.store.listings.filter(row => !skus.has(row.sku)).map(row => row.sku),
+  unchangedOmittedListings: priorListings.filter(row => !skus.has(row.sku)).map(row => row.sku),
   financialNote: 'No price, balance or currency columns are supported. Per-currency sums are empty, not migrated zero balances.',
  }
  const basis = { artifact: workbook.artifact, priorRevision: context.store.revision, attributesRevision: context.attributes.revision, source, planned, reconciliation, issues }
  const fingerprint = await digest(JSON.stringify(basis))
  const report = { fingerprint, canApply: issues.length === 0 && reconciliation.matches, issues, reconciliation, artifact: workbook.artifact, rows: planned, revision: context.store.revision, sourceRoute, policy: 'Supplier owner or admin only; existing sanitized JPEG references only. Assortment labels are metadata and grant no buyer access.' }
- return { report, context, merged: [...merged.values()].sort((a, b) => a.sku.localeCompare(b.sku)) }
+ return { report, context, source, merged: [...merged.values()].sort((a, b) => a.sku.localeCompare(b.sku)) }
 }
 export async function previewCatalogMaintenance(env: Bindings, actor: Actor, input: CatalogInput) { return (await prepareCatalogMaintenance(env, actor, input)).report }

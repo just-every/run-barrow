@@ -2,7 +2,7 @@ import type { Bindings } from '../auth.server'
 import type { Actor } from './model'
 import { fail } from './model'
 import { boundedJson } from '@runeditrun/rer/modules/portability/http'
-import { applyCatalogMaintenance, catalogMaintenanceExport, previewCatalogMaintenance, readCatalogMaintenance } from './catalog-maintenance'
+import { applyCatalogMaintenance, catalogMaintenanceExport, previewCatalogMaintenance, readCatalogMaintenance, previewSeasonalCatalog, readSeasonalCatalog, reviewSeasonalRetirements, scheduleSeasonalCatalog, stageSeasonalCatalog } from './catalog-maintenance'
 import { applyBulkImages, previewBulkImages, readBulkImages } from './bulk-images'
 import { requireCatalogOwner } from './catalog-maintenance-model'
 
@@ -18,6 +18,16 @@ export async function catalogMaintenanceResponse(request: Request, env: Bindings
   if (request.headers.get('origin') !== env.AUTH_ORIGIN) fail('ORIGIN', 'Use this installation’s own origin.', 403)
   const input = await boundedJson(request, 45000000)
   return json(url.pathname.endsWith('/preview') ? await previewBulkImages(env.DB, actor, input) : await applyBulkImages(env.DB, actor, input))
+ }
+ const seasons = path + '/seasons'
+ if (request.method === 'GET' && url.pathname === seasons) return json(await readSeasonalCatalog(env, actor, url.searchParams.get('accountId')))
+ if (request.method === 'GET' && url.pathname === seasons + '/retirements') return json(await reviewSeasonalRetirements(env, actor, url.searchParams.get('accountId'), url.searchParams.get('revision')))
+ if (request.method === 'POST' && [seasons + '/stage', seasons + '/preview', seasons + '/schedule'].includes(url.pathname)) {
+  if (request.headers.get('origin') !== env.AUTH_ORIGIN) fail('ORIGIN', 'Use this installation’s own origin.', 403)
+  const input = await boundedJson(request, url.pathname.endsWith('/stage') ? 1450000 : 10000) as any
+  if (url.pathname.endsWith('/stage')) return json(await stageSeasonalCatalog(env, actor, input))
+  if (url.pathname.endsWith('/preview')) return json(await previewSeasonalCatalog(env, actor, input))
+  return json(await scheduleSeasonalCatalog(env, actor, input))
  }
  const download = /^\/api\/barrow\/catalog-maintenance\/export\.(json|csv|xlsx)$/.exec(url.pathname)
  if (request.method === 'GET' && download) return catalogMaintenanceExport(env, actor, download[1] as 'json' | 'csv' | 'xlsx')

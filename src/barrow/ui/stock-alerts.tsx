@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
-type Data={watches:{id:string;sku:string;kind:string;active:number}[];notices:{id:string;sku:string;kind:string;created_at:string}[]}
-export function StockAlerts({accountId,skus}:{accountId:string;skus:string[]}) {
- const [data,setData]=useState<Data|null>(null),[sku,setSku]=useState(skus[0]??''),[kind,setKind]=useState('stock'),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+type Data={skus:string[];watches:{id:string;sku:string;kind:string;active:number}[];notices:{id:string;sku:string;kind:string;created_at:string}[]}
+export function StockAlerts({accountId}:{accountId:string}) {
+ const [data,setData]=useState<Data|null>(null),[choice,setSku]=useState(''),[kind,setKind]=useState('stock'),[error,setError]=useState(''),[busy,setBusy]=useState(false)
+ const skus=data?.skus??[],sku=skus.includes(choice)?choice:skus[0]??''
  async function load(){setData(await request<Data>('/api/barrow/stock-watches?'+new URLSearchParams({accountId})))}
  useEffect(()=>{void load().catch(cause=>setError(errorMessage(cause)))},[accountId])
  async function change(type:string,selected:string,noticeKind=kind){setBusy(true);setError('');try{await request('/api/barrow/commands',{type,payload:{accountId,sku:selected,kind:noticeKind}});await load()}catch(cause){setError(errorMessage(cause))}finally{setBusy(false)}}

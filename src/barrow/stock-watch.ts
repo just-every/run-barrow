@@ -4,6 +4,8 @@ import { account } from './accounts'
 import { audit, commit } from './access'
 import { now } from './clock'
 import { catalogue } from './pier'
+import { effectiveBook } from './currency'
+import { effectiveCatalogSeason, listedSeasonalVariants } from './catalog-seasons'
 import { fail, text, type Actor } from './model'
 
 export async function stockWatchCommand(env: Bindings, actor: Actor, type: string, p: any) {
@@ -23,8 +25,11 @@ export async function stockWatchCommand(env: Bindings, actor: Actor, type: strin
 export async function readStockWatches(env:Bindings,actor:Actor,accountId:string) {
  if(actor.agent||actor.role!=='member')fail('FORBIDDEN','Stock requests are private to the signed-in buyer.',403)
  const selected=await account(env.DB,actor,accountId)
- const allowed=new Set(selected.value.prices.map(row=>row.sku))
- return {watches:(await env.DB.prepare('SELECT id,sku,kind,active FROM bw_stock_watches WHERE account_id=? AND user_id=?').bind(accountId,actor.id).all()).results,notices:(await env.DB.prepare('SELECT id,sku,kind,event_id,created_at FROM bw_stock_notices WHERE account_id=? AND user_id=? ORDER BY created_at DESC').bind(accountId,actor.id).all<{id:string;sku:string;kind:string;event_id:string;created_at:string}>()).results.filter(row=>allowed.has(row.sku))}
+ const at=await now(), season=await effectiveCatalogSeason(env.DB,accountId,at)
+ const listed=season && new Set(listedSeasonalVariants(season).map(row=>row.sku))
+ const skus=effectiveBook(selected,at).value.prices.map(row=>row.sku).filter(sku=>!listed || listed.has(sku))
+ const allowed=new Set(skus)
+ return {skus,watches:(await env.DB.prepare('SELECT id,sku,kind,active FROM bw_stock_watches WHERE account_id=? AND user_id=?').bind(accountId,actor.id).all()).results,notices:(await env.DB.prepare('SELECT id,sku,kind,event_id,created_at FROM bw_stock_notices WHERE account_id=? AND user_id=? ORDER BY created_at DESC').bind(accountId,actor.id).all<{id:string;sku:string;kind:string;event_id:string;created_at:string}>()).results.filter(row=>allowed.has(row.sku))}
 }
 /** The event is a trigger only. Live, account-scoped Pier stock is the sole promise authority. */
 export async function stockNoticeStatements(env:Bindings,events:any[],kind='stock') {
