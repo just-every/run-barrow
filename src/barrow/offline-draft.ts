@@ -1,5 +1,5 @@
 import type { Line } from './model'
-import type { Promotion } from './promotions'
+import type { Promotion } from './promotion-pricing'
 
 export type OfflineDraftBasis = {
  creditRevision: string | null

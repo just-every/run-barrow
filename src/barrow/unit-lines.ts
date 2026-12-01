@@ -1,8 +1,7 @@
 import { priceLine, type Pricing } from './pricing'
 import { fail, integer, text, type Line } from './model'
-import { decimal } from './pier'
 const format=(value:bigint)=>`${value/1000000n}${value%1000000n?'.'+(value%1000000n).toString().padStart(6,'0').replace(/0+$/,''):''}`
-import { convertQuantity, quantityMicro, sellingUnits, type UnitDefinition } from './units'
+import { convertQuantity, decimal, quantityMicro, sellingUnits, type UnitDefinition } from './units'
 import { quantityProblem, quantityMessage } from './quantity-rules'
 
 type Offer = {msrpCents?:number;sku:string;itemId:string;name:string;unit:string;unitCents:number;minQty:number;casePack?:number;increment?:number;available:string;units?:UnitDefinition[];pricing?:Pricing}
