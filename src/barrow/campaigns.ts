@@ -1,3 +1,4 @@
+import { isBookCurrency } from './currency-codes'
 import { resolveBuyingProfile } from './buying-profiles'
 import type { Bindings } from '../auth.server'
 import { accounts, account } from './accounts'
@@ -38,7 +39,7 @@ function filters(input:any){
   else if(['channel','territory','assignedRep','season','tag'].includes(key))result[key]=text(input[key],key,100)
   else if(key==='lastSeason'){
    const value=input[key];result[key]={season:text(value?.season,'Last season',80),currency:text(value?.currency,'Currency',3),minCents:integer(value?.minCents??0,'Minimum value'),maxCents:integer(value?.maxCents??1000000000,'Maximum value')}
-   if(result[key].minCents>result[key].maxCents||!['USD','CAD','EUR','GBP'].includes(result[key].currency))fail('INPUT','Use an ordered value range and ISO currency.',400)
+   if(result[key].minCents>result[key].maxCents||!isBookCurrency(result[key].currency))fail('INPUT','Use an ordered value range and ISO currency.',400)
   }else fail('INPUT','Unknown segment filter.',400)
  }
  return result

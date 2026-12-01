@@ -1,3 +1,4 @@
+import { type RecordedCurrency } from '../currency-codes'
 import { Fragment, type RefObject } from 'react'
 import { Flat } from './flat'
 import { quantityOf, rowCents, rowUnits, type StyleRow } from './styles'
@@ -8,7 +9,7 @@ import type { PriceDisplay } from '../price-display'
 import { StorefrontPrice } from './storefront-price'
 
 /** A draft line whose agreed price moved after the draft was written. */
-export interface PriceChange { from: number; to: number; currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP' }
+export interface PriceChange { from: number; to: number; currency: RecordedCurrency }
 
 export function cellProblem(item: CatalogueItem, value: string | undefined, offline = false) {
   if (!value) return ''
@@ -34,7 +35,7 @@ interface Props {
 
 // Styles down, sizes across, then Units and Line $. A price that moved since the draft is settled inside its own row.
 export function StyleMatrix({ priceDisplay, offline = false, prefix, orderQuantityProblem, rows, columns, quantities, busy, selected, customer, changes, kept, writtenAt, cells, lineCents, pricingReasons, onQuantity, onSelect, onKeep, onRemove }: Props) {
-  const money=(cents:number,code:'USD'|'AUD'|'CAD'|'EUR'|'GBP'=rows[0]?.currency??'USD')=>formatMoney(cents,code)
+  const money=(cents:number,code:RecordedCurrency=rows[0]?.currency??'USD')=>formatMoney(cents,code)
   return <div className="br-matrix-wrap"><table className="br-matrix" style={{ ['--br-sizes' as string]: columns.length }}>
     <caption className="br-sr-only">Order quantities by style and size</caption>
     <thead><tr><th scope="col" className="br-col-style">Style</th><th scope="col" className="br-col-price">Price</th>{columns.map(size => <th scope="col" key={size} className="br-col-size">{size}</th>)}<th scope="col" className="br-col-units">Units</th><th scope="col" className="br-col-line">Line $</th></tr></thead>

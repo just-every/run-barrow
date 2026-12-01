@@ -1,3 +1,4 @@
+import { type BookCurrency } from './currency-codes'
 import { admitCredit, creditPolicy, creditSignature } from './credit-policy'
 import { resolveBuyingProfile, orderBuyingProfile } from './buying-profiles'
 import {deltaEntryGuard} from './imports/delta-entry'
@@ -33,7 +34,7 @@ import { approvalNoticeStatements } from './approval-notices'
 
 export type QuoteLine = Line & { basisUnitCents: number; basisLineCents: number; discountBps?: number; negotiatedUnitCents?: number }
 export type QuoteRevision = { delivery?:Delivery; freightQuotes?:FreightQuote[]; number: number; lines: QuoteLine[]; basisCents: number; totalCents: number; termsDays: number; shipping: string; validUntil: string; note: string; proposedBy: string; proposedByEmail?: string; proposedAt: string; changes?: string[]; discounted: boolean; approval?: { by: string; at: string; reason: string } }
-export type Quote = { buyingProfile?: import('./buying-profiles').BuyingProfileSnapshot; id: string; accountId: string; customerName: string; currency: 'USD'|'CAD'|'EUR'|'GBP'; status: 'requested' | 'awaiting-approval' | 'proposed' | 'accepted'; requestedBy: string; requestedAt: string; note: string; request: Line[]; revisions: QuoteRevision[]; accepted?: { revision: number; by: string; at: string; orderId: string }; revision: string }
+export type Quote = { buyingProfile?: import('./buying-profiles').BuyingProfileSnapshot; id: string; accountId: string; customerName: string; currency: BookCurrency; status: 'requested' | 'awaiting-approval' | 'proposed' | 'accepted'; requestedBy: string; requestedAt: string; note: string; request: Line[]; revisions: QuoteRevision[]; accepted?: { revision: number; by: string; at: string; orderId: string }; revision: string }
 
 function missing(): never { return fail('NOT_FOUND', 'Quote not found.', 404) }
 const parse = (row: any): Quote => ({ ...JSON.parse(row.value_json), revision: row.revision })
@@ -82,10 +83,10 @@ export async function quoteAttachment(env: Bindings, actor: Actor, id: string, e
  return attachmentResponse(env, actor, id, entryId)
 }
 
-const usd = (cents: number,currency:'USD'|'CAD'|'EUR'|'GBP'='USD') => `${currency==='USD'?'$':currency+' '}${Math.floor(cents / 100).toLocaleString('en-US')}.${String(cents % 100).padStart(2, '0')}`
+const usd = (cents: number,currency:BookCurrency='USD') => `${currency==='USD'?'$':currency+' '}${Math.floor(cents / 100).toLocaleString('en-US')}.${String(cents % 100).padStart(2, '0')}`
 const lineKey = (line: Line) => `${line.sku}${line.unit ? ` (${line.unit})` : ''}`
 /** ORD-005: what a revision changed against the one before it (the request, for revision 1), in the buyer's terms. */
-function changesFrom(previous: { lines: Line[]; termsDays?: number; shipping?: string; validUntil?: string } | undefined, next: QuoteRevision,currency:'USD'|'CAD'|'EUR'|'GBP'='USD') {
+function changesFrom(previous: { lines: Line[]; termsDays?: number; shipping?: string; validUntil?: string } | undefined, next: QuoteRevision,currency:BookCurrency='USD') {
  const usd=(cents:number)=>`${currency==='USD'?'$':currency+' '}${Math.floor(cents/100).toLocaleString('en-US')}.${String(cents%100).padStart(2,'0')}`
  const before = new Map((previous?.lines ?? []).map(line => [lineKey(line), line])), after = new Set(next.lines.map(lineKey)), changes: string[] = []
  for (const line of next.lines) {

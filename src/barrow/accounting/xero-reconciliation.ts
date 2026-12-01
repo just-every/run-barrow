@@ -1,3 +1,4 @@
+import { isRecordedCurrency } from '../currency-codes'
 import type { Bindings } from '../../auth.server'
 import { audit, changed, commit } from '../access'
 import { account } from '../accounts'
@@ -102,7 +103,7 @@ export async function resumeRead(env:Bindings,actor:Actor,p:any) {
    if(await env.DB.prepare('SELECT 1 FROM bw_xero_erased WHERE tenant=? AND contact_id=?').bind(run.tenant,contactId).first())continue
    if(!mapping)fail('XERO_MAPPING',`Review Xero customer ${contactId} before retaining this page. No checkpoint advanced.`)
    const currency=raw.CurrencyRef?.value
-   if(!['USD','CAD','AUD','EUR','GBP'].includes(currency))fail('XERO_CURRENCY','Xero did not supply an explicitly supported ISO currency.',409)
+   if(!isRecordedCurrency(currency))fail('XERO_CURRENCY','Xero did not supply an explicitly supported ISO currency.',409)
    const updated=raw.MetaData?.LastUpdatedTime
    if(typeof updated!=='string'||!Number.isFinite(Date.parse(updated)))fail('XERO_DATE','Xero did not supply a valid financial update instant.',409)
    const refs:{kind:string;id:string}[]=[{kind:'Contact',id:contactId}]

@@ -1,4 +1,5 @@
 import { OfflineDownload } from './offline-download'
+import { type RecordedCurrency } from '../currency-codes'
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
 import { offlinePrices, type OfflineDraft } from '../offline-draft'
@@ -42,7 +43,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   const [validationAttempt, setValidationAttempt] = useState(0)
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
   const currency=catalogue?.currency??account.value.currency??'USD'
-  const money=(cents:number,code=currency as 'USD'|'AUD'|'CAD'|'EUR'|'GBP')=>formatMoney(cents,code)
+  const money=(cents:number,code=currency as RecordedCurrency)=>formatMoney(cents,code)
   const unitDraft=Boolean(draft?.lines.some(line=>line.unit && line.unit!==line.baseUnit))
   const [splitCart, setSplitCart] = useState<CartLine[]>()
   const [unitOrder,setUnitOrder] = useState(false)

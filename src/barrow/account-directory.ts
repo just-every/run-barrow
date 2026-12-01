@@ -30,9 +30,10 @@ export async function accountPage(db: D1Database, actor: Actor, query: URLSearch
     OR instr(lower(json_extract(value_json,'$.name')),lower(?))>0
     OR instr(lower(json_extract(value_json,'$.email')),lower(?))>0
     OR instr(lower(json_extract(value_json,'$.pierCustomerId')),lower(?))>0
+    OR instr(lower(json_extract(value_json,'$.territory')),lower(?))>0
     OR EXISTS (SELECT 1 FROM json_each(value_json,'$.tags') AS tag
                WHERE tag.type='text' AND instr(lower(tag.value),lower(?))>0))`)
-  values.push(search,search,search,search,search)
+  values.push(search,search,search,search,search,search)
  }
  const rows = await db.prepare(`SELECT * FROM bw_accounts WHERE ${clauses.join(' AND ')} ORDER BY ${sorts[sort]} LIMIT ? OFFSET ?`).bind(...values,pageSize+1,(page-1)*pageSize).all<any>()
  const accounts = rows.results.slice(0,pageSize).map(parse), reps = await currentReps(db, accounts.map(row => row.id), await supplierToday())

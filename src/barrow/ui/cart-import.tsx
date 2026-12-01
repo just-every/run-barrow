@@ -1,3 +1,4 @@
+import type { BookCurrency } from '../currency-codes'
 import { useEffect, useId, useState } from 'react'
 import { Dialog } from './dialog'
 import { ErrorSummary, Notice } from './primitives'
@@ -7,7 +8,7 @@ import { money as formatMoney } from './types'
 export interface CartLine { sku: string; unit?: string; quantity: number; buyerSku?: string }
 interface PreviewRow { ref: string; input: string; quantity: string; status: 'ok' | 'error' | 'blank' | 'left out'; message?: string }
 interface PreviewLine { key: string; sku: string; name: string; unit: string; quantity: string; rows: string[]; combined?: string; inCart?: string; lineCents?: number; problem?: string; choices?: string[] }
-interface Preview { currency:'USD'|'CAD'; layout: string; rows: PreviewRow[]; lines: PreviewLine[]; errors: number; blocked?: string; ready: boolean; mode?: 'merge' | 'replace'; cart?: CartLine[]; totalCents: number; minimumCents: number }
+interface Preview { currency:BookCurrency; layout: string; rows: PreviewRow[]; lines: PreviewLine[]; errors: number; blocked?: string; ready: boolean; mode?: 'merge' | 'replace'; cart?: CartLine[]; totalCents: number; minimumCents: number }
 
 const command = async <T,>(type: string, payload: Record<string, unknown>) => (await request<{ result: T }>('/api/barrow/commands', { type, payload })).result
 

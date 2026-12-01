@@ -1,3 +1,4 @@
+import { type RecordedCurrency } from './currency-codes'
 import { prebookEpoch } from './prebooks'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
@@ -15,7 +16,7 @@ import { termsAtSubmission, type TermsAcceptance } from './sales-terms'
 import { variantAttributes } from './variant-attributes'
 
 type Season={id:string;name:string;opensAt:string;closesAt:string;depositBps:number;restored?:boolean;closed?:{by:string;at:string;reason:string};revision:string}
-export type IntakePrebook={id:string;accountId:string;accountRevision:string;buyingProfile?:BuyingProfileSnapshot;season:Season;warehouses?:string[];lines:Line[];totalCents:number;currency:'USD'|'AUD'|'CAD'|'EUR'|'GBP';termsDays:number;deposit:{requiredCents:number;currency:string;collectedCents:null};state:'draft'|'committed';preparedBy:string;preparedAt:string;committedBy?:string;committedAt?:string;pierOrigin:string;termsAcceptance?:TermsAcceptance;revision:string}
+export type IntakePrebook={id:string;accountId:string;accountRevision:string;buyingProfile?:BuyingProfileSnapshot;season:Season;warehouses?:string[];lines:Line[];totalCents:number;currency:RecordedCurrency;termsDays:number;deposit:{requiredCents:number;currency:string;collectedCents:null};state:'draft'|'committed';preparedBy:string;preparedAt:string;committedBy?:string;committedAt?:string;pierOrigin:string;termsAcceptance?:TermsAcceptance;revision:string}
 type Row={value_json:string;revision:string}
 const seasonRow=(db:D1Database,id:string)=>db.prepare('SELECT value_json,revision FROM bw_prebook_seasons WHERE id=?').bind(id).first<Row>()
 const parse=<T>(row:Row):T=>({...JSON.parse(row.value_json),revision:row.revision})

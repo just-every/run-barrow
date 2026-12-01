@@ -46,7 +46,7 @@ Use Pier's actual origin and port. Hosted Pier requires HTTPS. The helper checks
 
 ## Do the first jobs
 
-- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order and SKU prices. The price book defaults to USD and also accepts CAD, EUR and GBP. Enter amounts in integer minor units for the selected currency. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
+- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order and SKU prices. The price book defaults to USD and also accepts CAD, EUR, GBP and NZD. Enter amounts in integer minor units for the selected currency. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
 - **Trade shows:** In Order pad → Walk-up prospects, the owner or admin publishes a USD show assortment using active Pier SKUs. Reps open the form while online, then can capture company details, a resale certificate photo and a show basket offline. Keep the signed-in tab open until it syncs. The prospect verifies their email before staff review possible duplicates under Accounts → Trade applications. Approval creates the buyer’s draft. The buyer reviews and submits it in Orders. Supplier order approval requests stock from Pier.
 - **Customer Catalog:** enter quantities and a PO reference, prepare a draft, then review and submit it in **Orders**. Other accounts and prices are inaccessible to the customer.
 - **Seasonal assortments.** Open Move in → Bulk catalog maintenance and download the catalog workbook. Upload the complete assortment for one company, stage it with a UTC effective time, and preview it as an active named buyer using their standard price book. The listed SKUs go live at that time wherever the company’s approved price books include them. In Orders → Review seasonal retirements, review affected open orders and prebooks with their original product descriptions.
@@ -59,18 +59,13 @@ Use Pier's actual origin and port. Hosted Pier requires HTTPS. The helper checks
 
 No tax is computed or added. The CSV is a handoff to the existing accounting system, with SKU amounts, issue/due dates, stable invoice number and exact cents. Review its tax treatment there. CSV downloads do not collect money or mark an invoice paid. A backup restored for continued operation must reconnect to the same Pier origin; existing orders refuse a different one.
 
+## Adapt Barrow
+
+Use [account territories](docs/ACCOUNTS.md#agree-the-account-details) to group stockists by service area, and [recipient price books](docs/LINE-SHEETS.md) to share prices and packing rules. [Kettle & Crumb](examples/kettle-and-crumb/README.md) shows an Auckland bakery's buyer-facing storefront, delivery-run categories and whole-tray NZD ordering.
+
 ## Back up and restore
 
-Stop the running app before these local operations:
-
-```sh
-rer dev --stop
-rer export --output exports/barrow.rer
-```
-
-For a new empty checkout (`npx -y @runeditrun/rer install just-every/run-barrow`), first start it with `rer dev`, finish owner setup and attach the source’s complete current [independent journal](docs/RETENTION.md). Stop that owned process, run `rer import --input /absolute/path/barrow.rer --yes`, then restart with `rer dev`. Archives include accounts, prices, orders, approval history, move-in custody and erasure journals. They exclude login identities/sessions, agent credentials, local mail and private connection settings. Invite users and reconnect Pier in the destination. Export/import/export equality is tested through the same Base portability service used by the CLI.
-
-Keep the [independent erasure journal](docs/RETENTION.md) outside D1 and separate from database archives. After erasure, make a newer export. When restoring an older archive into a fresh store, pass it as `rer import --input OLD.rer --journal NEWER.rer --yes`. The later journal refuses the whole pre-erasure archive. Protect and retire old backups according to your retention policy. The owner may now deidentify an account with orders while retaining its financial history. Local buyer credentials are removed; Pier and sign-in-provider records have separate custody. Attach the complete current source journal before any archive restore; without it, the app refuses service. `rer reset --yes` destroys this checkout's local state and settings.
+Use **Data → Download your commercial records** for scoped CSV or JSON reports. For a restorable installation backup, keep the `rer export` archive, the complete current independent erasure journal, and your adapted source revision. Follow [Back up, restore and upgrade Barrow](docs/BACKUP-RESTORE.md) for the owner setup and journal attachment sequence.
 
 ## Deploy to your Cloudflare account
 

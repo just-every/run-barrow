@@ -259,7 +259,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    return json(await checkOfflineRep(env,actor,text(input?.receipt,'Offline download',3000)))
   }
   if(path==='/api/barrow/line-sheets'&&request.method==='GET')return json(await listSheets(env,actor,url.searchParams.get('accountId')??''))
-  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'')
+  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('packing')==='1')
   const sheetAsset=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)\/media\/(\d{1,2})\/(image|video)$/.exec(path)
   if(sheetAsset&&['GET','HEAD'].includes(request.method))return await sheetMedia(env,actor,request,sheetAsset[1],Number(sheetAsset[2]),sheetAsset[3] as 'image'|'video')
   const sheetRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)(?:\.(pdf|csv))?$/.exec(path)

@@ -12,6 +12,7 @@ In the supplier workspace, open Accounts and choose **Add trade account**.
 | Customer email | Its buyer's email, stored lowercase. Each account needs a distinct email. |
 | City and State | Optional. The stockist's town, shown beside its name in the order pad ("Palmetto & Pine · Columbia, SC"). |
 | Account ID | A permanent, stable ID; leave blank to take one from the business name (`palmetto-pine`). Use the same ID in future imports. |
+| Territory | A named sales or delivery region. Use a consistent label across accounts. It appears on account cards, matches **Find trade accounts**, and is included in the Accounts CSV. Staff assignments can also target exact territory names. |
 | Pier customer ID | The exact customer party ID from Pier. Names are not matched automatically. |
 | Payment terms (days) | Whole days, from 0 to 365. Zero means due on receipt. |
 | Price book currency | USD by default, or CAD, EUR or GBP. Prices and minimums use this currency's integer minor units. |
@@ -35,7 +36,7 @@ Local development suppresses external delivery. See [getting started](GETTING-ST
 
 The customer can enter quantities in Catalog. A supplier can also use **Prepare order** on the account card, or select a trade account from Orders. Both use that account's agreed prices and terms. Continue with [orders and invoices](ORDERS.md).
 
-To add many accounts at once, use [Move in](IMPORT-ACCOUNTS.md). To remove an unused account, follow [account erasure](BACKUP-RESTORE.md).
+To add many accounts at once, use [Move in](IMPORT-ACCOUNTS.md). To remove an unused account, follow [account erasure](RETENTION.md).
 
 ## Billing and delivery locations
 

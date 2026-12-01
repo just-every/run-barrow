@@ -1,3 +1,4 @@
+import { type BookCurrency } from './currency-codes'
 import { resolveBuyingProfile, orderBuyingProfile, type BuyingProfileSnapshot } from './buying-profiles'
 import { catalogXlsx } from './catalog-maintenance-workbook'
 import type { Bindings } from '../auth.server'
@@ -17,7 +18,7 @@ import { readImages, type ImageRef } from './product-images'
 import { catalogSetting, catalogStore } from './catalog-maintenance-model'
 import { catalogSeasonGuard } from './catalog-seasons'
 
-export type Sheet = {catalogSeason?: import('./catalog-seasons').CatalogSeason;buyingProfile?:BuyingProfileSnapshot;campaignId?:string;suggestions?:{sku:string;quantity:number;unit?:string}[];presentation?:Presentation;editorialMedia?:EditorialMedia[];imageRefs?:Record<string,ImageRef>;id:string;revision:string;accountId:string;name:string;season:string;display:PriceDisplay;state:'published'|'revoked';publishedAt:string;publishedBy:string;bookRevision:string;bookEffectiveFrom?:string;currency:'USD'|'CAD'|'EUR'|'GBP';shipStart:string;shipEnd:string;items:Awaited<ReturnType<typeof catalogue>>['items'];packs:{id:string;name:string;kind:'run'|'assortment';lines:{sku:string;quantity:number}[]}[]}
+export type Sheet = {catalogSeason?: import('./catalog-seasons').CatalogSeason;buyingProfile?:BuyingProfileSnapshot;campaignId?:string;suggestions?:{sku:string;quantity:number;unit?:string}[];presentation?:Presentation;editorialMedia?:EditorialMedia[];imageRefs?:Record<string,ImageRef>;id:string;revision:string;accountId:string;name:string;season:string;display:PriceDisplay;state:'published'|'revoked';publishedAt:string;publishedBy:string;bookRevision:string;bookEffectiveFrom?:string;currency:BookCurrency;shipStart:string;shipEnd:string;items:Awaited<ReturnType<typeof catalogue>>['items'];packs:{id:string;name:string;kind:'run'|'assortment';lines:{sku:string;quantity:number}[]}[]}
 function merchant(actor:Actor) {
  requirePerson(actor)
  if(!['owner','admin'].includes(actor.role)&&actor.staff?.role!=='sales-manager')fail('FORBIDDEN','Only the supplier owner, admin or scoped sales manager may publish or revoke line sheets.',403)

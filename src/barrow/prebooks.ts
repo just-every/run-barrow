@@ -1,3 +1,4 @@
+import { isBookCurrency, type BookCurrency } from './currency-codes'
 import { admitCredit, creditPolicy, creditSignature } from './credit-policy'
 import type { Bindings } from '../auth.server'
 import { audit, changed, commit } from './access'
@@ -7,7 +8,7 @@ import { now } from './clock'
 import { fail, integer, requirePerson, supplierDate, text, type Account, type Actor, type Line, type Order } from './model'
 import { catalogue, decimal, pierOrigin, pierState } from './pier'
 
-export type Season = { id:string; name:string; opensAt:string; closesAt:string; minimumCents:number; currency:'USD'|'CAD'|'EUR'|'GBP'; depositBps:number; state:'published'|'closed'; windows:{id:string;name:string;shipDate:string;cancelAfter:string}[]; revision:string }
+export type Season = { id:string; name:string; opensAt:string; closesAt:string; minimumCents:number; currency:BookCurrency; depositBps:number; state:'published'|'closed'; windows:{id:string;name:string;shipDate:string;cancelAfter:string}[]; revision:string }
 export type Prebook = { season:Season; depositCents:number; currency:string; observedAt:string; supply:{sku:string;date:string|null;quantity:string;warehouse:string|null;sourceId:string}[]; windows:{id:string;lineIndexes:number[];releaseId?:string;estimatedDate?:string;reason?:string;history:{at:string;by:string;from:string;to:string;reason:string}[]}[]; restored?:boolean }
 export type PrebookRelease = { orderId:string; windowId:string; seasonId:string; restored?:boolean }
 const key='prebook-seasons'
@@ -29,7 +30,7 @@ export async function seasonCommand(env:Bindings,actor:Actor,type:string,p:any) 
  } else {
   if(previous)fail('SEASON_IMMUTABLE','Published seasons keep their terms and dates. Publish a new season instead.')
   const instant=(v:unknown)=>{if(typeof v!=='string'||!/(Z|[+-]\d{2}:\d{2})$/.test(v)||!Number.isFinite(Date.parse(v)))fail('INPUT','Use opening and closing instants with a timezone.',400);return new Date(v).toISOString()}
-  if(p.currency!==undefined&&!['USD','CAD','EUR','GBP'].includes(p.currency))fail('INPUT','Choose a supported ISO currency.',400)
+  if(p.currency!==undefined&&!isBookCurrency(p.currency))fail('INPUT','Choose a supported ISO currency.',400)
   const opensAt=instant(p.opensAt),closesAt=instant(p.closesAt)
   if(opensAt>=closesAt)fail('INPUT','Season closing must follow opening.',400)
   if(!Array.isArray(p.windows)||p.windows.length<1||p.windows.length>8)fail('INPUT','Publish one to eight ship windows.',400)
