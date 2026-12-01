@@ -4,6 +4,56 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, stock, accountValue, archive, restore } from './harness.mjs';
 
+test('recipient CSV round-trips every exported field and keeps existing destination rules when omitted', async t => {
+ const h = await installation();
+ t.after(() => h.close());
+ const source = await h.command('account.save', { id: 'bakery', value: {
+  ...accountValue('bakery', 'bakery@example.test'), name: 'Bakery', territory: 'Central dawn', currency: 'NZD',
+  prices: [
+   { sku: '+TRAY', unitCents: 260, msrpCents: 490, minQty: 6, casePack: 6, increment: 6 },
+   { sku: "'+TRAY", unitCents: 721, msrpCents: 0, minQty: 1, increment: 2 },
+  ],
+ } });
+ let destination = await h.command('account.save', { id: 'cafe', value: {
+  ...accountValue('cafe', 'cafe@example.test'), name: 'Cafe', territory: 'North Shore', prices: [],
+ } });
+ const buyer = { as: await h.signIn(destination.value.email) };
+ assert.deepEqual((await h.api('/api/barrow/accounts?q=CENTRAL%20DAWN')).accounts.map(account => account.id), [source.id]);
+ assert.deepEqual((await h.api('/api/barrow/accounts?q=CENTRAL%20DAWN', undefined, buyer)).accounts, []);
+
+ const exportUrl = '/api/barrow/price-book.csv?accountId=bakery';
+ await h.api(exportUrl + '&packing=1', undefined, { ...buyer, status: 403 });
+ const packing = await (await h.request(exportUrl + '&packing=1')).text();
+ const legacy = await (await h.request(exportUrl)).text();
+ assert.match(packing, /"'\+TRAY","NZD","260","490","6","6","6"/);
+ assert.match(packing, /"''\+TRAY","NZD","721","0","1","","2"/);
+ const importBook = (csv, opts) => h.command('price-book.import', { accountId: destination.id, revision: destination.revision, csv }, opts);
+ const refused = await importBook(packing, { status: 400 });
+ assert.match(refused.error.message, /order minimum/);
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/cafe'), destination);
+ destination = await h.command('account.save', { id: destination.id, revision: destination.revision, value: {
+  ...destination.value, minimumCents: 0, currency: 'NZD', prices: [{ ...source.value.prices[0], units: [
+   { code: 'tray', baseQuantity: '6', unitCents: 1560, packContents: 'Six pastries' },
+  ], pricing: { effectiveFrom: '2000-01-01', effectiveTo: '2099-12-31', accountDiscountBps: 200 } }],
+ } });
+ for (const csv of [null, packing.replace('"sku","currency"', '"sku,currency"')]) {
+  await importBook(csv, { status: 400 });
+ }
+ const invalidRules = await importBook(packing.replace('"6","6","6"', '"7","6","6"'), { status: 409 });
+ assert.equal(invalidRules.error.code, 'ACCOUNT_PRICE_RULE');
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/cafe'), destination);
+ const expected = [destination.value.prices[0], source.value.prices[1]];
+ destination = await importBook(packing);
+ assert.deepEqual(destination.value.prices, expected);
+ destination = await importBook(legacy);
+ assert.deepEqual(destination.value.prices, expected);
+ destination = await importBook(packing.replace('"6","6","6"', '"6","",""'));
+ assert.equal(destination.value.prices[0].casePack, undefined);
+ assert.equal(destination.value.prices[0].increment, undefined);
+ assert.deepEqual(destination.value.prices[0].units, expected[0].units);
+ assert.deepEqual(destination.value.prices[0].pricing, expected[0].pricing);
+});
+
 test('PRI-002 / PRI-007: dated volume/graduated breaks, account/group precedence and approved overrides explain and freeze exact commercial totals',async t=>{
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'500');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,BARROW_TEST_CLOCK:'2026-10-27T12:00:00Z'}});t.after(()=>h.close());

@@ -23,7 +23,7 @@ test('Kettle & Crumb uses bakery branding, searchable delivery territories and w
  const bin = await pier.command('location.save', { name: 'Dispatch rack', warehouse: 'Auckland', kind: 'bin' });
  const supplier = await pier.command('party.save', { name: 'Kettle & Crumb Bakehouse', kind: 'supplier' });
  const po = await pier.command('po.draft', {
-  supplierId: supplier.id, promiseDate: '2026-12-03', reason: 'Opening bakery stock',
+  supplierId: supplier.id, promiseDate: new Date(Date.now() + 86400000).toISOString().slice(0, 10), reason: 'Opening bakery stock',
   lines: products.map(item => ({ itemId: item.id, quantity: '60', price: '1.00' })),
  });
  await pier.command('po.approve', { poId: po.id, version: po.version });
@@ -117,19 +117,38 @@ test('Kettle & Crumb uses bakery branding, searchable delivery territories and w
  assert.equal(await buyerPage.locator('.barrow').evaluate(element => getComputedStyle(element).getPropertyValue('--br-storefront-accent').trim()), settings.setup.PRIMARY_COLOR);
  assert.deepEqual((await h.api('/api/barrow/accounts?q=north%20shore', undefined, buyer)).accounts, []);
 
- const orderPayload = quantity => ({
-  accountId: cafe.id, reference: 'Opening café order', lines: [{ sku: 'KC-CROISSANT', quantity }],
- });
- const refused = await h.command('order.prepare', orderPayload(7), { ...buyer, status: 409 });
+ const reference = 'Opening café order';
+ const refused = await h.command('order.prepare', {
+  accountId: cafe.id, reference, lines: [{ sku: 'KC-CROISSANT', quantity: 7 }],
+ }, { ...buyer, status: 409 });
  assert.equal(refused.error.code, 'QUANTITY');
  assert.match(refused.error.message, /Choose 6 each or 12 each/);
- const draft = await h.command('order.prepare', orderPayload(12), buyer);
- await h.command('order.submit', { orderId: draft.id }, buyer);
- const approved = await h.command('order.approve', { orderId: draft.id });
+ const quantity = buyerPage.getByRole('spinbutton', { name: /quantity for Butter croissant/i });
+ await quantity.fill('7');
+ await buyerPage.getByRole('button', { name: 'Prepare draft', exact: true }).click();
+ await expect(buyerPage.getByRole('region', { name: 'Review these problems' })).toContainText('choose 6 or 12');
+ await expect(quantity).toHaveValue('7');
+ await buyerPage.getByRole('button', { name: 'Use 12 for KC-CROISSANT', exact: true }).click();
+ await expect(quantity).toHaveValue('12');
+ await buyerPage.getByLabel('Your purchase order / reference').fill(reference);
+ await buyerPage.getByRole('button', { name: 'Prepare draft', exact: true }).click();
+ await buyerPage.getByRole('button', { name: 'Wholesale orders', exact: true }).click();
+ const orderCard = page => page.locator('article.br-order').filter({ hasText: reference });
+ await orderCard(buyerPage).getByRole('button', { name: 'Submit for supplier review', exact: true }).click();
+ await expect(orderCard(buyerPage).locator('.br-status').first()).toHaveText('submitted');
+
+ await owner.reload();
+ await owner.getByRole('button', { name: 'Orders', exact: true }).click();
+ await orderCard(owner).getByRole('button', { name: 'Approve & reserve stock', exact: true }).click();
+ await expect(orderCard(owner).locator('.br-status').first()).toHaveText('approved');
+ const approved = (await h.api('/api/barrow/state')).orders.find(order => order.reference === reference);
  assert.deepEqual([approved.currency, approved.totalCents, approved.termsDays], ['NZD', 3120, 7]);
  const reservation = (await pier.api('/api/pier/state')).orders.find(order => order.id === approved.pierOrderId);
  assert.equal(reservation.lines[0].quantity, '12');
- const invoiceUrl = '/api/barrow/invoices/' + draft.id + '.csv';
+ await buyerPage.reload();
+ await buyerPage.getByRole('button', { name: 'Wholesale orders', exact: true }).click();
+ const invoiceUrl = '/api/barrow/invoices/' + approved.id + '.csv';
+ await expect(orderCard(buyerPage).getByRole('link', { name: 'Download invoice CSV', exact: true })).toHaveAttribute('href', invoiceUrl);
  const invoice = await (await h.request(invoiceUrl, buyer)).text();
  assert.match(invoice, /"NZD"/);
  assert.match(invoice, /"3120"/);
@@ -148,5 +167,7 @@ test('Kettle & Crumb uses bakery branding, searchable delivery territories and w
  assert.deepEqual((await destination.api('/api/barrow/accounts?q=central%20dawn')).accounts.map(a => a.id), [cafe.id]);
  assert.equal(await (await destination.request(accountsCsvUrl)).text(), accountsCsv);
  assert.equal(await (await destination.request(bookUrl + '&packing=1')).text(), packing);
- assert.equal(await (await destination.request(invoiceUrl)).text(), invoice);
+ const restoredInvoice = await destination.request(invoiceUrl);
+ assert.equal(restoredInvoice.status, 200);
+ assert.equal(await restoredInvoice.text(), invoice);
 });

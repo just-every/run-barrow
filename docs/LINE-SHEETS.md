@@ -11,9 +11,11 @@ TEE-BLUE-M,USD,1201,,1
 TEE-BLUE-3XL,USD,1601,3202,1
 ```
 
-Every row in a recipient book has the same currency. Import replaces that account's agreed assortment and requires its current revision. **Export price book CSV** uses the same five columns. **Export price book with packing rules** appends `casePack,increment`. Use that header to set the rules in whole base units. An empty packing cell clears that rule. The five-column import retains packing rules for existing SKUs. Both forms retain configured selling units and pricing rules for existing SKUs in the same currency. Use a [Barrow backup](BACKUP-RESTORE.md) to carry all settings to another installation.
+Every row in a recipient book has the same currency. Import replaces that account's current assortment and requires its current revision. **Export price book with packing rules** appends `casePack,increment`. Use that header to set the rules in whole base units. An empty packing cell clears that rule. **Export price book CSV** uses the five-column format. Importing that format retains packing rules for existing SKUs. The export prefixes formula-like SKUs with an apostrophe for spreadsheets. If the SKU starts with apostrophes followed by `=`, `+`, `@` or `-`, add one more leading apostrophe when writing the CSV by hand, for example `''+TRAY` for `'+TRAY`.
 
-Each currency needs a separately priced recipient book. Reprice configured selling units and pricing rules explicitly in Edit account before changing currency. The older whole-account CSV format has no currency column and refuses updates to non-USD accounts.
+Both CSV formats include only the effective prices. They omit scheduled revisions, configured selling units, pricing rules, order-value minimums and the USD conversion basis. Import retains selling units and rules for matching SKUs in the destination's current book when its currency stays the same. Use a [Barrow backup](BACKUP-RESTORE.md) to carry all settings to another installation.
+
+Each currency needs a separately priced recipient book. If the account has an order-value minimum, scheduled prices, a conversion basis, configured selling units or pricing rules, change its currency in **Edit account** and review the affected amounts there. The older whole-account CSV format has no currency column and refuses updates to non-USD accounts.
 
 **Publish seasonal line sheet** chooses the name, season, exact eligible SKUs, inclusive ship window and price columns: wholesale, retail, or both. Both displays gross margin `(MSRP − wholesale) / MSRP`, rounded half up to a basis point (two decimal percent places). Missing or zero MSRP has no margin. MSRP never feeds wholesale order, quote, invoice, tax, payment or commission calculations.
 
