@@ -185,22 +185,9 @@ refuses other paths in the checkout, `..` segments, unsafe symlinks and any
 path served by the app. Import requires an empty destination and `--yes`
 confirms the restore.
 
-For a local save, reset and restore, run these in order from the same checkout:
-
-```sh
-rer dev --stop
-rer export --output exports/x.rer
-rer reset --yes
-rer import --input exports/x.rer --yes
-rer setup --owner-email you@example.com
-rer dev
-```
-
-Stop the running app so no operation can write during the backup. Export saves
-its domain data before reset removes the local installation. Reset makes the
-destination empty, as import requires. Import restores the saved domain data;
-setup then establishes the owner and private local configuration excluded from
-the archive. Start development to use the restored installation.
+For a local backup or restore, follow [Back up, restore and upgrade
+Barrow](docs/BACKUP-RESTORE.md). Start with a fresh destination and establish
+its owner so you can attach the complete current source journal before import.
 
 Other supported operations are `rer verify`, `rer deploy` and `rer describe`.
 
@@ -210,12 +197,6 @@ declared local inventory: local database/storage state, owner and sessions,
 outbox, CLI and installer bookkeeping, and generated private settings. It
 keeps source, dependencies, exports and deployment receipts. It refuses active
 operations and ambiguous or linked state.
-
-Local export creates a private archive with an integrity receipt and explicit
-exclusions. Import validates the archive and restores into an empty destination.
-After import, run setup to establish the owner and local configuration. Auth,
-outbox, private settings and transient runtime state are excluded. Remote
-transfer is unsupported by the maintained references and fails visibly.
 
 Real deployment uses the owner-account procedure and its private credentials.
 `rer deploy --dry-run` validates and builds locally without a

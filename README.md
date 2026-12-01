@@ -52,16 +52,7 @@ No tax is computed or added. The CSV is a handoff to the existing accounting sys
 
 ## Back up and restore
 
-Stop the running app before these local operations:
-
-```sh
-rer dev --stop
-rer export --output exports/barrow.rer
-```
-
-For a new empty checkout (`npx -y @runeditrun/rer install just-every/run-barrow`), first start it with `rer dev`, finish owner setup and attach the source’s complete current [independent journal](docs/RETENTION.md). Stop that owned process, run `rer import --input /absolute/path/barrow.rer --yes`, then restart with `rer dev`. Archives include accounts, prices, orders, approval history, move-in custody and erasure journals. They exclude login identities/sessions, agent credentials, local mail and private connection settings. Invite users and reconnect Pier in the destination. Export/import/export equality is tested through the same Base portability service used by the CLI.
-
-Keep the [independent erasure journal](docs/RETENTION.md) outside D1 and separate from database archives. After erasure, make a newer export. When restoring an older archive into a fresh store, pass it as `rer import --input OLD.rer --journal NEWER.rer --yes`. The later journal refuses the whole pre-erasure archive. Protect and retire old backups according to your retention policy. The owner may now deidentify an account with orders while retaining its financial history. Local buyer credentials are removed; Pier and sign-in-provider records have separate custody. Attach the complete current source journal before any archive restore; without it, the app refuses service. `rer reset --yes` destroys this checkout's local state and settings.
+Use **Data → Download your commercial records** for scoped CSV or JSON reports. For a restorable installation backup, keep the `rer export` archive, the complete current independent erasure journal, and your adapted source revision. Follow [Back up, restore and upgrade Barrow](docs/BACKUP-RESTORE.md) for the owner setup and journal attachment sequence.
 
 ## Deploy to your Cloudflare account
 

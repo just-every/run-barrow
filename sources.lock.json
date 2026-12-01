@@ -175,7 +175,7 @@
       "executable": false
     },
     "docs/ACCOUNTS.md": {
-      "sha256": "2db0b6263aded1a6d9dfc81080ff7b0247f202c93668c5a5d56f3630cee61a99",
+      "sha256": "03940297a2cdde5d833b7f4e2bf00ce12f9b9e148d8e4fe99cd5a1a19204fe2c",
       "executable": false
     },
     "docs/AGENT-DOOR.md": {
@@ -191,7 +191,7 @@
       "executable": false
     },
     "docs/BACKUP-RESTORE.md": {
-      "sha256": "11700439393bc65b0e751bab394b9c2f3f92527f8d8fd170b42f5a14cdb6cca0",
+      "sha256": "26917b3d9c62ee2531bc2c84a94c3d054b861206fb69087825eb83e0cbb15b51",
       "executable": false
     },
     "docs/CARD-PAYMENTS.md": {
@@ -295,7 +295,7 @@
       "executable": false
     },
     "docs/README.md": {
-      "sha256": "515b6f283b6c695dc824e4bd28c4a5154cacd4fb67bd0bc71e156b967eca795d",
+      "sha256": "c1652a39c08399411d009a237f66bce58584ef45959b556207e1dec61899141f",
       "executable": false
     },
     "docs/RETENTION.md": {
@@ -699,7 +699,7 @@
       "executable": false
     },
     "OPERATIONS.md": {
-      "sha256": "eaeb11aa2e3f0b33fd0907cd0a64bdd5d5d29b2ec77867c3f62003b520e5ece2",
+      "sha256": "f54c0d1c174f304da82081df9fe1e2c2bed4a8c346b9285f79e2742e0ced237a",
       "executable": false
     },
     "package.json": {
@@ -967,7 +967,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "0d6b31311f116bb94a7bb6fd6a511c1451c5e4b6eb60493b619467937bebcba8",
+      "sha256": "6f4814fbfd6604d680b0e6db5b609848029536fd53619fef384036d8a37f56d9",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1003,7 +1003,7 @@
       "executable": false
     },
     "RUN-LOCALLY.md": {
-      "sha256": "2c16e7084bb5a780ebd87ee39afce2a7846e041bfcf8b1e4ef4f9c2dcbcecac2",
+      "sha256": "bfcdd1811696566d1dee5501ede1e414f5744a62ad1c08e23fa8ca6a8e090d54",
       "executable": false
     },
     "scripts/barrow.mjs": {
