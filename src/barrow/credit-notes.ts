@@ -12,6 +12,7 @@ import { provider } from './card-provider'
 import { creditAvailable,creditRecords,financialGuard,invoiceOutstanding,publicCredit,storedCredit } from './credit-ledger'
 import { fail,integer,requirePerson,text,type Actor,type Order } from './model'
 import { readOrder } from './orders'
+import { returnCreditGuard } from './return-claims'
 import type { CreditApplication,CreditLine,CreditNote,PaymentAllocation } from './credit-model'
 
 export async function creditAccess(env:Bindings,actor:Actor,accountId:string,orderId?:string) {
@@ -56,6 +57,7 @@ export async function issueCredit(env:Bindings,actor:Actor,p:any) {
  if(existing){creditAuthority(actor,order.accountId,existing.amountCents,order.currency??'AUD');return publicCredit(existing)}
  const basis=await creditBasis(env,order,p,records.credits),returnId=basis.sourceId
  creditAuthority(actor,order.accountId,basis.amountCents,order.currency??'AUD')
+ if(basis.kind==='return')guards.push(await returnCreditGuard(env.DB,order,returnId,basis.lines))
  const {id,lines,amountCents,freightCents,taxCents,kind,sourceId}=basis,revision=crypto.randomUUID(),at=new Date().toISOString(),commission=await env.DB.prepare('SELECT value_json FROM bw_order_commissions WHERE order_id=?').bind(order.id).first<{value_json:string}>()
  const credit:CreditNote={id,kind,sourceId,freightCents,taxCents,taxBasis:'not recorded',...(order.delivery?{freightBasis:order.delivery}:{}),accountId:order.accountId,orderId:order.id,orderRevision:order.revision,currency:order.currency??'AUD',amountCents,returnId,createdAt:at,actorId:actor.id,reason,revision,lines,...(commission?{commissionSnapshot:JSON.parse(commission.value_json)}:{})}
  const autoApplied=Math.min(amountCents,invoiceOutstanding(order.id,order.totalCents,records)),application:CreditApplication={id:`application-${id}-${order.id}`,creditId:id,accountId:order.accountId,orderId:order.id,currency:credit.currency,amountCents:autoApplied,createdAt:at,actorId:actor.id,reason:'Credit first reduces the original unpaid invoice principal.',revision:crypto.randomUUID()}

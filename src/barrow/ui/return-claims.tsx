@@ -12,9 +12,13 @@ function ReplacementReview({claim,report,busy,act}:{claim:Claim;report:Report;bu
  const [reason,setReason]=useState('')
  const offer=claim.replacement,orderId=offer?.resolution?.orderId
  const input={id:claim.id,revision:claim.revision}
+ const shipTo=report.shipTo
+ const destination=shipTo?[shipTo.name,shipTo.line1,shipTo.line2,shipTo.city,shipTo.state,shipTo.zip].filter(Boolean).join(', '):report.deliveryLocation
+ const delivery=destination?`Original delivery location: ${destination}.`:'The original order has no recorded delivery location.'
  if(offer)return <section className="br-stack" aria-label="Replacement">
   <h5>No-charge replacement</h5>
-  <p>{offer.quantity} {claim.basis.unit??'units'} of {claim.basis.sku} to the original delivery location. Total including freight and tax {money(offer.totalCents,claim.currency??'AUD')}.</p>
+  <p>{offer.quantity} {claim.basis.unit??'units'} of {claim.basis.sku}. Total charge {money(offer.totalCents,claim.currency??'AUD')}.</p>
+  <p>{delivery}</p>
   <p>{offer.reason}</p>
   {offer.resolution?<><p>Resolution recorded. The buyer accepted replacement order {orderId} on {offer.resolution.at.slice(0,10)}.</p>
    <OrderTimeline order={{id:offer.resolution.orderId}} />
@@ -25,7 +29,7 @@ function ReplacementReview({claim,report,busy,act}:{claim:Claim;report:Report;bu
  </section>
  if(!report.canReview||claim.restored||!claim.decision?.quantity)return null
  return <details><summary>Offer no-charge replacement</summary><div className="br-stack">
-  <p>Offer {claim.decision.quantity} {claim.basis.unit??'units'} of {claim.basis.sku} to the original delivery location.</p>
+  <p>Offer {claim.decision.quantity} {claim.basis.unit??'units'} of {claim.basis.sku}. {delivery}</p>
   <label>Replacement reason<textarea value={reason} maxLength={2000} onChange={event=>setReason(event.target.value)} /></label>
   <button disabled={busy||!reason.trim()} onClick={()=>void act('return.offer-replacement',{...input,reason})}>Send replacement offer</button>
  </div></details>

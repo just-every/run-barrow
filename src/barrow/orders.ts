@@ -55,7 +55,10 @@ async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1
  const previousOrder=await readOrder(env.DB,actor,order.id)
  const previous=order.revision,next=crypto.randomUUID(); order={...order,revision:next}
  const confirmations = ['order.submitted','order.submitted-release','order.company-approved','order.approved','order.revised'].includes(action) ? await confirmationStatements(env.DB,actor,order,action==='order.approved'?'accepted':action==='order.revised'?'revised':'submitted',changes) : []
- await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...(!order.fromReturn&&['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]),...(['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]),...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
+ const creditGuards=!order.fromReturn&&['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]
+ // Service replacements use the seller already accepted on the original order.
+ const profileGuards=!order.fromReturn&&['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]
+ await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...creditGuards,...profileGuards,...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
   'order.submitted':'Buyer submitted the prepared commercial snapshot for supplier review.',
   'order.document-attached':'Attached the supporting PO document to the draft.',
   'order.submitted-release':'Submitted as an explicitly authorized numbered release of a PO already on order.',
@@ -320,12 +323,13 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
  if(type==='order.cancel') {
   // STK-004: cancelling an allocated, unshipped order asks Pier to release its stock; only Pier's acknowledgment clears it.
   if(order.status==='cancelled') return order
+  const returnGuard=order.fromReturn?await returnReplacementGuard(env.DB,order):null
   if(order.status==='approved'||order.status==='shortfall') {
    const reason=text(p.reason,'Cancellation reason',160)
    const upstream=await pierOrder(env,order)
    if(upstream.lines.some((l:any)=>decimal(l.dispatched)>0n)) fail('SHIPPED','Pier has dispatched units on this order. Shipped units cannot be cancelled; return them instead.')
    const held=upstream.lines.filter((l:any)=>decimal(l.reserved)>0n).map((l:any)=>({itemId:l.itemId,quantity:l.reserved}))
-   order=await save(env,actor,{...order,status:'releasing',release:{reason,requestedBy:actor.id,requestedAt:(await now()).toISOString(),held}},'order.release-requested')
+   order=await save(env,actor,{...order,status:'releasing',release:{reason,requestedBy:actor.id,requestedAt:(await now()).toISOString(),held}},'order.release-requested',returnGuard?[returnGuard]:[])
   }
   if(order.status!=='releasing') fail('CANCEL','Only an approved or short order holding Pier stock can be cancelled here.')
   return recordRelease(env,actor,order,await releaseOrder(env,order))

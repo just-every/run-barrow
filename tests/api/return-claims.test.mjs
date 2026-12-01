@@ -20,7 +20,16 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
   if(attempts.length===1)return new Response(null,{status:503});
   return result;
  }};
- const f=await returnClaimsFixture(t,{edge});
+ const seller={legalName:'Test Pantry Trading Inc.',address:'20 Bay Street, Toronto, ON M5J 2N8'};
+ let brand,shipTo;
+ const f=await returnClaimsFixture(t,{edge,async beforeOrder({h,buyer}) {
+  const buyerId=(await h.api('/api/barrow/state',undefined,buyer)).actor.id;
+  brand=await h.command('brand.save',{id:'replacement-test-brand',value:{name:'Test Pantry',seller,currency:'CAD'}});
+  const profile=await h.command('profile.save',{accountId:'cedar',id:'replacement-test-profile',value:{brandId:brand.id,name:'Test Pantry buying',minimumCents:0,termsDays:14,prices:[{sku:'OAT-1',unitCents:6500,minQty:1}]}});
+  await h.command('profile.grant',{profileId:profile.id,userId:buyerId,approved:true,reason:'Provide the buyer with the Canadian buying profile.'});
+  shipTo=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:{name:'Cedar receiving',line1:'25 Broadway',city:'New York',state:'NY',zip:'10004'}});
+  return {profileId:profile.id,shipToId:shipTo.id,lines:[{sku:'OAT-1',quantity:6,buyerSku:'OAT-BUYER'}]};
+ }});
  const {h,buyer,other,order}=f;
  pier=f.pier;
  const originalPath='/api/barrow/orders/'+order.id;
@@ -30,7 +39,8 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
  const original=await h.api(originalPath);
  const invoice=await (await h.request(invoicePath)).text();
  const balance=await h.api(balancePath);
- const exposure=await h.api('/api/barrow/account-credit?accountId=cedar');
+ const exposurePath='/api/barrow/account-credit?accountId=cedar';
+ const exposure=await h.api(exposurePath);
  let claim=await f.request(3);
  await h.command('return.offer-replacement',{id:claim.id,revision:claim.revision,reason:'Replace damaged cartons.'},{status:409});
  claim=await h.command('return.decide',{id:claim.id,revision:claim.revision,orderRevision:order.revision,quantity:2,instructions:'Bring two units to the supplier returns desk.',reason:'Authorize two damaged units.'});
@@ -58,12 +68,18 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
  assert.deepEqual(replacement.fromReturn,{claimId:claim.id,orderId:order.id,line:1,offerRevision:acceptance.offerRevision});
  assert.deepEqual(replacement.lines.map(line=>[line.sku,line.itemId,line.quantity,line.baseQuantity,line.unitCents]),[['OAT-1',order.lines[0].itemId,2,'2',0]]);
  assert.equal(replacement.totalCents,0);
- assert.equal(replacement.currency,order.currency);
+ assert.equal(replacement.currency,'CAD');
  assert.equal(replacement.termsDays,order.termsDays);
+ assert.deepEqual(replacement.buyingProfile,order.buyingProfile);
+ assert.deepEqual(replacement.shipTo,order.shipTo);
+ assert.equal(replacement.lines[0].buyerSku,order.lines[0].buyerSku);
  await h.command('order.revise',{orderId},{...buyer,status:409});
+ await h.command('substitution.propose',{orderId},{status:409});
  await h.command('order.approve',{orderId},{...buyer,status:403});
  const account=await h.api('/api/barrow/accounts/by-id/cedar');
  await h.command('account.save',{id:account.id,revision:account.revision,value:{...account.value,minimumCents:50000,prices:[{sku:'OAT-1',unitCents:9900,minQty:4}]}});
+ await h.command('brand.save',{id:brand.id,revision:brand.revision,value:{...brand.value,seller:{...seller,address:'32 Bay Street, Toronto, ON M5J 2N8'}}});
+ await h.command('location.save',{accountId:'cedar',id:shipTo.id,revision:shipTo.revision,value:{...shipTo.value,line1:'32 Broadway'}});
  await h.command('order.approve',{orderId},{status:503});
  assert.equal((await h.api(replacementPath)).status,'reserving');
  const afterLoss=await pier.api('/api/pier/state');
@@ -81,8 +97,33 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
  assert.deepEqual(await h.api(originalPath),original);
  assert.equal(await (await h.request(invoicePath)).text(),invoice);
  assert.deepEqual(await h.api(balancePath),balance);
- assert.deepEqual(await h.api('/api/barrow/account-credit?accountId=cedar'),exposure);
- assert.equal((await h.api('/api/barrow/export.json')).invoices.some(row=>row.orderId===orderId),false);
+ assert.deepEqual(await h.api(exposurePath),exposure);
+ const {confirmations}=await h.api(replacementPath+'/confirmations',undefined,buyer);
+ assert.deepEqual(confirmations.map(row=>[row.stage,row.snapshot.seller,row.snapshot.shipTo,row.snapshot.totalCents]),[['submitted',seller,order.shipTo,0],['accepted',seller,order.shipTo,0]]);
+ const exported=await h.api('/api/barrow/export.json');
+ const exportedClaim=exported.returnclaims.find(row=>row.id===claim.id);
+ assert.equal(exported.invoices.some(row=>row.orderId===orderId),false);
+ assert.deepEqual(JSON.parse(exported.orders.find(row=>row.id===orderId).fromReturn),replacement.fromReturn);
+ assert.equal(JSON.parse(exportedClaim.replacement).resolution.orderId,orderId);
+ assert.match(await (await h.request('/api/barrow/export/returnclaims.csv')).text(),new RegExp(orderId));
+ const foreignExport=await h.api('/api/barrow/export.json',undefined,other);
+ assert.ok(!JSON.stringify(foreignExport).includes(claim.id));
+ assert.ok(!foreignExport.orders.some(row=>row.id===orderId));
+ const restored=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});
+ t.after(()=>restored.close());
+ await restore(restored,await archive(h));
+ const restoredExport=await restored.api('/api/barrow/export.json');
+ assert.deepEqual(restoredExport.returnclaims.find(row=>row.id===claim.id),{...exportedClaim,restored:true});
+ assert.deepEqual(restoredExport.orders.find(row=>row.id===orderId),exported.orders.find(row=>row.id===orderId));
+ await restored.command('order.cancel',{orderId,reason:'Restored history cannot release live stock.'},{status:409});
+ assert.deepEqual(stockFacts(await pier.api('/api/pier/state')),stockFacts(afterLoss));
+
+ const receipt=await f.receive(2);
+ const credit={orderId:order.id,returnId:receipt.id,lines:[{line:1,quantity:2}],reason:'Attempt to credit the replaced units.'};
+ await h.command('credit.issue',credit,{status:409});
+ claim=await h.command('return.reconcile',{id:claim.id,revision:claim.revision,receipts:[{returnId:receipt.id,quantity:2}]});
+ await h.command('credit.issue',credit,{status:409});
+ assert.deepEqual(await h.api(balancePath),balance);
  const recorded=(await f.claims(buyer)).claims[0];
  assert.equal(recorded.replacement.resolution.orderId,orderId);
  assert.equal(recorded.replacement.reason,offerInput.reason);
@@ -95,6 +136,13 @@ test('SHIP-005: buyer acceptance creates one no-charge order and approval retrie
  const timeline=await h.api(replacementPath+'/timeline',undefined,buyer);
  assert.ok(timeline.entries.some(row=>row.state==='Shipped'&&row.detail.includes('2 OAT-1')));
  assert.ok(timeline.unrecorded.some(row=>row.state==='Delivered'));
+ let second=await f.request(1);
+ second=await h.command('return.decide',{id:second.id,revision:second.revision,orderRevision:order.revision,quantity:1,instructions:'Use a separate receipt.',reason:'Authorize the separately received unit.'});
+ second=await h.command('return.offer-replacement',{id:second.id,revision:second.revision,reason:'Offer a replacement for the separate return.'});
+ const secondReceipt=await f.receive(1);
+ const distinct=await h.command('credit.issue',{...credit,returnId:secondReceipt.id,lines:[{line:1,quantity:1}],reason:'Credit the distinct physical return.'});
+ assert.equal(distinct.amountCents,6500);
+ await h.command('return.accept-replacement',{id:second.id,revision:second.revision,offerRevision:second.replacement.revision,acknowledged:true},{...buyer,status:409});
 });
 
 test('return requests bind partial authorization to current revisions, reconcile real receipts once and retain separately owned disputed quantities without moving stock or money',async t=>{
