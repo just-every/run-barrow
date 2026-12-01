@@ -1,6 +1,6 @@
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type SetStateAction } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
 import { UnitDraft } from './unit-draft'
@@ -9,16 +9,23 @@ import { CartImport, type CartLine } from './cart-import'
 import { SavedLists, type SavedList } from './saved-lists'
 import { StyleCard } from './style-card'
 import { StyleMatrix, cellProblem, quantityId, type PriceChange } from './style-matrix'
-import { quantityProblem } from '../quantity-rules'
+import { nextOrderQuantity, quantityProblem } from '../quantity-rules'
 import { groupStyles, quantityOf, type StyleRow } from './styles'
-import type { Account, Catalogue, Order, RunCommand } from './types'
+import type { Account, Catalogue, CatalogueItem, Order, RunCommand } from './types'
 import { useLocations } from './locations'
 import { byAgent, clock, money as formatMoney, terms, town, when } from './types'
+import { BarcodeCamera } from './barcode-camera'
 
 interface Props {
   account: Account; accounts: Account[]; supplier: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
+
+interface ScanFeedback { message: string; invalid?: boolean }
+
+// UPC-A and its zero-prefixed EAN-13 representation identify the same tag.
+const barcodeKey = (code: string) => /^0\d{12}$/.test(code) ? code.slice(1) : code
+const barcodeNotFound = 'Code not found. Search by SKU or style instead.'
 
 // The rep's order pad: one account, a large style card beside the size matrix, and the running total always in view.
 export function OrderPad({ account, accounts, supplier, canPurchase=true, draft, draftCount, commandError='', run, busy, onAccount, onDraft, onPrepared }: Props) {
@@ -38,7 +45,10 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [refresh, setRefresh] = useState(0)
-  const [quantities, setQuantities] = useState<Record<string, string>>({})
+  const [{ quantities, scanFeedback }, setCart] = useState<{ quantities: Record<string, string>; scanFeedback?: ScanFeedback }>({ quantities: {} })
+  function setQuantities(update: SetStateAction<Record<string, string>>) {
+    setCart(current => ({ quantities: typeof update === 'function' ? update(current.quantities) : update }))
+  }
   const [reference, setReference] = useState('')
   const [deliveryLocation, setDeliveryLocation] = useState('')
   // ACC-003: blank uses the account's default ship-to; the order keeps a copy of the address.
@@ -49,7 +59,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const [selected, setSelected] = useState('')
   const [collectionId, setCollectionId] = useState('')
   const [sku, setSku] = useState('')
-  const [skuMessage, setSkuMessage] = useState('')
+  const skuInput = useRef<HTMLInputElement>(null)
   const cells = useRef(new Map<string, HTMLInputElement>())
   const live = useRef(true)
   useEffect(() => {
@@ -66,6 +76,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   useEffect(() => {
     setValidationAttempt(0)
     setQuantities(Object.fromEntries((draft?.lines ?? []).map(line => [line.sku, String(line.quantity)])))
+    setSku('')
     setUnitOrder(false);setUnitLines(undefined);setAliases(Object.fromEntries((draft?.lines ?? []).filter(line => line.buyerSku).map(line => [line.sku, line.buyerSku!])));setReference(draft?.reference ?? ''); setDeliveryLocation(draft?.deliveryLocation ?? ''); setDetails({ requestedDate: draft?.requestedDate ?? '', cancelAfter: draft?.cancelAfter ?? '', instructions: draft?.instructions ?? '' }); setKept(new Set()); setSelected('')
   }, [draft?.id, account.id])
 
@@ -88,6 +99,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   const priced = chosen.flatMap(item=>{try{return [{sku:item.sku,...priceLine(quantityOf(quantities[item.sku]),item.unitCents,item.pricing,supplierDate(new Date(catalogue!.observedAt)))}]}catch(error){pricingProblem=error instanceof Error?error.message:'Check quantities.';return []}})
   const total = priced.reduce((sum,line)=>sum+line.lineCents,0)
   const inactive = (account.value.lifecycle ?? 'active') !== 'active'
+  const canScan = canPurchase && Boolean(catalogue) && !inactive && !busy && !unitOrder && !importing && !fromList && !listing
   const invalid = items.some(item => cellProblem(item, quantities[item.sku]))
   // PRI-003: suggested quantities are offered, never applied; the buyer picks one.
   const corrections = items.flatMap(item => { const quantity = quantityOf(quantities[item.sku]); const problem = quantity > 0 && Number.isSafeInteger(quantity) ? quantityProblem(String(quantity), item) : null; return problem ? [problem.below, problem.above].filter((value): value is string => Boolean(value)).map(value => ({ sku: item.sku, value })) : [] })
@@ -131,15 +143,56 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       onPrepared()
     }
   }
+  function setScanFeedback(scanFeedback?: ScanFeedback) {
+    setCart(current => ({ ...current, scanFeedback }))
+  }
+  function addScan(item: CatalogueItem, invalid: boolean) {
+    setSelected(rows.find(row => Object.values(row.cells).includes(item))?.key ?? '')
+    setCollectionId('')
+    setCart(current => {
+      const prior = current.quantities[item.sku]
+      const priorProblem = cellProblem(item, prior)
+      if (priorProblem) return { ...current, scanFeedback: { invalid, message: `${item.sku}: ${priorProblem}` } }
+      const next = nextOrderQuantity(quantityOf(prior), item)
+      const problem = next ? cellProblem(item, next) : 'No quantity meets this SKU’s ordering rules.'
+      if (!next || problem) return { ...current, scanFeedback: { invalid, message: `${item.sku}: ${problem}` } }
+      return { quantities: { ...current.quantities, [item.sku]: next }, scanFeedback: { message: `${item.sku} added. Cart quantity ${next}.` } }
+    })
+  }
+  function scanMatches(code: string) {
+    const key = barcodeKey(code)
+    return items.filter(item => item.barcode && barcodeKey(item.barcode) === key)
+  }
+  function scanCamera(code: string) {
+    if (!canScan) return
+    const matches = scanMatches(code)
+    if (matches.length === 1) addScan(matches[0], false)
+    else setScanFeedback({ message: barcodeNotFound })
+  }
   function find(event: FormEvent) {
     event.preventDefault()
-    const wanted = sku.trim().toUpperCase()
-    if (!wanted) return
-    // ORD-001: a scanner types a Pier barcode into this field like a keyboard; it finds that item's cell.
-    const item = items.find(value => value.sku.toUpperCase() === wanted) ?? items.find(value => value.barcode === sku.trim())
+    const code = sku.trim()
+    if (!code) return
+    const matches = scanMatches(code)
+    if (canScan && matches.length === 1) {
+      addScan(matches[0], true)
+      setSku('')
+      return
+    }
+    if (matches.length > 1) {
+      setScanFeedback({ message: barcodeNotFound, invalid: true })
+      skuInput.current?.select()
+      return
+    }
+    const wanted = code.toUpperCase()
+    const item = items.find(value => value.sku.toUpperCase() === wanted) ?? matches[0]
     const row = item ? rows.find(value => Object.values(value.cells).includes(item)) : rows.find(value => value.key.toUpperCase() === wanted || value.key.toUpperCase().endsWith(`-${wanted}`))
-    if (!row) { setSkuMessage(`${sku.trim()} is not on this account’s price list.`); return }
-    setSkuMessage(''); setSku(''); setSelected(row.key); setCollectionId('')
+    if (!row) {
+      setScanFeedback({ message: barcodeNotFound, invalid: true })
+      skuInput.current?.select()
+      return
+    }
+    setScanFeedback(); setSku(''); setSelected(row.key); setCollectionId('')
     const target=(item ?? row.cells[row.sizes[0]]).sku
     requestAnimationFrame(()=>cells.current.get(target)?.focus())
   }
@@ -175,9 +228,10 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
         {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
       <div className="br-pad-find" role="search">
-        <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={skuMessage ? true : undefined} aria-describedby={skuMessage ? `${prefix}-sku-error` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
-          onChange={event => { setSku(event.target.value); setSkuMessage('') }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
-        {skuMessage && <p id={`${prefix}-sku-error`} className="br-sku-message" role="status">{skuMessage}</p>}
+        <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input ref={skuInput} id={`${prefix}-sku`} aria-invalid={scanFeedback?.invalid || undefined} aria-describedby={scanFeedback?.invalid ? `${prefix}-sku-message` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
+          onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
+        {canScan && <BarcodeCamera key={draft?.id} onScan={scanCamera} onClose={() => skuInput.current?.focus()} />}
+        {scanFeedback && <p id={`${prefix}-sku-message`} className="br-sku-message" role="status">{scanFeedback.message}</p>}
       </div>
       {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>setCollectionId(event.target.value)}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>setCollectionId('')}>Show the whole cart</button></p>}</section>}
     </div>

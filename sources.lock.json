@@ -703,7 +703,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "e59e1dba620309cac0de8a293928bf7b70b4ca490f97044f5c9680901b293801",
+      "sha256": "08061a780b9678ede41ec0030409c2b25e012a557c92f9cea58a73c7b624b51f",
       "executable": false
     },
     "packaging.json": {
@@ -711,7 +711,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "22b87f7484ec1cfe6220b0e3aa409a1dbcad20426b76dce7f19677aeb99949cd",
+      "sha256": "a9e315d88be7c14416cd9cd74260e3bde3d89710867d98638e87b7cdf7a08496",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -747,7 +747,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "8b5dd672471f8b5987ef2f371f7895b86f73279fa767a197f4f0ac2cd39963d2",
+      "sha256": "c1567df2ea067240e31798c90145fe83e25e5908cc6e52fbe8b7ddbf995de116",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -2575,7 +2575,7 @@
       "executable": false
     },
     "src/barrow/quantity-rules.ts": {
-      "sha256": "d5e4e8e291a6ed475838918ad7db7a3fbcacdf0116c843400dfadd4e4e58c8f1",
+      "sha256": "966026184936477b8f52bea84cbe33f4534058c288349cb1b098bae292b4cfe3",
       "executable": false
     },
     "src/barrow/quote-mail-base.d.mts": {
@@ -2834,6 +2834,10 @@
       "sha256": "608000849189a8cc7353c0857218c47da54514d16c1d72572001d2d36b18a118",
       "executable": false
     },
+    "src/barrow/ui/barcode-camera.tsx": {
+      "sha256": "3b6c46f5eefec37e8c2dddaff7858bc8b9bec1b284801c56bc16917fa8b8537f",
+      "executable": false
+    },
     "src/barrow/ui/bulk-confirmations.tsx": {
       "sha256": "f893d983d73741d27d9208fbd266c334a4c2376fb126a01d44de2b51bd6b4483",
       "executable": false
@@ -3015,7 +3019,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "3ea93c5f77bfe5494dd98f445789692b77f0aec2151280be19652a7348de4751",
+      "sha256": "efa8a0041316e1ee5113fca4822f16d8032a810b507c17e088b27aa9a0e1f2cb",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -6388,6 +6392,10 @@
     },
     "tests/journeys/approvals.test.mjs": {
       "sha256": "f21a0c2794b2f11f3a9f9ab8ef425d0bfdde88b91736446d8d22760a80b7247b",
+      "executable": false
+    },
+    "tests/journeys/barcode-scanning.test.mjs": {
+      "sha256": "7cd554cb79c5782a53ee10ea2cc817a2932a74e770c65b2cae939257fe0dfb34",
       "executable": false
     },
     "tests/journeys/browser-helpers.mjs": {
