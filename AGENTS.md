@@ -2,7 +2,7 @@
 
 ## Launch for review
 
-Run `rer dev` from the checkout root and nothing else. It installs and sets up a fresh checkout itself. Give it at least ten minutes; if interrupted, run the same command again. Never ask for an email, port, password or answers file for a review. Share the printed `RER_READY` address and private `RER_OPEN` link only with the owner. Stop with `rer dev --stop`; a refusal names its next command. Without rer, install it once with `curl -fsSL https://runeditrun.com/install.sh | sh` (it brings its own Node when there is none; with Node 22 or later already installed, `npx -y @runeditrun/rer@0.2.21 cli install` does the same) and add `$HOME/.local/bin` to PATH.
+Run `rer dev --detach` from the checkout root. It installs and sets up a fresh checkout itself. Allow up to ten minutes for first launch. If interrupted, run the same command again. A review needs no email, port, password or answers file. Treat `RER_OPEN` as a credential and keep it local. Stop with `rer dev --stop`. Without rer, install it once with `curl -fsSL https://runeditrun.com/install.sh | sh` and add `$HOME/.local/bin` to `PATH`. If rer cannot fetch pnpm or Node, follow [runtime download recovery](RUN-LOCALLY.md#recover-runtime-downloads).
 
 ## Work in this seed
 

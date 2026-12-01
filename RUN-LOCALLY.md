@@ -43,6 +43,29 @@ with exit 3 and a message naming the field.
   `rer deploy --site --dry-run` prints the site Worker, custom domains and www
   redirect it would create, with no provider request.
 
+## Recover runtime downloads
+
+If rer reports `pnpm 10.12.4 could not be fetched` but npm can reach its registry,
+install the same pinned version into a private tools directory. From the checkout:
+
+```sh
+npm install --prefix "$HOME/.rer/pnpm/manual-10.12.4" --no-save pnpm@10.12.4
+export PATH="$HOME/.rer/pnpm/manual-10.12.4/node_modules/.bin:$HOME/.local/bin:$PATH"
+rer dev --detach
+```
+
+If the official Node fetch then fails and npm is available, put Barrow's pinned
+Node on `PATH` for the entire launch, including its child processes:
+
+```sh
+npm exec --yes --package=node@22.20.0 -- rer dev --detach
+```
+
+Use the same Node wrapper for subsequent work commands such as `rer verify`.
+Both fallbacks keep the checkout and lockfile intact. For headless checks, request
+`RER_READY`'s `/health` route. Use a local browser to open the private `RER_OPEN`
+link and finish setup before testing signed-in pages. Keep launch logs private.
+
 ## Install for a real owner
 
 To install with a real owner mailbox, run the verbs yourself from the runnable

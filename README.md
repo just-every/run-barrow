@@ -14,7 +14,9 @@ curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-barro
 
 Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-barrow` does the same. The [getting-started guide](https://run-barrow.com/docs/getting-started) walks through the first launch.
 
-`rer dev just-every/run-barrow` clones Barrow and starts it; to start Barrow again later, run `cd run-barrow && rer dev`. `rer dev` installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. Allow several minutes. Open its private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Keep sign-in links private. `rer dev --stop` stops this checkout's server.
+Already cloned Barrow to work on a branch? From that checkout, run `rer dev --detach`. If `rer` is missing, install it first with `curl -fsSL https://runeditrun.com/install.sh | sh`, then add `$HOME/.local/bin` to `PATH`. This keeps your chosen branch and installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. See [runtime download recovery](RUN-LOCALLY.md#recover-runtime-downloads) if the first start cannot fetch pnpm or Node.
+
+Allow up to ten minutes on the first start. `RER_READY` is the installed app, and `RER_SITE` is the separate public run site. Open the private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Pier is optional for opening the app and configuring accounts and settings. Live inventory and reservation require a Pier connection. `rer dev --stop` stops this checkout's server.
 
 For a real owner installation, run `npx -y @runeditrun/rer install just-every/run-barrow`, then `rer setup --owner-email you@example.com` and `rer dev` from the checkout. Local review uses the private automatic sign-in link.
 
