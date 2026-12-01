@@ -34,6 +34,21 @@ function documentTotals(documents: HistoryDocument[],includeOpen=false) {
  return currencyTotals(documents.map(doc=>({...doc,quantity:doc.lines.reduce((n,line)=>n+line.quantity,0),
   openQuantity:doc.lines.reduce((n,line)=>n+(line.openQuantity??0),0)})),includeOpen)
 }
+function statusTotals(rows: Array<Pick<HistoryDocument,'currency'|'type'|'status'|'totalCents'>>) {
+ const groups=new Map<string,{currency:string;type:string;status:string;count:number;totalCents:number}>()
+ for(const {currency,type,status,totalCents} of rows) {
+  const key=JSON.stringify([currency,type,status])
+  const group=groups.get(key)??{currency,type,status,count:0,totalCents:0}
+  group.count++
+  group.totalCents+=totalCents
+  groups.set(key,group)
+ }
+ return [...groups.keys()].sort().map(key=>groups.get(key)!)
+}
+function pepperiCustomerKeys(facts?: HistoryDocument['sourceFacts']) {
+ return [facts?.customerExternalId&&`external:${facts.customerExternalId}`,facts?.customerInternalId&&`internal:${facts.customerInternalId}`]
+  .filter((key): key is string=>typeof key==='string'&&key.length>0)
+}
 export function platformOwner(actor:Actor) {if(actor.agent||actor.staff||actor.role!=='owner')fail('FORBIDDEN','Only the signed-in owner may review incumbent source history.',403)}
 const docKey=(source:PlatformSource,id:string,type:string)=>hash([source.system,source.tenant,id,source.system==='wizcommerce'&&type!=='list'?'document':type])
 function normalizedHistory(doc:HistoryDocument) {
@@ -70,6 +85,16 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  if(source.pepperi)for(const customer of source.pepperi.customers)
   if(customer.accountId&&!pepperiAccounts.has(customer.accountId))errors.push(`Mapped account ${customer.accountId} is missing or closed.`)
  const blockedPepperiOrders=new Set<string>()
+ const retainedPepperi=pepperi?native.history.filter(row=>row.tenant===source.tenant).map(row=>({ ...row, facts:JSON.parse(row.value_json).sourceFacts as HistoryDocument['sourceFacts'] })):[]
+ const customerAccounts=new Map<string,Set<string>>()
+ function recordCustomer(accountId:string,keys:string[]) {
+  for(const key of keys) {
+   const owners=customerAccounts.get(key)??new Set<string>()
+   owners.add(accountId)
+   customerAccounts.set(key,owners)
+  }
+ }
+ for(const row of retainedPepperi)recordCustomer(row.account_id,pepperiCustomerKeys(row.facts))
  for(const id of scope){const row=accounts.get(id);if(!row)errors.push(`Missing mapped account ${id}`);else if(JSON.parse(row.value_json).lifecycle==='closed')errors.push(`Mapped account ${id} is closed; do not restore retired source custody`)}
  for(const book of source.catalog?.priceBooks??[]) {
   const account=accounts.get(book.accountId);if(!account)continue
@@ -106,16 +131,19 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
   const internalId=sourceKeys?.internalId,externalId=sourceKeys?.externalId
   const key=pepperi?docKey(source,internalId?'internal:'+internalId:'external:'+externalId,doc.type):docKey(source,doc.id,doc.type)
   const prior=native.history.find(row=>row.id===key)
-  const aliases=pepperi?native.history.filter(row=>{
-   if(row.system!==system||row.tenant!==source.tenant||row.id===key)return false
-   const facts=JSON.parse(row.value_json).sourceFacts
-   return internalId&&internalId===facts?.internalId || externalId&&externalId===facts?.externalId
-  }):[]
+  const alias=retainedPepperi.some(row=>row.id!==key&&(internalId&&internalId===row.facts?.internalId || externalId&&externalId===row.facts?.externalId))
   const { originals, ...reviewedDocument }=doc
   const contentHash=hash(pepperi?reviewedDocument:['wizcommerce','nuorder'].includes(source.system)?normalizedHistory(doc):doc)
-  if(aliases.length||prior&&prior.content_hash!==contentHash&&!(source.system==='nuorder'&&hash(normalizedHistory(JSON.parse(prior.value_json)))===contentHash)) {
+  if(alias||prior&&prior.content_hash!==contentHash&&!(source.system==='nuorder'&&hash(normalizedHistory(JSON.parse(prior.value_json)))===contentHash)) {
    errors.push(`Source ${doc.type} ${doc.id} changed after import; preserve history and review a distinct source revision`)
    blockedPepperiOrders.add(doc.id)
+  }
+  if(pepperi&&!blockedPepperiOrders.has(doc.id)) {
+   const keys=pepperiCustomerKeys(sourceKeys)
+   if(keys.some(key=>[...customerAccounts.get(key)??[]].some(accountId=>accountId!==doc.accountId))) {
+    errors.push(`Pepperi order ${doc.id} maps a customer key to a different Barrow account.`)
+    blockedPepperiOrders.add(doc.id)
+   } else recordCustomer(doc.accountId,keys)
   }
   return {id:key,value:doc,contentHash,exists:Boolean(prior)}
  }).filter(row=>!pepperi||!blockedPepperiOrders.has(row.value.id))
@@ -150,22 +178,29 @@ async function prepare(env:Bindings,actor:Actor,input:PlatformInput,system:Platf
  })
  for(const id of scope)if(native.lists.filter(row=>row.account_id===id&&row.created_by===actor.id).length+plannedLists.filter(list=>list.accountId===id&&!list.exists).length>50)errors.push(`Account ${id} exceeds the fifty private lists limit`)
  if(new Set(plannedLists.map(list=>list.accountId+':'+list.value.name.toLowerCase())).size!==plannedLists.length)errors.push('Source lists repeat a name on one account')
- const plannedTotals=documentTotals(pepperi?documents.map(doc=>doc.value):source.documents,system==='nuorder')
- const totals=source.pepperi?currencyTotals(source.pepperi.orders.map(order=>({...order,type:'order'}))):plannedTotals
+ const plannedDocuments=pepperi?documents.map(doc=>doc.value):source.documents
+ const pepperiOrders=source.pepperi?.orders.map(order=>({...order,type:'order' as const}))
+ const plannedTotals=documentTotals(plannedDocuments,system==='nuorder')
+ const totals=pepperiOrders?currencyTotals(pepperiOrders):plannedTotals
  const counts={documents:documents.length,lines:source.documents.reduce((n,doc)=>n+doc.lines.length,0),lists:plannedLists.length,listLines:source.lists.reduce((n,list)=>n+list.lines.length,0)}
  const parentStyles=source.pepperi?.items.filter(item=>item.parent).length??0
  const sourceCounts=source.pepperi?{...counts,documents:source.pepperi.orders.length,lines:source.pepperi.orders.reduce((n,order)=>n+order.lineCount,0),
   variants:source.pepperi.items.filter(item=>!item.parent).length,parentStyles}:counts
  const plannedCounts=pepperi?{...counts,lines:documents.reduce((n,doc)=>n+doc.value.lines.length,0),variants:pepperi.mapped.length,
   parentStyles}:counts
- const byStatus=[...new Set(source.documents.map(doc=>JSON.stringify([doc.currency,doc.type,doc.status])))].sort().map(key=>{const [currency,type,status]=JSON.parse(key),docs=source.documents.filter(doc=>doc.currency===currency&&doc.type===type&&doc.status===status);return {currency,type,status,count:docs.length,totalCents:docs.reduce((n,doc)=>n+doc.totalCents,0)}})
+ const byStatus=statusTotals(pepperiOrders??source.documents)
  const entityCounts=source.entities?{customers:source.entities.customers.length,addresses:source.entities.addresses.length,...(source.entities.contacts?.length?{contacts:source.entities.contacts.length}:{}),websiteUsers:source.entities.users.length}:undefined
  const quantityRules=[...updates].flatMap(([accountId,value])=>value.prices.flatMap((price:any)=>{const before=JSON.parse(accounts.get(accountId)!.value_json).prices.find((p:any)=>p.sku===price.sku);const previous={casePack:before?.casePack??null,increment:before?.increment??null},planned={casePack:price.casePack??null,increment:price.increment??null};return JSON.stringify(previous)===JSON.stringify(planned)?[]:[{accountId,sku:price.sku,previous,planned}]}))
  const priceBooks=source.catalog?.priceBooks.map(book=>{const planned=updates.get(book.accountId);return {accountId:book.accountId,currency:book.currency,sourceRows:book.prices.length,plannedRows:planned?.prices.length??0,sourceUnitCents:book.prices.reduce((sum,price)=>sum+price.unitCents,0),plannedUnitCents:planned?.prices.reduce((sum:number,price:any)=>sum+price.unitCents,0)??0}})
  const pepperiReport=source.pepperi?{sheet:source.pepperi.sheet,columns:source.pepperi.columns,items:source.pepperi.items,
   orders:source.pepperi.orders,customers:source.pepperi.customers}:undefined
- const report={...(pepperiReport?{pepperi:pepperiReport}:{}),...(receivables?{receivables:receivables.report}:{}),...(catalog?{catalog:catalog.report,priceBooks}:{}),...(activation?{nativeEntities:activation.report}:{}),quantityRules,...(source.invitationCandidates?{invitationCandidates:source.invitationCandidates}:{}),...(entityCounts?{entities:entityCounts}:{}),byStatus,source:sourceCounts,planned:{...plannedCounts,newDocuments:documents.filter(doc=>!doc.exists).length,newLists:plannedLists.filter(list=>!list.exists).length},totals,plannedTotals,matches:!errors.length,scope:source.scope,incomplete:source.incomplete,missing:source.missing,rejectedFields:source.rejectedFields??[] as string[],errors,label:system==='pepperi'?'Retain Pepperi items and order history and apply the reviewed case packs and increments to mapped account prices. Historical orders do not request stock.':system==='nuorder'?'Reviewed native catalog metadata, supplied current price books and quantity rules; orders remain retained source history; no stock reservation, invoice, payment, invitation or outreach':activation?'Reviewed native customers and locations; retained document history; no stock reservation, invoice, payment, invitation or outreach':'Retained source history only; no stock reservation, invoice, payment, invitation or outreach'}
- const fingerprint=hash({input:reviewedInput(input),native,source:retainedSource(source),report,receivables:receivables?.fingerprint??null})
+ const report={...(pepperiReport?{pepperi:pepperiReport,plannedByStatus:statusTotals(plannedDocuments)}:{}),...(receivables?{receivables:receivables.report}:{}),...(catalog?{catalog:catalog.report,priceBooks}:{}),...(activation?{nativeEntities:activation.report}:{}),quantityRules,...(source.invitationCandidates?{invitationCandidates:source.invitationCandidates}:{}),...(entityCounts?{entities:entityCounts}:{}),byStatus,source:sourceCounts,planned:{...plannedCounts,newDocuments:documents.filter(doc=>!doc.exists).length,newLists:plannedLists.filter(list=>!list.exists).length},totals,plannedTotals,matches:!errors.length,scope:source.scope,incomplete:source.incomplete,missing:source.missing,rejectedFields:source.rejectedFields??[] as string[],errors,label:system==='pepperi'?'Retain Pepperi items and order history and apply the reviewed case packs and increments to mapped account prices. Historical orders do not request stock.':system==='nuorder'?'Reviewed native catalog metadata, supplied current price books and quantity rules; orders remain retained source history; no stock reservation, invoice, payment, invitation or outreach':activation?'Reviewed native customers and locations; retained document history; no stock reservation, invoice, payment, invitation or outreach':'Retained source history only; no stock reservation, invoice, payment, invitation or outreach'}
+ const custody=retainedSource(source)
+ if(pepperi&&new TextEncoder().encode(JSON.stringify(custody)+JSON.stringify(report)).length>1900000) {
+  errors.push('Split the Pepperi source into smaller batches so the original files and review can be retained.')
+  report.matches=false
+ }
+ const fingerprint=hash({input:reviewedInput(input),native,source:custody,report,receivables:receivables?.fingerprint??null})
  return {source,native,queries,scope,documents,plannedLists,updates,activation,catalog,receivables,report,fingerprint,pepperi}
 }
 export async function previewPlatform(env:Bindings,actor:Actor,input:PlatformInput,system:Platform='sparklayer') {
@@ -221,9 +256,8 @@ export async function applyPlatform(env:Bindings,actor:Actor,input:PlatformInput
  }
  for(const [accountId,value] of updates)if(native.accounts.some(row=>row.id===accountId)&&JSON.stringify(value)!==accountsValue(native.accounts,accountId))statements.push(db.prepare('UPDATE bw_accounts SET value_json=?,revision=? WHERE id=?').bind(JSON.stringify(value),fingerprint,accountId))
  const sourceJson=JSON.stringify(retainedSource(source)),reportJson=JSON.stringify(report)
- if(system==='pepperi'&&new TextEncoder().encode(sourceJson+reportJson).length>1900000)
-  fail('IMPORT_SIZE','Split the Pepperi source into smaller batches before applying.',400)
- statements.push(db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)').bind(id,fingerprint,source.system,source.tenant,JSON.stringify(scope),sourceJson,reportJson,actor.id,at),audit(db,actor,id,'import.approved',{revision:fingerprint,source:`${source.system}.apply`,reason}))
+ const auditReason=system==='pepperi'?JSON.stringify({reason,source:report.source,planned:report.planned,totals:report.totals,plannedTotals:report.plannedTotals}):reason
+ statements.push(db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)').bind(id,fingerprint,source.system,source.tenant,JSON.stringify(scope),sourceJson,reportJson,actor.id,at),audit(db,actor,id,'import.approved',{revision:fingerprint,source:`${source.system}.apply`,reason:auditReason}))
  try {await commit(db,actor,statements)}catch(error) {
   const message=(error as Error).message
   if(message.includes('UNIQUE constraint')||system==='pepperi'&&message.includes('CHECK constraint')){const winner=await replay();if(winner)return winner}

@@ -153,16 +153,20 @@ Sign in as the owner and choose **Move in → Source system → Pepperi**.
 3. Upload one or more UTF-8 outbound sales order files. Use Pepperi's default
    `SalesTransaction` XML attachment or file-exchange export. The file can have
    an `.xml` or `.txt` extension. If totals contain a currency symbol instead of
-   an ISO code, enter the currency code for those files. Keep a stable tenant
+   an ISO code, enter the currency code for those files. Upload different
+   symbols in separate batches, including when the same symbol represents
+   different currencies. Keep a stable tenant
    identifier for the source installation. [Pepperi XML export instructions](https://support.pepperi.com/hc/en-us/articles/115002233227-Export-Order-File-with-XML-extension-not-txt-extension)
 4. Preview to see the source keys, then choose an existing Barrow account for
-   each customer and an existing SKU for each sellable item. Parent rows are
+   each customer and an existing SKU for each sellable item. Use the same
+   Barrow account for a Pepperi customer across batches. Parent rows are
    retained as styles. Preview again and compare source and planned counts,
    quantities and currency totals. Check the displayed case packs and increments
    against each account's minimums. For dated price books, align those rules in
    Accounts first. For minor-unit totals, the adapter checks line quantity and
    effective unit price, then applies supplied order discounts, tax and shipping.
 5. Enter the approval reason, confirm the reviewed fingerprint and apply.
+   Review the fields that remain only in the original workbook or XML.
    Barrow retains the workbook, XML and orders in the owner export's
    `sourceimports` and `sourcehistory`. The applied order history is independent
    of live Barrow orders and Pier reservations. Replaying an approval or uploading

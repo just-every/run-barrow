@@ -23,7 +23,7 @@ type Item = {
   casePack?: number; increment?: number
 }
 type OrderReport = {
-  name: string; id: string; customerId: string; accountId: string; currency: string; quantity: number;
+  name: string; id: string; customerId: string; accountId: string; currency: string; status: string; quantity: number;
   lineCount: number; totalCents: number; plannedTotalCents: number; shippingCents: number
 }
 export type PepperiSource = {
@@ -79,14 +79,17 @@ async function readItems(file: PepperiInput['items']) {
     fail('IMPORT_DUPLICATE', 'Pepperi item keys and item codes must be unique in the export.', 400)
   const selected = new Set(Object.values(selection))
   const unprojected = headings.filter(heading => !selected.has(heading))
-  return { sheet: sheet.sheet, headings, rows, unprojected, artifact: { name, base64: file.base64 } }
+  return { sheet: sheet.sheet, headings, rows, unprojected, otherSheets: sheets.filter(candidate => candidate !== sheet).map(candidate => candidate.sheet), artifact: { name, base64: file.base64 } }
 }
 
 function mapping(input: unknown, label: string) {
   if (input === undefined) return new Map<string, string>()
   if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).length > 500)
     fail('IMPORT_MAPPING', `Supply ${label} mappings as source keys and exact Barrow IDs.`, 400)
-  return new Map(Object.entries(input).map(([key, value]) => [text(key, `${label} source key`, 200), text(value, `${label} target`, 160)]))
+  const pairs = Object.entries(input).map(([key, value]) => [text(key, `${label} source key`, 200), text(value, `${label} target`, 160)] as const)
+  const mappings = new Map(pairs)
+  if (mappings.size !== pairs.length) fail('IMPORT_MAPPING', `The ${label} mappings repeat a source key.`, 400)
+  return mappings
 }
 
 export async function parsePepperi(input: PepperiInput): Promise<PlatformSource> {
@@ -118,6 +121,8 @@ export async function parsePepperi(input: PepperiInput): Promise<PlatformSource>
   const itemIds = new Map(items.map(item => [item.id, item]))
   const internalIds = new Map(items.filter(item => item.internalId).map(item => [item.internalId, item]))
   const files = input.orders.map(file => readPepperiOrder(file, symbol))
+  const symbols = new Set(files.map(file => file.sourceFacts.sourceCurrency).filter(value => value && !/^[A-Za-z]{3}$/.test(value)))
+  if (symbols.size > 1) fail('IMPORT_CURRENCY', 'Split files with different currency symbols into separate Pepperi batches.', 400)
   if (files.reduce((count, file) => count + file.lines.length, 0) > 500)
     fail('IMPORT_ROWS', 'Supply at most 500 combined Pepperi order lines.', 400)
   const docIds = new Set<string>()
@@ -134,11 +139,12 @@ export async function parsePepperi(input: PepperiInput): Promise<PlatformSource>
     const lines = file.lines.flatMap(line => {
       const byCode = itemCodes.get(line.itemCode)
       const byId = internalIds.get(line.itemInternalId)
-      if (byCode && byId && byCode !== byId) {
+      const item = byCode ?? byId
+      if (item && ((item.itemCode && line.itemCode && item.itemCode !== line.itemCode) ||
+          (item.internalId && line.itemInternalId && item.internalId !== line.itemInternalId))) {
         errors.push(`Order ${id} has conflicting Pepperi item references on line ${line.row}.`)
         return []
       }
-      const item = byCode ?? byId ?? itemIds.get(line.itemCode)
       if (!item || item.parent) {
         errors.push(`Order ${id} line ${line.row} references ${line.itemCode || line.itemInternalId}, which has no sellable item row.`)
         return []
@@ -150,16 +156,21 @@ export async function parsePepperi(input: PepperiInput): Promise<PlatformSource>
     errors.push(...file.errors)
     if (accountId && lines.length === file.lines.length && !file.errors.length)
       documents.push({ id, accountId, type: 'order', currency, totalCents: plannedTotalCents, shippingCents, status, date, tracking: '', sourceFacts, lines, originals: [] })
-    return { name: file.artifact.name, id, customerId, accountId, currency, quantity: sourceQuantity, lineCount: file.lines.length, totalCents, plannedTotalCents, shippingCents }
+    return { name: file.artifact.name, id, customerId, accountId, currency, status, quantity: sourceQuantity, lineCount: file.lines.length, totalCents, plannedTotalCents, shippingCents }
   })
   for (const [id, accountId] of customers) if (!accountId) errors.push(`Map Pepperi customer ${id} to a Barrow account.`)
   for (const [id] of customerMap) if (!customers.has(id)) errors.push(`Customer mapping ${id} has no corresponding order in this batch.`)
   for (const [id] of variantMap) if (!itemIds.has(id) || itemIds.get(id)?.parent) errors.push(`Variant mapping ${id} has no sellable workbook row.`)
 
+  const retainedFields = [...new Set(files.flatMap(file => [...file.retainedFields]))].sort()
+  const reportedFields = retainedFields.slice(0, 30).map(path => `Order field “${path}” is retained in the XML only.`)
+  if (retainedFields.length > reportedFields.length)
+    reportedFields.push(`${retainedFields.length - reportedFields.length} additional field paths are retained in the original XML only.`)
   return {
     system: 'pepperi', tenant, documents, lists: [], artifacts: [workbook.artifact, ...files.map(file => file.artifact)],
     pepperi: { sheet: workbook.sheet, columns: workbook.headings, items, orders, errors, customers: [...customers].map(([id, accountId]) => ({ id, accountId })) },
-    rejectedFields: workbook.unprojected.map(heading => `Item column “${heading}” is retained in the workbook only.`),
+    rejectedFields: [...workbook.unprojected.map(heading => `Item column “${heading}” is retained in the workbook only.`),
+      ...workbook.otherSheets.map(sheet => `Worksheet “${sheet}” is retained in the workbook only.`), ...reportedFields],
     scope: { from: null, to: null, filters: [], fullTenant: false }, incomplete: true,
     missing: ['Only the uploaded items and orders are included. Set up customer accounts and current price books separately in Accounts or with the Move in trade-account CSV.',
       'These exports supply no saved lists.'],

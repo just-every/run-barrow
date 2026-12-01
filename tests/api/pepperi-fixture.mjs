@@ -13,7 +13,7 @@ export function pepperiInput(format = 'xlsx') {
     `<?xml version="1.0" encoding="UTF-8"?>
 <SalesTransaction>
   <TransactionHeader>
-    <TransactionFields><WrntyID>${internal}</WrntyID><ExternalID>${id}</ExternalID><Type>Sales Order</Type><Status>Submitted</Status><Date>2026-11-20T13:00:00Z</Date><DeliveryDate>2026-11-25</DeliveryDate></TransactionFields>
+    <TransactionHeaderFields><WrntyID>${internal}</WrntyID><ExternalID>${id}</ExternalID><Type>Sales Order</Type><Status>Submitted</Status><Date>2026-11-20T13:00:00Z</Date><DeliveryDate>2026-11-25</DeliveryDate></TransactionHeaderFields>
     <AccountFields><AccountExternalID>PP-CEDAR</AccountExternalID><AccountWrntyID>1198</AccountWrntyID><AccountName>Cedar &amp; Co</AccountName></AccountFields>
     <Totals><Currency>${currency}</Currency><SubTotalAfterItemsDiscount>${subtotal}</SubTotalAfterItemsDiscount><ShippingAmount>${shipping}</ShippingAmount><DiscountPercentage>${discount}</DiscountPercentage><TaxPercentage>${tax}</TaxPercentage><GrandTotal>${total}</GrandTotal><Quantity>${qty}</Quantity></Totals>
   </TransactionHeader>

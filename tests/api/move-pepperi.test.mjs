@@ -34,6 +34,7 @@ test('Pepperi Excel and outbound XML named .txt reconcile units and cents and re
   assert.deepEqual(report.source, { documents: 2, lines: 2, lists: 0, listLines: 0, variants: 2, parentStyles: 1 })
   assert.deepEqual(report.planned, { ...report.source, newDocuments: 2, newLists: 0 })
   assert.deepEqual(report.totals, report.plannedTotals)
+  assert.deepEqual(report.byStatus, report.plannedByStatus)
   assert.deepEqual(report.totals.map(row => [row.currency, row.quantity, row.totalCents, row.shippingCents]), [
     ['CAD', 4, 3440, 0], ['USD', 6, 8235, 825],
   ])
@@ -80,7 +81,10 @@ test('Pepperi Excel and outbound XML named .txt reconcile units and cents and re
   assert.equal(exported.orders.length, 0)
   assert.equal(exported.lists.length, 0)
   assert.equal(exported.sourcehistory.length, 2)
-  assert.ok((await h.api('/api/barrow/audit?action=import.approved')).events.some(event => event.revision === report.fingerprint))
+  const event = (await h.api('/api/barrow/audit?action=import.approved')).events.find(event => event.revision === report.fingerprint)
+  assert.deepEqual(JSON.parse(event.reason), {
+    reason: approved.reason, source: report.source, planned: report.planned, totals: report.totals, plannedTotals: report.plannedTotals,
+  })
   assert.deepEqual(pierRequests, [])
 })
 
@@ -95,6 +99,8 @@ test('Pepperi reports mismatches and refuses unmapped, changed, malformed and un
   assert.equal(unresolved.planned.documents, 0)
   assert.equal(unresolved.totals.length, 2)
   assert.deepEqual(unresolved.plannedTotals, [])
+  assert.equal(unresolved.byStatus.reduce((sum, row) => sum + row.count, 0), 2)
+  assert.deepEqual(unresolved.plannedByStatus, [])
   assert.equal((await h.api(base + '/apply', {
     ...input, customers: {}, variants: {}, fingerprint: unresolved.fingerprint, reason: 'Unresolved',
   }, { status: 409 })).error.code, 'IMPORT_UNRESOLVED')
@@ -115,7 +121,16 @@ test('Pepperi reports mismatches and refuses unmapped, changed, malformed and un
   assert.match(wrongTarget.errors.join(' '), /Account other has no mapped price SKU TEA-1/)
   assert.deepEqual((await h.api(base + '/preview', input)).rejectedFields, [
     'Item column “Description” is retained in the workbook only.', 'Item column “Variant Color” is retained in the workbook only.',
+    'Order field “SalesTransaction/TransactionHeader/AccountFields/AccountName” is retained in the XML only.',
   ])
+  const mixedSymbols = structuredClone(input)
+  mixedSymbols.orders[1].xml = mixedSymbols.orders[1].xml.replace('<Currency>CAD</Currency>', '<Currency>€</Currency>')
+  assert.equal((await h.api(base + '/preview', mixedSymbols, { status: 400 })).error.code, 'IMPORT_CURRENCY')
+  const conflictingItem = structuredClone(input)
+  conflictingItem.orders[0].xml = conflictingItem.orders[0].xml.replace('<ItemWrntyID>202</ItemWrntyID>', '<ItemWrntyID>299</ItemWrntyID>')
+  const conflictingReference = await h.api(base + '/preview', conflictingItem)
+  assert.match(conflictingReference.errors.join(' '), /conflicting Pepperi item references/)
+  assert.equal(conflictingReference.planned.documents, 1)
   const conflictingRule = await h.api(base + '/preview', { ...input, orders: [input.orders[0]], customers: {'PP-CEDAR': 'other'} })
   assert.match(conflictingRule.errors.join(' '), /no quantity satisfies this minimum, case pack and increment/)
   const report = await h.api(base + '/preview', input)
@@ -134,4 +149,47 @@ test('Pepperi reports mismatches and refuses unmapped, changed, malformed and un
   assert.equal((await h.request(base, buyer)).status, 403)
   assert.equal((await h.request(base + '/preview', { ...buyer, method: 'POST', body: input })).status, 403)
   assert.equal((await h.request(base + '/apply', { ...buyer, method: 'POST', body: approved })).status, 403)
+})
+
+test('Pepperi stops conflicting customer mappings within a batch and across later batches', async t => {
+  const { h } = await fixture(t)
+  const input = pepperiInput()
+  const second = {
+    name: 'pp-order-14.txt',
+    xml: input.orders[0].xml.replaceAll('PP-12', 'PP-14').replaceAll('5512', '5514').replaceAll('PP-CEDAR', 'PP-NORTH'),
+  }
+  const batch = { ...input, orders: [...input.orders, second], customers: { ...input.customers, 'PP-NORTH': 'other' } }
+  const withinBatch = await h.api(base + '/preview', batch)
+  assert.equal(withinBatch.matches, false)
+  assert.match(withinBatch.errors.join(' '), /Pepperi order PP-14 maps a customer key to a different Barrow account/)
+
+  const reviewed = await h.api(base + '/preview', input)
+  await h.api(base + '/apply', { ...input, fingerprint: reviewed.fingerprint, reason: 'Approved Cedar history.' })
+  const other = await h.api('/api/barrow/accounts/by-id/other')
+  const laterBatch = { ...batch, orders: [second], customers: { 'PP-NORTH': 'other' } }
+  const later = await h.api(base + '/preview', laterBatch)
+  assert.equal(later.matches, false)
+  assert.equal(later.planned.documents, 0)
+  assert.match(later.errors.join(' '), /Pepperi order PP-14 maps a customer key to a different Barrow account/)
+  assert.equal((await h.api(base + '/apply', { ...laterBatch, fingerprint: later.fingerprint, reason: 'Conflicting mapping.' }, { status: 409 })).error.code, 'IMPORT_UNRESOLVED')
+  assert.equal((await h.api(base)).history.length, 2)
+  assert.deepEqual(await h.api('/api/barrow/accounts/by-id/other'), other)
+
+  const internalOnly = { ...input, orders: [{
+    ...second,
+    xml: second.xml.replace('<ExternalID>PP-14</ExternalID>', '').replace('<TransactionExternalID>PP-14</TransactionExternalID>', '')
+      .replace('<AccountExternalID>PP-NORTH</AccountExternalID>', '').replace('<Quantity>6</Quantity>', ''),
+  }], customers: { '1198': 'cedar' } }
+  const corrected = await h.api(base + '/preview', internalOnly)
+  assert.equal(corrected.matches, true, JSON.stringify(corrected.errors))
+  assert.equal(corrected.pepperi.orders[0].id, '5514')
+  assert.equal(corrected.pepperi.orders[0].quantity, 6)
+  await h.api(base + '/apply', { ...internalOnly, fingerprint: corrected.fingerprint, reason: 'Matched the existing customer by internal ID.' })
+
+  const west = accountValue('west-in-pier', 'west@example.test')
+  await h.command('account.save', { id: 'west', value: { ...west, name: 'West Shop', prices: [{ ...west.prices[0], minQty: 3 }] } })
+  const distinct = { ...internalOnly, orders: [{ ...second, xml: internalOnly.orders[0].xml.replaceAll('5514', '5515').replace('1198', '1199') }],
+    customers: { '1199': 'west' } }
+  const separateCustomer = await h.api(base + '/preview', distinct)
+  assert.equal(separateCustomer.matches, true, JSON.stringify(separateCustomer.errors))
 })

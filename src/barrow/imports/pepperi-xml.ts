@@ -13,7 +13,7 @@ function percentageAmount(cents: number, rate: string, label: string) {
   return Number((BigInt(cents) * millionths + 500000n) / 1000000n)
 }
 
-type Element = { name: string; value: string; children: Element[] }
+type Element = { name: string; value: string; attributes: string[]; children: Element[] }
 export type PepperiOrderFile = { name: string; xml: string }
 
 export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: string) {
@@ -34,7 +34,8 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
   })
   parser.on('opentag', tag => {
     if (++elements > 10000 || stack.length >= 16) invalid('The order XML is too complex.')
-    const element: Element = { name: tag.local, value: '', children: [] }
+    const attributes = Object.values(tag.attributes).filter(attribute => attribute.uri !== 'http://www.w3.org/2000/xmlns/').map(attribute => attribute.name)
+    const element: Element = { name: tag.local, value: '', attributes, children: [] }
     const parent = stack.at(-1)
     if (parent) parent.children.push(element)
     else root = element
@@ -54,11 +55,14 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
     if (matches.length > 1) invalid(`Expected a single ${names.join(' or ')} field group.`)
     return matches[0]
   }
+  const mapped = new Set<Element>()
   const scalar = (parent: Element | undefined, ...names: string[]) => {
     const element = child(parent, ...names)
-    if (element?.children.length || (element?.value.length ?? 0) > 200)
+    if (!element) return ''
+    if (element.children.length || element.value.length > 200)
       invalid(`Expected plain text in ${names[0]}.`)
-    return element?.value.trim() ?? ''
+    mapped.add(element)
+    return element.value.trim()
   }
   if (root?.name !== 'SalesTransaction') invalid('Expected a Pepperi outbound SalesTransaction document.')
   const header = child(root, 'TransactionHeader')
@@ -100,7 +104,8 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
         (lineInternalId && internalId && lineInternalId !== internalId))
       invalid(`Line ${index + 1} refers to a different transaction.`)
     const quantity = units(scalar(lineFields, 'UnitsQuantity'), `${name} line ${index + 1} units`)
-    const unitCents = money(scalar(lineFields, 'UnitPriceAfterDiscount') || scalar(lineFields, 'UnitPrice'), `${name} line ${index + 1} unit price`)
+    const effectivePrice = scalar(lineFields, 'UnitPriceAfterDiscount')
+    const unitCents = money(effectivePrice || scalar(lineFields, 'UnitPrice'), `${name} line ${index + 1} unit price`)
     const amount = scalar(lineFields, 'TotalUnitsPriceAfterDiscount')
     const lineCents = quantity * unitCents
     if (!Number.isSafeInteger(lineCents) || lineCents > 1000000000000)
@@ -127,11 +132,19 @@ export function readPepperiOrder(file: PepperiOrderFile, currencyForSymbol: stri
   if (plannedTotalCents !== totalCents)
     errors.push(`Order ${id} grand total ${totalCents} does not match the reconciled ${plannedTotalCents} cents.`)
 
-  return {
+  const order = {
     id, customerId, currency, totalCents, plannedTotalCents, shippingCents, sourceQuantity: declaredQuantity, errors, lines: converted,
     status: scalar(fields, 'Status'), date: scalar(fields, 'Date'),
     sourceFacts: { externalId, internalId, customerExternalId, customerInternalId, sourceCurrency,
       lineCents, taxCents, discountCents, taxPercentage, discountPercentage, transactionType: scalar(fields, 'Type'), deliveryDate: scalar(fields, 'DeliveryDate') },
     artifact: { name, xml: file.xml },
   }
+  const retainedFields = new Set<string>()
+  function collect(element: Element, path: string) {
+    for (const attribute of element.attributes) retainedFields.add(`${path}/@${attribute}`)
+    if (!mapped.has(element) && (!element.children.length || element.value.trim())) retainedFields.add(path)
+    for (const child of element.children) collect(child, `${path}/${child.name}`)
+  }
+  if (root) collect(root, root.name)
+  return { ...order, retainedFields }
 }

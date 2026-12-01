@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "ba8ece8061897c03394022e914c9481de74d81e37e067012538b5e5d59fbaf70",
+      "sha256": "e88c74465680ecb7961eb5eb8127a8da307d5482ee9e89ca49f4ab0c22c117f4",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -2383,11 +2383,11 @@
       "executable": false
     },
     "src/barrow/imports/pepperi-xml.ts": {
-      "sha256": "3da10afdbc60fb556471a7197e7a58ff1d6e6267bf96311763db408c0a3e7c8d",
+      "sha256": "41a4e33d73c7de852c1141cefe4f5918fedd0329d8e78986180327566106f89f",
       "executable": false
     },
     "src/barrow/imports/pepperi.ts": {
-      "sha256": "b31c4504b5e679980decfc511fa7929ee216a7b68bab501372588cefa5b564c9",
+      "sha256": "3df969d25e8fc83bc10541728335b8dbbee88d79fc4207f1682a371f3c288f00",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -2395,7 +2395,7 @@
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
-      "sha256": "ba80faf3570aced47a63a527414d0b31acc77100dbb7d1d70916cc6c6d0c40a8",
+      "sha256": "e61642988a3650330c06ffe8b6f5cd05303d590aae2c0f90b423eddca053f1fe",
       "executable": false
     },
     "src/barrow/imports/reconcile.ts": {
@@ -3223,7 +3223,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "080d6b39841b57681c779079e8c5f87cf738f4953f8057098268741dacc8bcd7",
+      "sha256": "5d1ea57d9c0cc3885ee20471ce7905208fb13a355cae515d35f1a2f39d908a8f",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6147,7 +6147,7 @@
       "executable": false
     },
     "tests/api/move-pepperi.test.mjs": {
-      "sha256": "dd0e067f3cfac5eedaf3d8ea3ff80384260d59ea95ec49fe92c0900101fdb905",
+      "sha256": "1d566dfe8714cf4db5a6bb58445e9ac2415e4efb0dd4609c920146f465c727d4",
       "executable": false
     },
     "tests/api/move-rehearsal.test.mjs": {
@@ -6195,7 +6195,7 @@
       "executable": false
     },
     "tests/api/pepperi-fixture.mjs": {
-      "sha256": "af3e074594bbc0af1a43a41bf7df4e9a79540da18cba64bed4131b9994b9af0c",
+      "sha256": "6756664bbc5d91f6aafef5e0e1c13debfd093caf9439d26871fb5e3d343aea2c",
       "executable": false
     },
     "tests/api/prebook-fixture.mjs": {
@@ -6495,7 +6495,7 @@
       "executable": false
     },
     "tests/journeys/move-pepperi.test.mjs": {
-      "sha256": "c2d7ff4287950f064d8ecbec65074a19b3c2e6c441ebe2edc063610062e55b98",
+      "sha256": "d4139bc4ea03b7c8aa45ce4c7226da01599d1056b27e74fd19a97bc020ac9dc7",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {
