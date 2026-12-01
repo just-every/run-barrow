@@ -11,7 +11,7 @@ export async function companySubmission(env:Bindings,actor:Actor,order:Order) {
  if(limit!==null&&order.currency!=='USD')fail('COMPANY_CURRENCY','Finite company purchasing limits require an explicitly recorded USD order.')
  const requestedAt=new Date().toISOString()
  // ACC-007: a matching approval route also holds an order the purchaser's own limit would let through; USD thresholds apply to USD orders.
- const route=order.currency==='USD'?await startRoute(env.DB,order,requestedAt):null
+ const routing=order.currency==='USD'?await startRoute(env.DB,order,requestedAt):null,route=routing?.route
  const waiting=limit!==null&&order.totalCents>limit||Boolean(route)
- return {waiting,guard:companyRightsGuard(env.DB,member),order:{...order,companyPreparedBy:actor.id,...(waiting?{status:'awaiting-company-approval' as const,companyRequestedAt:requestedAt,...(route?{approvalRoute:route}:{})}: {})}}
+ return {waiting,guard:companyRightsGuard(env.DB,member),routeGuard:routing?.guard,order:{...order,companyPreparedBy:actor.id,...(waiting?{status:'awaiting-company-approval' as const,companyRequestedAt:requestedAt,...(route?{approvalRoute:route}:{})}: {})}}
 }

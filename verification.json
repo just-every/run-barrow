@@ -130,7 +130,7 @@
         "BARROW_TEST_SHARD=13/16 pnpm run test:api",
         "pnpm exec rer build --site",
         "node --test tests/site.test.mjs",
-        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-credit-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/credit-payments.test.mjs tests/journeys/credit-policy.test.mjs tests/journeys/deposits.test.mjs",
+        "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-credit-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/credit-payments.test.mjs tests/journeys/credit-policy.test.mjs tests/journeys/deposits.test.mjs tests/journeys/net-terms-checkout.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-prebook-screens timeout 1200 node --test --test-concurrency=1 --test-name-pattern='buyer books a spring season' tests/journeys/confirmations.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-accessibility-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/buyer-accessibility.test.mjs",
         "BARROW_JOURNEY_EVIDENCE=/tmp/barrow-connector-screens timeout 1200 node --test --test-concurrency=1 tests/journeys/connector-review.test.mjs tests/journeys/delta-cutover.test.mjs",

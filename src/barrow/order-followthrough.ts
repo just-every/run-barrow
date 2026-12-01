@@ -31,7 +31,7 @@ export async function orderStock(env: Bindings, order: Order, at: Date, state?: 
 /** Reconciled with AUTO-005 only on a person's explicit refresh. */
 export async function orderExceptionSources(env: Bindings, at: Date) {
  const rows = await env.DB.prepare('SELECT value_json,revision FROM bw_orders').all<{ value_json: string; revision: string }>()
- const orders = rows.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as Order).filter(order => order.approvedAt && !order.prebook)
+ const orders = rows.results.map(row => ({ ...JSON.parse(row.value_json), revision: row.revision }) as Order).filter(order => (order.approvedAt||order.checkout) && !order.prebook)
  const candidates: FollowupSource[] = [], resolved = new Map<string, string>()
  let state: any
  try { if (orders.some(order => order.pierOrderId)) state = await pierState(env) } catch { /* Missing authority never proves resolution. */ }

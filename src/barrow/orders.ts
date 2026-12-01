@@ -3,7 +3,7 @@ import { preparePrebook, prebookAdmission, prebookWindowCommand, prebookCommissi
 import { digest } from './access'
 import { sellThroughReview, sellThroughDate, sellThroughBuyer, sellThroughOutcomes, type SellThroughAcceptance } from './sell-through'
 import { applyPromotions, promotionSettings } from './promotions'
-import { admitCredit, creditPolicy, creditSignature, assertCreditSignature } from './credit-policy'
+import { admitCredit, creditPolicy, creditPolicyGuard, creditSignature, assertCreditSignature } from './credit-policy'
 import { resolveBuyingProfile, orderBuyingProfile, buyingOrderGuards } from './buying-profiles'
 import { deltaEntryGuard, deltaMutationGuard } from './imports/delta-entry'
 import { linkedReplacementGuard } from './proposal-approval'
@@ -54,12 +54,15 @@ async function approvalEffects(env:Bindings,order:Order,action:string) {
 async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1PreparedStatement[]=[],reason?:string,changes?:LineChange[]) {
  const previousOrder=await readOrder(env.DB,actor,order.id)
  const previous=order.revision,next=crypto.randomUUID(); order={...order,revision:next}
- const confirmations = ['order.submitted','order.submitted-release','order.company-approved','order.approved','order.revised'].includes(action) ? await confirmationStatements(env.DB,actor,order,action==='order.approved'?'accepted':action==='order.revised'?'revised':'submitted',changes) : []
- await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...(['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]),...(['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]),...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
+ const accepted = action==='order.approved'||action==='order.reserved'&&Boolean(order.checkout)
+ const confirmations = accepted||['order.submitted','order.submitted-release','order.company-approved','order.revised'].includes(action) ? await confirmationStatements(env.DB,actor,order,accepted?'accepted':action==='order.revised'?'revised':'submitted',changes) : []
+ const placing=action==='order.checkout-requested'
+ await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(placing||['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...(placing||['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]),...(placing||['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]),...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
   'order.submitted':'Buyer submitted the prepared commercial snapshot for supplier review.',
   'order.document-attached':'Attached the supporting PO document to the draft.',
   'order.submitted-release':'Submitted as an explicitly authorized numbered release of a PO already on order.',
   'order.approved':'Supplier approved the submitted revision for stock reservation.',
+  'order.checkout-requested':'Buyer placed the reviewed net-terms order under the account credit policy. Pier acknowledgment is pending.',
   'order.reserved':'Pier acknowledged reservation of every requested unit.',
   'order.shortfall':'Pier acknowledged a stock shortfall; invoicing remains blocked.',
   'order.release-requested':'Supplier cancelled the order; its Pier stock release is requested and the units stay unpromised until Pier confirms.',
@@ -83,8 +86,9 @@ async function recordReservation(env:Bindings,actor:Actor,order:Order,result:any
  const full=fullyReserved(result,order.lines)
  order={...order,pierOrderId:result.id,pierReference:result.reference,reservation:result.lines,status:full?'approved':'shortfall'}
  if(full && !order.invoice) {
-  const issuedAt=supplierDate(await now()),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
+  const at=await now(),issuedAt=supplierDate(at),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
   order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:due.toISOString().slice(0,10)}
+  if(order.checkout)order.approvedAt=at.toISOString()
  }
  return save(env,actor,order,full?'order.reserved':'order.shortfall')
 }
@@ -106,6 +110,45 @@ async function assertSameAddress(db:D1Database,order:Order) {
  if(!order.shipTo)return
  const row=await db.prepare('SELECT revision,archived FROM bw_locations WHERE id=?').bind(order.shipTo.id).first<{revision:string;archived:number}>()
  if(!row||row.archived||row.revision!==order.shipTo.revision)fail('ADDRESS_CHANGED','The ship-to address changed after this request was prepared. The purchaser must prepare a new draft.')
+}
+function checkoutAddressGuards(db:D1Database,order:Order) {
+ return [order.shipTo,order.billTo].flatMap(location=>location?[db.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_locations WHERE id=? AND account_id=? AND revision=? AND archived=0) THEN 1 ELSE 0 END').bind(location.id,order.accountId,location.revision)]:[])
+}
+async function checkoutPolicy(env:Bindings,order:Order) {
+ const policy=await creditPolicy(env.DB,order.accountId)
+ return policy?.selfService===true&&policy.currency===order.currency&&order.termsDays>0&&order.termsDays===policy.termsDays&&
+  !order.prebook&&!order.prebookRelease&&!order.quote&&!order.fromSubstitution&&!order.agentProposal ? policy : null
+}
+function checkoutBuyer(actor:Actor) {
+ requirePerson(actor)
+ if(supplier(actor))fail('BUYER_REQUIRED','Only the account buyer can place a self-service order.',403)
+}
+function checkoutDelivery(order:Order) {
+ return order.delivery&&order.delivery.totalCents!==null&&(order.delivery.kind==='pickup'||order.shipTo)
+}
+export async function checkoutReview(env:Bindings,actor:Actor,id:string) {
+ checkoutBuyer(actor)
+ const order=await readOrder(env.DB,actor,id)
+ await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
+ if(order.status!=='draft'||!await checkoutPolicy(env,order))return {mode:'supplier-review' as const}
+ try { await admitCredit(env,order) } catch(error) {
+  if(error instanceof Problem&&['CREDIT_HOLD','CREDIT_LIMIT','CREDIT_RELEASE_STALE'].includes(error.code))return {mode:'finance-review' as const,message:error.message}
+  throw error
+ }
+ if(!checkoutDelivery(order))return {mode:'delivery' as const}
+ const submission=await companySubmission(env,actor,order)
+ return {mode:submission.waiting?'company-approval' as const:'place' as const,revision:order.revision}
+}
+async function reserveCheckout(env:Bindings,actor:Actor,order:Order) {
+ if(order.status!=='reserving')return order
+ if(order.checkout?.restored)fail('RESTORED','Restored pending checkout cannot initiate a stock reservation.')
+ if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original Pier installation before reserving this order.')
+ const result=await reserveOrder(env,order.id,order.pierCustomerId,order.lines,promiseDate(order))
+ try { return await recordReservation(env,actor,order,result) } catch(error) {
+  const latest=await readOrder(env.DB,actor,order.id)
+  if(latest.checkout?.reviewRevision===order.checkout?.reviewRevision&&latest.pierOrderId===result.id)return latest
+  throw error
+ }
 }
 async function assertCurrentPricing(env:Bindings,actor:Actor,selected:Account,order:Order,submission=false) {
  // PRI-007: read current Pier at every admission. Submission revalidates the whole cart;
@@ -172,7 +215,9 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   return save(env,actor,{...order,sellThrough:{...order.sellThrough,contact:{nextContactDate,reviewedBy:actor.id,reviewedAt:at.toISOString()}}},'sellthrough.contact-reviewed',[],`Rep reviewed next contact on ${nextContactDate}; zero messages sent and no purchase executed.`)
  }
 
- if(['order.submit','order.attach','shipping.select','order.revise'].includes(type))await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
+ const placing=type==='order.checkout'
+ if(placing)checkoutBuyer(actor)
+ if(placing||['order.submit','order.attach','shipping.select','order.revise'].includes(type))await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
  if(type==='prebook.release'||type==='prebook.delay')return prebookWindowCommand(env,actor,type,p,order)
  if(type==='order.company-approve') {
   if(order.status!=='awaiting-company-approval')fail('COMPANY_APPROVAL','This order is not awaiting company approval.')
@@ -217,9 +262,22 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   const delivery=await selectDelivery(env,context,p)
   return save(env,actor,{...order,delivery,totalCents:deliveryTotal(order.lines,delivery)},'shipping.selected',[],'Selected delivery for review; buyer acceptance is still required at submission.')
  }
- if(type==='order.submit') {
+ if(type==='order.submit'||placing) {
+  if(placing&&order.status!=='draft') {
+   if(!order.checkout||order.checkout.reviewRevision!==p.revision||order.submittedBy!==actor.id)fail('CHECKOUT_CHANGED','Review the current order before placing it.')
+   return reserveCheckout(env,actor,order)
+  }
   if(order.campaign)await (await import('./campaigns')).campaignRecipient(env,actor,order.campaign.deliveryId)
   if(order.status!=='draft') return order
+  if((placing||p.revision!==undefined)&&p.revision!==order.revision)fail('CHECKOUT_CHANGED','The draft changed. Review the current order before continuing.')
+  const policy=placing?await checkoutPolicy(env,order):null
+  if(placing) {
+   if(!policy)fail('CHECKOUT_POLICY','This order requires supplier review under the current net-terms policy.')
+   if(!checkoutDelivery(order))fail('CHECKOUT_DELIVERY','Select a priced delivery option and confirm the delivery address or pickup before placing the order.')
+   if(p.netTermsAcknowledged!==true)fail('CHECKOUT_ACCEPTANCE','Review and accept the net terms and total before placing the order.')
+   await assertSameAddress(env.DB,order)
+   if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original Pier installation before placing this order.')
+  }
   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
   requireActiveAccount(selected)
   if(selected.revision!==order.accountRevision) fail('PRICE_CHANGED','The price list or terms changed. Prepare a new draft for review.')
@@ -234,7 +292,21 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   const delivery=await acceptDelivery(env,actor,{currency:order.currency??'AUD',account:selected,lines:order.lines,shipTo:order.shipTo,quotes:order.freightQuotes},order.delivery,p.deliveryAcknowledged)
   const at=(await now()).toISOString(),release=await purchaseRelease(env.DB,actor,order,p.release,at),terms=await termsAtSubmission(env,actor,selected,order.id,p.termsAcceptance,at)
   const submission=await companySubmission(env,actor,{...order,delivery,totalCents:deliveryTotal(order.lines,delivery),status:'submitted',submittedBy:actor.id,...(release.poRelease?{poRelease:release.poRelease}:{}),...(terms.acceptance?{termsAcceptance:terms.acceptance}:{})})
-  return save(env,actor,submission.order,submission.waiting?'order.company-approval-requested':release.poRelease?'order.submitted-release':'order.submitted',[...prebookGuards,submission.guard,activeAccountGuard(env.DB,selected),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements],terms.acceptance?`Buyer submitted the prepared commercial snapshot for supplier review, with sales terms "${terms.acceptance.series}" version ${terms.acceptance.version} accepted (${terms.acceptance.how==='buyer'?'buyer acceptance in the portal':'on-device signature captured by supplier staff'}).`:undefined)
+  const guards=[...prebookGuards,submission.guard,...(submission.routeGuard?[submission.routeGuard]:[]),activeAccountGuard(env.DB,selected),shippingGuard(env.DB,delivery),release.guard,terms.guard,...terms.statements]
+  if(policy) {
+   if(submission.waiting)fail('CHECKOUT_APPROVAL','Request the company’s outstanding approval before this order can proceed.')
+   const commissions=await commissionSnapshot(env.DB,selected,submission.order,at)
+   const checkout={reviewRevision:order.revision,policyRevision:policy.revision,requestedAt:at}
+   try {
+    order=await save(env,actor,{...submission.order,status:'reserving',checkout},'order.checkout-requested',[...guards,creditPolicyGuard(env.DB,order.accountId,policy),...checkoutAddressGuards(env.DB,order),commissions.guard,env.DB.prepare('INSERT INTO bw_order_commissions(order_id,value_json) VALUES(?,?)').bind(order.id,JSON.stringify(commissions.snapshot))])
+   } catch(error) {
+    const latest=await readOrder(env.DB,actor,order.id)
+    if(latest.checkout?.reviewRevision!==p.revision||latest.submittedBy!==actor.id)throw error
+    order=latest
+   }
+   return reserveCheckout(env,actor,order)
+  }
+  return save(env,actor,submission.order,submission.waiting?'order.company-approval-requested':release.poRelease?'order.submitted-release':'order.submitted',guards,terms.acceptance?`Buyer submitted the prepared commercial snapshot for supplier review, with sales terms "${terms.acceptance.series}" version ${terms.acceptance.version} accepted (${terms.acceptance.how==='buyer'?'buyer acceptance in the portal':'on-device signature captured by supplier staff'}).`:undefined)
  }
  if(type==='order.revise') {
   if(order.prebook||order.prebookRelease)fail('PREBOOK_IMMUTABLE','Seasonal commitments and their fixed release lines cannot be revised through the immediate-order door.')
@@ -262,6 +334,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
    if(original.status!=='cancelled'||!original.release?.confirmedAt||offer?.status!=='accepted'||offer.replacementId!==order.id)fail('SUBSTITUTION_RELEASE','Confirm the original stock release before reserving the accepted replacement.')
   }
   if(order.status==='approved'||order.status==='shortfall') return order
+  if(order.checkout&&order.status==='reserving')return reserveCheckout(env,actor,order)
   if(order.prebookRelease)await prebookWarehouseAdmission(env,await account(env.DB,actor,order.accountId))
   if(order.status==='submitted') {
    const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected

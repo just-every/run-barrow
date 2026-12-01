@@ -1,0 +1,180 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium, expect } from '@playwright/test';
+import { installation, stock, accountValue } from '../api/harness.mjs';
+import pierEdge from '../agent-door/pier-edge.mjs';
+import { captureWidths, signedContext } from './browser-helpers.mjs';
+
+async function checkoutStock(t) {
+ // The normal journey uses real, pinned Pier. The existing boundary fixture can
+ // also run the Barrow browser flow when that test dependency is unavailable.
+ if (process.env.BARROW_CHECKOUT_PIER_EDGE === '1') {
+  const origin = 'https://pier.example.test', cookie = 'pier=synthetic-checkout';
+  const forward = request => pierEdge.fetch(request, { fixture: { cookie } });
+  return { origin, cookie, forward, otherId: 'custody-review', value: {
+   ...accountValue('juniper'), prices: [{ sku: 'LINEN', unitCents: 6500, minQty: 2 }],
+  }, state: async () => (await forward(new Request(origin + '/api/pier/state', { headers: { cookie, origin } }))).json() };
+ }
+ const pier = await installation({ pier: true });
+ t.after(() => pier.close());
+ const { customer } = await stock(pier);
+ const other = await pier.command('party.save', { name: 'Birch Stores', kind: 'customer' });
+ return { origin: pier.origin, cookie: pier.cookie, otherId: other.id, value: accountValue(customer.id), state: () => pier.api('/api/pier/state'),
+  forward: async request => pier.raw(new URL(request.url).pathname, {
+   method: request.method, headers: { cookie: request.headers.get('cookie'), origin: request.headers.get('origin'), 'content-type': 'application/json' },
+   ...(request.method === 'POST' ? { body: await request.text() } : {}),
+  }) };
+}
+
+test('buyer reviews net terms and recovers one Pier reservation; company approval and a finance hold reserve nothing', async t => {
+ const pier = await checkoutStock(t);
+ let loseResponse = true;
+ const reservationCommands = [];
+ const h = await installation({ built: true, https: true, bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie }, async networkEdge(request) {
+  if (new URL(request.url).origin !== pier.origin) return;
+  const body = request.method === 'POST' ? await request.clone().json() : undefined;
+  const response = await pier.forward(request);
+  if (body?.type !== 'order.create') return response;
+  reservationCommands.push(body.commandId);
+  if (loseResponse && response.ok) {
+   loseResponse = false;
+   return new Response(null, { status: 503 });
+  }
+  return response;
+ } });
+ t.after(() => h.close());
+ await h.command('account.save', { id: 'cedar', value: pier.value });
+ await h.command('account.save', { id: 'birch', value: { ...pier.value, pierCustomerId: pier.otherId, name: 'Birch Stores', email: 'birch@example.test' } });
+ const buyer = { as: await h.signIn('buyer@example.test') }, other = { as: await h.signIn('birch@example.test') };
+ const shipTo = await h.command('location.save', { accountId: 'cedar', kind: 'ship-to', value: { name: 'Main shop', line1: '25 Broadway', city: 'New York', state: 'NY', zip: '10004' } });
+ await h.command('shipping.settings', { revision: null, methods: [{
+  id: 'parcel', name: 'Shop delivery', kind: 'parcel', accountIds: ['cedar'], states: ['NY'], warehouses: [], minCents: 0, maxCents: null,
+  baseCents: 1500, handlingCents: 250, freeOverCents: null, transitMinDays: 2, transitMaxDays: 5, quoteRequired: false,
+ }] });
+ const prepare = (reference, quantity = 2) => h.command('order.prepare', {
+  accountId: 'cedar', shipToId: shipTo.id, reference, lines: [{ sku: pier.value.prices[0].sku, quantity }],
+ }, buyer);
+ const reviewPath = order => `/api/barrow/orders/${order.id}/checkout`;
+ const read = order => h.api(`/api/barrow/orders/${order.id}`, undefined, buyer);
+ const checkout = order => ({ orderId: order.id, revision: order.revision, netTermsAcknowledged: true, deliveryAcknowledged: true });
+ const before = await prepare('Before opt-in');
+ assert.equal((await h.api(reviewPath(before), undefined, buyer)).mode, 'supplier-review');
+ assert.equal((await h.command('order.checkout', checkout(before), { ...buyer, status: 409 })).error.code, 'CHECKOUT_POLICY');
+ const policyInput = { accountId: 'cedar', revision: null, currency: 'USD', limitCents: 200000, termsDays: 30, reason: 'Approved this company for self-service net-30 purchases.' };
+ await h.command('credit-policy.save', { ...policyInput, selfService: true }, { ...buyer, status: 403 });
+
+ const browser = await chromium.launch({ headless: true, ...(process.env.BARROW_CHROMIUM_PATH ? { executablePath: process.env.BARROW_CHROMIUM_PATH } : {}), args: ['--no-sandbox', '--use-mock-keychain', '--password-store=basic'] });
+ t.after(() => browser.close());
+ const ownerContext = await signedContext(browser, h), buyerContext = await signedContext(browser, h, buyer.as);
+ t.after(() => ownerContext.close()); t.after(() => buyerContext.close());
+ const owner = await ownerContext.newPage(), page = await buyerContext.newPage();
+ await owner.goto(h.origin + '/app');
+ if (new URL(owner.url()).pathname === '/setup') {
+  await owner.getByLabel('Your name').fill('Supplier owner');
+  await owner.getByRole('checkbox').check();
+  await owner.getByRole('button', { name: 'Finish setup', exact: true }).click();
+ }
+ await owner.getByRole('button', { name: 'Data', exact: true }).click();
+ const settings = owner.getByRole('region', { name: 'Credit settings', exact: true });
+ await settings.getByLabel('Trade account', { exact: true }).selectOption('cedar');
+ await settings.getByText('Terms and credit limit', { exact: true }).click();
+ await settings.getByLabel('Credit limit cents', { exact: true }).fill(String(policyInput.limitCents));
+ await settings.getByLabel('Net terms days', { exact: true }).fill('30');
+ await settings.getByLabel('Allow self-service net-terms checkout for this account').check();
+ await settings.getByLabel('Decision reason', { exact: true }).fill(policyInput.reason);
+ await settings.getByRole('button', { name: 'Save credit settings', exact: true }).click();
+ await expect(settings).toContainText('Credit decision recorded.');
+
+ const draft = await prepare('Eligible checkout'), waiting = await prepare('Approval needed', 3), held = await prepare('Held checkout');
+ assert.equal((await h.request(reviewPath(draft), other)).status, 404);
+ assert.equal((await h.command('order.checkout', checkout(draft), { ...other, status: 404 })).error.code, 'NOT_FOUND');
+ assert.equal((await h.command('order.checkout', checkout(draft), { status: 403 })).error.code, 'BUYER_REQUIRED');
+ assert.equal((await h.api(reviewPath(draft), undefined, buyer)).mode, 'delivery');
+
+ await page.goto(h.origin + '/app');
+ await page.getByRole('button', { name: 'Orders', exact: true }).click();
+ const card = order => page.locator('article.br-order').filter({ hasText: `Reference: ${order.reference}` });
+ async function chooseDelivery(order) {
+  const target = card(order);
+  await target.getByRole('radio', { name: /Shop delivery/ }).check();
+  await target.getByRole('button', { name: 'Use this delivery option' }).click();
+  await target.getByLabel(/I accept Shop delivery/).check();
+  return read(order);
+ }
+ const selected = await chooseDelivery(draft);
+ const order = card(draft);
+ assert.equal((await h.command('order.checkout', checkout(draft), { ...buyer, status: 409 })).error.code, 'CHECKOUT_CHANGED');
+ assert.equal((await h.command('order.checkout', { ...checkout(selected), netTermsAcknowledged: false }, { ...buyer, status: 409 })).error.code, 'CHECKOUT_ACCEPTANCE');
+ assert.equal((await h.command('order.checkout', { ...checkout(selected), deliveryAcknowledged: false }, { ...buyer, status: 409 })).error.code, 'SHIPPING_ACCEPTANCE');
+ await order.getByRole('button', { name: 'Review net-terms checkout' }).click();
+ const review = order.getByRole('region', { name: 'Net-terms checkout' });
+ await expect(review).toContainText('Ship to Main shop, 25 Broadway');
+ await expect(review).toContainText('USD 147.50 before tax, including USD 17.50 for delivery and handling');
+ await expect(order.getByRole('region', { name: 'Order delivery' })).toContainText('delivery + USD 2.50 handling');
+ const place = review.getByRole('button', { name: 'Place order on net terms' });
+ await expect(place).toBeDisabled();
+ await review.getByLabel(/I accept Net 30 payment terms/).check();
+ await captureWidths(page, 'net-terms-review');
+ await place.click();
+
+ await expect(order.getByText('reserving', { exact: true })).toBeVisible();
+ await expect(order.getByText('Checkout is recorded. Pier has yet to confirm stock for this order.')).toBeVisible();
+ assert.equal((await pier.state()).orders.length, 1);
+ assert.equal((await read(draft)).invoice, undefined);
+ const confirmations = () => h.api(`/api/barrow/orders/${draft.id}/confirmations`, undefined, buyer);
+ assert.deepEqual((await confirmations()).confirmations, []);
+ await order.getByRole('button', { name: 'Retry checkout' }).click();
+ await expect(order.getByText('approved', { exact: true })).toBeVisible();
+ await expect(order.getByRole('link', { name: 'Download invoice CSV' })).toBeVisible();
+ const accepted = await read(draft);
+ assert.equal(accepted.termsDays, 30);
+ assert.equal(accepted.totalCents, 14750);
+ assert.equal((Date.parse(accepted.invoice.dueAt) - Date.parse(accepted.invoice.issuedAt)) / 86400000, 30);
+ const replay = await h.command('order.checkout', checkout(selected), buyer);
+ assert.equal(replay.revision, accepted.revision);
+ assert.deepEqual(reservationCommands, [`barrow-${draft.id}`, `barrow-${draft.id}`]);
+ const reserved = (await pier.state()).orders;
+ assert.equal(reserved.length, 1);
+ assert.equal(reserved[0].id, accepted.pierOrderId);
+ assert.deepEqual(reserved[0].lines.map(line => line.reserved), ['2']);
+ assert.deepEqual((await confirmations()).confirmations.map(record => record.stage), ['accepted']);
+
+ const approverEmail = 'purchasing-lead@example.test';
+ await h.command('company.invite', { accountId: 'cedar', email: approverEmail, name: 'Purchasing lead',
+  policy: { rights: ['approver'], locations: 'all', perOrderLimitCents: 0, approvalLimitCents: 200000 }, reason: 'Assign a separate company approver.' }, buyer);
+ const approver = { as: await h.signIn(approverEmail, 'existing') };
+ const invitation = h.mail.requests.findLast(row => row.message.subject === 'Your company buyer invitation' && row.message.to.includes(approverEmail)).message;
+ const invitationLink = new URL(invitation.text.match(/https?:\/\/[^\s<>]+\/app\?[^\s<>]+/)[0]);
+ await h.command('company.accept', { invitationId: invitationLink.searchParams.get('companyInvitation'), token: invitationLink.searchParams.get('companyToken') }, approver);
+ const approverId = (await h.api('/api/barrow/state', undefined, approver)).actor.id;
+ await h.command('company.route.save', { accountId: 'cedar', revision: null, rules: [{
+  id: 'large', name: 'Large purchases', locations: 'all', aboveCents: 20000, steps: [{ label: 'Company review', approvers: [approverId] }],
+ }], reason: 'Review larger purchases before requesting supplier approval.' }, buyer);
+ const needsApproval = await chooseDelivery(waiting);
+ assert.equal((await h.command('order.checkout', checkout(needsApproval), { ...buyer, status: 409 })).error.code, 'CHECKOUT_APPROVAL');
+ const approvalCard = card(waiting);
+ await approvalCard.getByRole('button', { name: 'Review net-terms checkout' }).click();
+ await approvalCard.getByRole('button', { name: 'Request company approval' }).click();
+ await expect(approvalCard.getByText('awaiting-company-approval', { exact: true })).toBeVisible();
+ await expect(approvalCard.locator('[data-approval-status]')).toContainText('Company review');
+ await expect(approvalCard.locator('[data-approval-status]')).toContainText('Purchasing lead');
+ await expect(approvalCard.getByRole('button', { name: 'Approve company purchase' })).toHaveCount(0);
+ assert.equal((await pier.state()).orders.length, 1);
+
+ const heldSelected = await chooseDelivery(held);
+ const policy = await h.api('/api/barrow/account-credit?accountId=cedar');
+ const ownerId = (await h.api('/api/barrow/state')).actor.id;
+ await h.command('credit-policy.hold', { accountId: 'cedar', revision: policy.revision, kind: 'manual', expiresAt: '2099-12-31T12:00:00Z', ownerId, reason: 'Finance needs to review this account before new orders.' });
+ assert.equal((await h.command('order.checkout', checkout(heldSelected), { ...buyer, status: 409 })).error.code, 'CREDIT_HOLD');
+ await page.setViewportSize({ width: 390, height: 1000 });
+ const heldCard = card(held);
+ await heldCard.getByRole('button', { name: 'Review net-terms checkout' }).click();
+ await expect(heldCard.getByRole('region', { name: 'Net-terms checkout' })).toContainText('Credit hold');
+ await expect(heldCard.getByRole('button', { name: 'Place order on net terms' })).toHaveCount(0);
+ await heldCard.getByRole('button', { name: 'Request finance review' }).click();
+ await expect(heldCard.getByRole('button', { name: 'Finance review requested' })).toBeVisible();
+ assert.equal((await read(held)).status, 'draft');
+ assert.equal((await pier.state()).orders.length, 1);
+ assert.equal(reservationCommands.length, 2);
+ await captureWidths(page, 'net-terms-credit-hold');
+});

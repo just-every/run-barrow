@@ -24,9 +24,12 @@ export function orderNoticeStatements(db:D1Database,order:Order,fact:Fact):D1Pre
 const stock = (order:Order) => ({status:order.status,lines:(Array.isArray(order.reservation)?order.reservation:[]).map((line:any)=>({itemId:line.itemId,reserved:line.reserved,backorder:line.backorder})).sort((a:{itemId:string},b:{itemId:string})=>a.itemId.localeCompare(b.itemId))??[]})
 export async function nativeOrderNoticeStatements(db:D1Database,order:Order,action:string,previous:Order) {
  const at=(await now()).toISOString()
- if(action==='order.approved')return orderNoticeStatements(db,order,{kind:'accepted',sourceId:order.id,sourceRevision:order.revision,sourceOrigin:'Barrow',details:{acceptedAt:order.approvedAt},at})
- if(['order.reserved','order.shortfall'].includes(action)&&JSON.stringify(stock(previous))!==JSON.stringify(stock(order)))return orderNoticeStatements(db,order,{kind:'stock',sourceId:order.id,sourceRevision:order.revision,sourceOrigin:'Barrow',details:stock(order),at})
- return []
+ const accepted=action==='order.approved'||action==='order.reserved'&&Boolean(order.checkout)
+ const changedStock=['order.reserved','order.shortfall'].includes(action)&&JSON.stringify(stock(previous))!==JSON.stringify(stock(order))
+ return [
+  ...(accepted?orderNoticeStatements(db,order,{kind:'accepted',sourceId:order.id,sourceRevision:order.revision,sourceOrigin:'Barrow',details:{acceptedAt:order.approvedAt},at}):[]),
+  ...(changedStock?orderNoticeStatements(db,order,{kind:'stock',sourceId:order.id,sourceRevision:order.revision,sourceOrigin:'Barrow',details:stock(order),at}):[]),
+ ]
 }
 function person(actor:Actor){requirePerson(actor);if(actor.staff?.role==='analyst')fail('FORBIDDEN','This role does not read orders.',403)}
 async function entitled(env:Bindings,actor:Actor,id:string,kind?:OrderNoticeKind) {
