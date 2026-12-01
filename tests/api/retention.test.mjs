@@ -157,9 +157,14 @@ test('independent erasure journal reapplies after D1 rewind and old archive impo
  const h=await installation();t.after(()=>h.close());const f=await orderedAccountFixture(h);await verifiedRequest(h);
  const shipTo=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:f.live.value},f.buyer);
  const certificate=await h.command('resale-certificate.register',{accountId:'cedar',reference:'SC-4471',state:'SC',effectiveOn:'2026-11-01',expiresOn:'2027-11-01',shipToIds:[shipTo.id]},f.buyer);
+ const approved=await h.command('resale-certificate.review',{accountId:'cedar',id:certificate.id,revision:certificate.revision,decision:'approved',reason:'Reviewed the Columbia certificate.'});
  const archivedCard=await historicalCard(h,{id:'archived-personal-card',accountId:'cedar',orderId:'cedar-recent',at:'2016-02-29T12:34:56.789Z'});
  const before=await archive(h);
- assert.ok(before.some(part=>part.items?.some(item=>item.table==='bw_resale_certificates'&&item.row.id===certificate.id)));
+ const certificateRows=bundle=>bundle.flatMap(part=>part.items??[]).filter(item=>item.table==='bw_resale_certificates');
+ assert.equal(certificateRows(before).length,1);
+ const unchanged=await installation();t.after(()=>unchanged.close());await restore(unchanged,before);
+ assert.deepEqual((await unchanged.api('/api/barrow/resale-certificates?accountId=cedar')).certificates,[approved]);
+ assert.deepEqual(certificateRows(await archive(unchanged)),certificateRows(before));
  // The old archive predates the card event. Replaying the erasure receipt must
  // retain the financial floor the owner actually reviewed, even on that copy.
  const laterCard=await historicalCard(h,{id:'later-financial-event',accountId:'cedar',orderId:'cedar-expired',at:'2024-02-29T12:34:56.789Z'});

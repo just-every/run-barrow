@@ -1,4 +1,5 @@
 import test from 'node:test';
+import assert from 'node:assert/strict';
 import { chromium, expect } from '@playwright/test';
 import { accountValue, installation } from '../api/harness.mjs';
 import { signedContext } from './browser-helpers.mjs';
@@ -9,6 +10,8 @@ test('TAX-003: buyer registers a certificate, staff approves it, and Orders open
  const account = await h.command('account.save', { id: 'cedar', value: accountValue('cedar-pier') });
  const buyer = { as: await h.signIn('buyer@example.test') };
  const location = await h.command('location.save', { accountId: account.id, kind: 'ship-to', value: { name: 'Brooklyn', state: 'NY', zip: '11201', city: 'Brooklyn', line1: '1 Main Street' } }, buyer);
+ const albany = await h.command('location.save', { accountId: account.id, kind: 'ship-to', value: { name: 'Albany', state: 'NY', zip: '12207', city: 'Albany', line1: '2 Main Street' } }, buyer);
+ const buffalo = await h.command('location.save', { accountId: account.id, kind: 'ship-to', value: { name: 'Buffalo', state: 'NY', zip: '14201', city: 'Buffalo', line1: '3 Main Street' } }, buyer);
  const { actor } = await h.api('/api/barrow/state', undefined, buyer);
  const order = {
   id: 'brooklyn-order', revision: 'original-order', accountId: account.id, accountRevision: account.revision,
@@ -32,6 +35,8 @@ test('TAX-003: buyer registers a certificate, staff approves it, and Orders open
  await form.getByLabel('Effective date').fill('2026-11-01');
  await form.getByLabel('Expiry date').fill('2026-11-04');
  await form.getByRole('checkbox', { name: 'Brooklyn' }).check();
+ await form.getByRole('checkbox', { name: 'Albany' }).check();
+ await form.getByRole('checkbox', { name: 'Buffalo' }).check();
  await form.getByRole('button', { name: 'Register for review' }).click();
  await expect(register.getByText('Awaiting supplier review', { exact: true })).toBeVisible();
 
@@ -48,6 +53,7 @@ test('TAX-003: buyer registers a certificate, staff approves it, and Orders open
  await review.getByLabel('Review reason').fill('Supplier reviewed the Brooklyn certificate.');
  await review.getByRole('button', { name: 'Record review', exact: true }).click();
  await expect(review.getByText('Approved · expired', { exact: true })).toBeVisible();
+ await h.command('location.archive', { accountId: account.id, id: buffalo.id, revision: buffalo.revision }, buyer);
 
  await buyerPage.reload();
  await buyerPage.getByRole('button', { name: 'Orders', exact: true }).click();
@@ -58,6 +64,8 @@ test('TAX-003: buyer registers a certificate, staff approves it, and Orders open
  await expect(renewal.getByLabel('Certificate reference')).toHaveValue('NY-4471');
  await expect(renewal.getByLabel('Certificate state')).toHaveValue('NY');
  await expect(renewal.getByRole('checkbox', { name: 'Brooklyn' })).toBeChecked();
+ await expect(renewal.getByRole('checkbox', { name: 'Albany' })).toBeChecked();
+ await expect(renewal.getByRole('checkbox', { name: 'Buffalo' })).toHaveCount(0);
  await expect(renewal.getByLabel('Effective date')).toHaveValue('');
  await expect(renewal.getByLabel('Effective date')).toBeFocused();
  await expect(renewal.getByLabel('Expiry date')).toHaveValue('');
@@ -66,4 +74,6 @@ test('TAX-003: buyer registers a certificate, staff approves it, and Orders open
  await renewal.getByRole('button', { name: 'Submit renewal for review' }).click();
  await expect(orderCard).toContainText('Certificate NY-4471 is awaiting supplier review');
  await expect(orderCard.getByRole('button', { name: 'Renew resale certificate', exact: true })).toHaveCount(0);
+ const { certificates } = await h.api('/api/barrow/resale-certificates?accountId=cedar', undefined, buyer);
+ assert.deepEqual(new Set(certificates.find(certificate => certificate.status === 'pending').shipToIds), new Set([location.id, albany.id]));
 });

@@ -255,7 +255,7 @@ export function BarrowApp() {
           {activeTab === 'Orders' && (legacySupplier||staffSelling||!staff&&purchasing) && <Quotes canApproveDiscount={legacySupplier||staff?.role==='sales-manager'} discountLimitCents={staff?.discountLimitCents} canQuoteDelivery={legacySupplier||staff?.role==='sales-manager'} canPurchase={legacySupplier||staffSelling||Boolean(state.actor.company?.rights.includes('purchaser'))} supplier={supplier} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} renewal={certificateRenewal} />}
-          {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} />}
+          {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} resaleCertificates={companyAdmin} />}
           {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance />}</>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <StorefrontSettings value={branding} onSaved={reload}/>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <><QboSettings accounts={state.accounts}/><XeroSettings accounts={state.accounts}/></>}

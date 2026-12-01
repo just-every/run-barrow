@@ -104,7 +104,7 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
       const moved = order.status==='draft' && history?.accountRevisions[order.accountId] !== order.accountRevision, units = order.lines.reduce((sum, line) => sum + Number(line.baseQuantity??line.quantity), 0)
       const coverage = history?.resaleCoverage?.[order.id], shipTo = order.shipTo, state = shipTo?.state
       const renew = coverage?.status === 'expired' && shipTo && state && onRenewCertificate
-        ? () => onRenewCertificate({ accountId: order.accountId, reference: coverage.reference, state, shipToId: shipTo.id })
+        ? () => onRenewCertificate({ accountId: order.accountId, certificateId: coverage.certificateId })
         : undefined
       return <article key={order.id} className={`br-card br-order${moved ? ' br-order-moved' : ''}`}>
         <div className="br-order-main">

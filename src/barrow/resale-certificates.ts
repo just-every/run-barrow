@@ -10,7 +10,7 @@ type CertificateRow = {
  review_status: 'pending' | 'approved' | 'declined'; reviewed_by: string | null; reviewed_at: string | null; review_reason: string | null
 }
 const certificate = (row: CertificateRow) => ({
- id: row.id, reference: row.reference, state: row.state, effectiveOn: row.effective_on, expiresOn: row.expires_on,
+ id: row.id, accountId: row.account_id, reference: row.reference, state: row.state, effectiveOn: row.effective_on, expiresOn: row.expires_on,
  shipToIds: JSON.parse(row.ship_to_ids) as string[], revision: row.revision, status: row.review_status,
  registeredBy: row.registered_by, registeredAt: row.registered_at,
  review: row.reviewed_at ? { by: row.reviewed_by!, at: row.reviewed_at, reason: row.review_reason! } : null,
@@ -18,7 +18,7 @@ const certificate = (row: CertificateRow) => ({
 export type ResaleCertificate = ReturnType<typeof certificate>
 export type ResaleCoverage =
  | { status: 'uncovered'; asOf: string }
- | { status: 'covered' | 'expired' | 'pending' | 'not-yet-effective'; asOf: string; reference: string; effectiveOn: string; expiresOn: string }
+ | { status: 'covered' | 'expired' | 'pending' | 'not-yet-effective'; asOf: string; certificateId: string; reference: string; effectiveOn: string; expiresOn: string }
 
 const canReviewResaleCertificates = (actor: Actor) => ['owner', 'admin'].includes(actor.role)
 
@@ -30,10 +30,16 @@ async function registerAccess(db: D1Database, actor: Actor, accountId: unknown) 
  return { selected, member }
 }
 
+export async function resaleCertificatesForAccounts(db: D1Database, accountIds: string[]) {
+ if (!accountIds.length) return []
+ const { results } = await db.prepare('SELECT * FROM bw_resale_certificates WHERE account_id IN (SELECT value FROM json_each(?)) ORDER BY rowid DESC')
+  .bind(JSON.stringify(accountIds)).all<CertificateRow>()
+ return results.map(certificate)
+}
+
 export async function readResaleCertificates(db: D1Database, actor: Actor, accountId: string) {
  const { selected } = await registerAccess(db, actor, accountId)
- const { results } = await db.prepare('SELECT * FROM bw_resale_certificates WHERE account_id=? ORDER BY rowid DESC').bind(selected.id).all<CertificateRow>()
- return { certificates: results.map(certificate), asOf: supplierDate(await now()) }
+ return { certificates: await resaleCertificatesForAccounts(db, [selected.id]), asOf: supplierDate(await now()) }
 }
 
 function validityDate(value: unknown, label: string) {
@@ -103,7 +109,7 @@ export async function orderResaleCoverage(db: D1Database, orders: Order[]): Prom
  if (!places.length) return {}
  const asOf = supplierDate(await now())
  const { results } = await db.prepare(`WITH candidates AS (
-  SELECT json_extract(w.value,'$.orderId') AS order_id, c.reference, c.effective_on, c.expires_on,
+  SELECT json_extract(w.value,'$.orderId') AS order_id, c.id, c.reference, c.effective_on, c.expires_on,
    CASE WHEN c.review_status='pending' THEN 2 WHEN c.effective_on>?2 THEN 3 WHEN c.expires_on<?2 THEN 4 ELSE 1 END AS priority,
    c.rowid AS position
   FROM json_each(?1) w
@@ -114,10 +120,10 @@ export async function orderResaleCoverage(db: D1Database, orders: Order[]): Prom
   WHERE c.review_status='approved' OR (c.review_status='pending' AND c.expires_on>=?2)
  ), ranked AS (
   SELECT *, row_number() OVER(PARTITION BY order_id ORDER BY priority, expires_on DESC, position DESC) AS rank FROM candidates
- ) SELECT order_id, reference, effective_on, expires_on, priority FROM ranked WHERE rank=1`)
- .bind(JSON.stringify(places), asOf).all<{ order_id: string; reference: string; effective_on: string; expires_on: string; priority: 1 | 2 | 3 | 4 }>()
+ ) SELECT order_id, id, reference, effective_on, expires_on, priority FROM ranked WHERE rank=1`)
+ .bind(JSON.stringify(places), asOf).all<{ order_id: string; id: string; reference: string; effective_on: string; expires_on: string; priority: 1 | 2 | 3 | 4 }>()
  for (const { orderId } of places) coverage.set(orderId, { status: 'uncovered', asOf })
  const statuses = { 1: 'covered', 2: 'pending', 3: 'not-yet-effective', 4: 'expired' } as const
- for (const row of results) coverage.set(row.order_id, { status: statuses[row.priority], asOf, reference: row.reference, effectiveOn: row.effective_on, expiresOn: row.expires_on })
+ for (const row of results) coverage.set(row.order_id, { status: statuses[row.priority], asOf, certificateId: row.id, reference: row.reference, effectiveOn: row.effective_on, expiresOn: row.expires_on })
  return Object.fromEntries(coverage)
 }

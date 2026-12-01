@@ -4,7 +4,7 @@ import type { ResaleCertificate, ResaleCoverage } from '../resale-certificates'
 import { errorMessage, request } from './api'
 import type { RunCommand } from './types'
 
-export type CertificateRenewal = { accountId: string; reference: string; state: string; shipToId: string }
+export type CertificateRenewal = { accountId: string; certificateId: string }
 const blank = { reference: '', state: '', effectiveOn: '', expiresOn: '', shipToIds: [] as string[] }
 
 function CertificateReview({ accountId, certificate, busy, run }: { accountId: string; certificate: ResaleCertificate; busy: boolean; run: RunCommand }) {
@@ -29,7 +29,10 @@ export function ResaleCertificateRegister({ accountId, locations, canReview, ren
  const [error, setError] = useState('')
  const [form, setForm] = useState(blank)
  const [renewing, setRenewing] = useState(false)
+ const openedRenewal = useRef<CertificateRenewal>(undefined)
  const effectiveInput = useRef<HTMLInputElement>(null)
+ const shipTos = locations.filter(location => location.accountId === accountId && location.kind === 'ship-to' && !location.archived)
+ const canRegister = !canReview && shipTos.length > 0
  useEffect(() => {
   let current = true
   setError('')
@@ -39,12 +42,17 @@ export function ResaleCertificateRegister({ accountId, locations, canReview, ren
   return () => { current = false }
  }, [accountId, version])
  useEffect(() => {
-  if (!renewal || renewal.accountId !== accountId) return
-  setForm({ ...blank, reference: renewal.reference, state: renewal.state, shipToIds: [renewal.shipToId] })
+  if (!canRegister || !register || !renewal || renewal.accountId !== accountId || renewal === openedRenewal.current) return
+  openedRenewal.current = renewal
+  const prior = register.certificates.find(value => value.id === renewal.certificateId)
+  if (!prior) {
+   setError('This certificate is no longer in the register. Enter its replacement details to register again.')
+   return
+  }
+  setForm({ ...blank, reference: prior.reference, state: prior.state, shipToIds: prior.shipToIds })
   setRenewing(true)
   effectiveInput.current?.focus()
- }, [accountId, renewal])
- const shipTos = locations.filter(location => location.accountId === accountId && location.kind === 'ship-to' && !location.archived)
+ }, [accountId, canRegister, register, renewal])
  const inState = shipTos.filter(location => location.value.state === form.state.trim().toUpperCase())
  const covered = inState.filter(location => form.shipToIds.includes(location.id))
  async function submit(event: FormEvent) {
