@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import test from 'node:test';
+import { installation } from './harness.mjs';
+
+const endpoint = '/api/barrow/imports/brandboom-customers';
+const bytes = await readFile(new URL('../fixtures/brandboom/Customers.xls', import.meta.url));
+const workbook = { name: 'Customers.xls', base64: bytes.toString('base64') };
+const mappings = Object.fromEntries(['0007', ...Array.from({ length: 8 }, (_, index) => `BB-0${20 + index}`)]
+ .map(code => [code, { pierCustomerId: `pier-${code.toLowerCase()}` }]));
+mappings['0007'].email = 'ap@lune.example';
+mappings['BB-022'].email = 'buy@juniper.example';
+const source = { tenant: 'winter-showroom', workbook, mappings };
+const approved = (input, preview) => ({ ...input, fingerprint: preview.fingerprint, reason: 'Reviewed customer and location mappings.' });
+
+function changeText(original, replacement) {
+ assert.equal(original.length, replacement.length);
+ const modified = Buffer.from(bytes);
+ const index = modified.indexOf(original);
+ assert.notEqual(index, -1);
+ modified.write(replacement, index);
+ return { ...workbook, base64: modified.toString('base64') };
+}
+
+test('Brandboom XLS customer cards become held trade accounts with correctly scoped bill-to and ship-to locations', async t => {
+ const h = await installation();
+ t.after(() => h.close());
+ const sample = await h.api(endpoint + '/preview', { tenant: source.tenant, workbook });
+ assert.ok(sample.errors.some(error => error.includes('exact Pier customer ID')));
+ assert.deepEqual(sample.accounts.find(row => row.code === '0007').emails, ['ap@lune.example', 'stock@lune.example']);
+
+ const preview = await h.api(endpoint + '/preview', source);
+ assert.deepEqual(preview.errors, []);
+ assert.deepEqual(preview.counts, { sourceRows: 14, repeatedRows: 1, customers: 9, locations: 15,
+  addressesRetainedOnly: 1, newAccounts: 9, newLocations: 15 });
+ assert.ok(preview.warnings.some(warning => warning.includes('identical to row')));
+ assert.ok(preview.warnings.some(warning => warning.includes('Row 11 (BB-023)') && warning.includes('Only US locations')));
+ assert.ok(preview.warnings.some(warning => warning.includes('BB-024') && warning.includes('no address')));
+ assert.deepEqual(preview.retainedColumns, ['Phone', 'Date Added']);
+ assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 0);
+ const mailBefore = h.mail.deliveries.length;
+
+ const apply = () => h.api(endpoint + '/apply', approved(source, preview));
+ const applied = await Promise.all([apply(), apply()]);
+ assert.equal(applied[0].id, applied[1].id);
+ assert.deepEqual(applied.map(result => result.replayed).sort(), [false, true]);
+ const current = await h.api(endpoint + '/preview', source);
+ assert.equal(current.counts.newAccounts, 0);
+ assert.equal(current.counts.newLocations, 0);
+ assert.equal((await h.api(endpoint + '/apply', approved(source, current))).id, applied[0].id);
+
+ const exported = await h.api('/api/barrow/export.json');
+ assert.equal(exported.accounts.length, 9);
+ assert.equal(exported.locations.length, 15);
+ assert.equal(exported.sourceimports.filter(row => row.system === 'brandboom-customers').length, 1);
+ assert.deepEqual(JSON.parse(exported.sourceimports.find(row => row.system === 'brandboom-customers').source_json).workbook, workbook);
+ assert.equal(exported.orders.length, 0);
+ assert.equal(exported.companyinvitations.length, 0);
+ assert.equal(h.mail.deliveries.length, mailBefore);
+
+ const luneId = preview.accounts.find(row => row.code === '0007').accountId;
+ const { value } = await h.api('/api/barrow/accounts/by-id/' + luneId);
+ assert.equal(value.name, 'Café "Lune", Mercantile');
+ assert.equal(value.email, 'ap@lune.example');
+ assert.equal(value.pierCustomerId, 'pier-0007');
+ assert.equal(value.providerReferences.brandboom, '0007');
+ assert.equal(value.lifecycle, 'on-hold');
+ assert.equal(value.termsDays, 0);
+ assert.deepEqual(value.prices, []);
+ const { locations } = await h.api('/api/barrow/locations?accountId=' + luneId);
+ assert.deepEqual(locations.map(row => [row.kind, row.value.zip, row.isDefault]), [
+  ['bill-to', '02138', true], ['ship-to', '02109', true], ['ship-to', '02903', false],
+ ]);
+ assert.equal(locations[1].value.line2, 'Dock 2, rear');
+ const alderId = preview.accounts.find(row => row.code === 'BB-020').accountId;
+ assert.deepEqual((await h.api('/api/barrow/locations?accountId=' + alderId)).locations.map(row => row.kind), ['bill-to', 'ship-to']);
+ assert.equal((await h.api('/api/barrow/accounts/by-id/' + preview.accounts.find(row => row.code === 'BB-022').accountId)).value.email, 'buy@juniper.example');
+});
+
+test('Brandboom move-in refuses conflicting cards, stale approvals and foreign company identities', async t => {
+ const h = await installation();
+ t.after(() => h.close());
+ const existing = await h.command('account.save', { id: 'native-company', value: {
+  name: 'Native Company', email: 'native@example.test', pierCustomerId: 'pier-native', termsDays: 30, minimumCents: 500, prices: [],
+ } });
+ const nativeBuyer = { as: await h.signIn('native@example.test') };
+ const preview = await h.api(endpoint + '/preview', source);
+ const badWorkbook = { ...source, workbook: changeText('PVD', 'BOS') };
+ const badCards = await h.api(endpoint + '/preview', badWorkbook);
+ assert.ok(badCards.errors.some(error => error.includes('conflicts with row 3')));
+ await h.api(endpoint + '/apply', approved(badWorkbook, badCards), { status: 409 });
+ const conflicting = structuredClone(source);
+ conflicting.mappings['BB-022'] = { email: existing.value.email, pierCustomerId: existing.value.pierCustomerId };
+ const collision = await h.api(endpoint + '/preview', conflicting);
+ assert.ok(collision.errors.some(error => error.includes('selected email belongs to another company')));
+ assert.ok(collision.errors.some(error => error.includes('Pier customer ID is already assigned')));
+ await h.api(endpoint + '/apply', approved(conflicting, collision), { status: 409 });
+ const modified = structuredClone(source);
+ modified.mappings['0007'].pierCustomerId = 'pier-other';
+ await h.api(endpoint + '/apply', approved(modified, preview), { status: 409 });
+ assert.equal((await h.api('/api/barrow/export.json')).accounts.length, 1);
+ await h.api(endpoint + '/apply', approved(source, preview));
+
+ const luneId = preview.accounts.find(row => row.code === '0007').accountId;
+ const foreignEmail = { as: await h.signIn('ap@lune.example') };
+ for (const who of [nativeBuyer, foreignEmail]) {
+  await h.api(endpoint + '/preview', source, { ...who, status: 403 });
+  await h.api(endpoint + '/apply', approved(source, preview), { ...who, status: 403 });
+  await h.api('/api/barrow/accounts/by-id/' + luneId, undefined, { ...who, status: 404 });
+  await h.api('/api/barrow/locations?accountId=' + luneId, undefined, { ...who, status: 404 });
+  await h.api('/api/barrow/export/sourceimports.csv', undefined, { ...who, status: 403 });
+ }
+ assert.deepEqual((await h.api('/api/barrow/state', undefined, nativeBuyer)).accounts.map(row => row.id), [existing.id]);
+ assert.deepEqual((await h.api('/api/barrow/state', undefined, foreignEmail)).accounts, []);
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/' + existing.id), existing);
+
+ const shiftedTenant = { ...source, tenant: 'other-showroom' };
+ const shifted = await h.api(endpoint + '/preview', shiftedTenant);
+ assert.ok(shifted.errors.some(error => error.includes('another company')));
+ await h.api(endpoint + '/apply', approved(shiftedTenant, shifted), { status: 409 });
+ await h.command('account.erase', { accountId: luneId, confirm: 'ERASE' });
+ await h.api(endpoint + '/apply', approved(source, preview), { status: 409 });
+ const retired = await h.api(endpoint + '/preview', source);
+ assert.ok(retired.errors.some(error => error.includes('retired')));
+});

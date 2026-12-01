@@ -251,6 +251,29 @@ NuORDER retailer-network orders stop arriving at cutover. Companies and buyers
 remain MOVE-009's. Missing source exports and provider rights remain labeled boundaries; this adapter makes no provider-access, legal-adequacy or malware claim. Broader media delivery, catalog delegation, manifests, erasure and scanning remain with their named receiving clauses.
 
 
+## Brandboom customer workbooks
+
+In Brandboom, open **Customers → Download Customers**. In Barrow, sign in as
+owner and open **Move in → Brandboom customers**. Enter a consistent name or ID
+for the Brandboom account, upload its customer `.xls` file (up to 1 MiB and
+500 rows) and preview. Enter each customer's exact Pier customer ID. If a
+customer has multiple emails, choose the account email. If its email is blank,
+enter the verified email. Preview again, review the mappings and row messages,
+then enter an approval reason and apply. [Brandboom's export instructions](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk)
+
+Barrow groups cards by **Customer Code 1** and uses **Customer Code 2** for
+separate locations. **Type** `B` creates a bill-to, `S` creates a ship-to and
+a blank type creates both. Use text cells for codes and ZIPs with leading zeros.
+The preview reports repeated cards and addresses retained only in the original
+workbook, including incomplete or non-US addresses. Conflicting cards and
+account identity collisions block apply. The workbook is retained in the
+installation's source import history.
+
+Accounts arrive on hold with empty price lists. Set terms and prices in
+**Accounts**, then use **Company users** to explicitly invite buyers. Reapplying
+the same workbook and mappings returns the existing import reference. Use
+**Accounts** and **Locations** for changes to an already imported customer.
+
 ## NuORDER Company and Buyer workbooks
 
 In **Move in**, choose **NuORDER companies and buyers**. Upload a JSON manifest
