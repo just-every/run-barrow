@@ -6039,7 +6039,7 @@
       "executable": false
     },
     "tests/api/catalog-seasons.test.mjs": {
-      "sha256": "562ac461e1925bbe6a17afad31de7c80f81c785c5a1d2cead6491dd029c3f7fd",
+      "sha256": "6d8d1357b1f965c2210cd6785db9682571a8fce3949133d8cedb315644e14cbc",
       "executable": false
     },
     "tests/api/clock.ts": {

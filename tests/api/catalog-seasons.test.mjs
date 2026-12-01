@@ -21,7 +21,7 @@ test('CAT-008: a named buyer previews a staged season, the assortment switches o
  const effectiveAt = '2027-02-15T14:30:00.000Z';
  const pierItems = [
   { id: 'oat', sku: 'OAT-1', name: 'Original toasted oat granola', unit: 'case' },
-  { id: 'rye', sku: 'RYE-1', name: 'Seeded rye crisps', unit: 'case' },
+  { id: 'rye', sku: 'RYE-1', name: 'Seeded rye crisps', barcode: '000043', unit: 'case' },
  ];
  const source = seasonalPier(pierItems, ['cedar-pier', 'wren-pier'], {
   purchaseOrders: [{
@@ -70,7 +70,12 @@ test('CAT-008: a named buyer previews a staged season, the assortment switches o
   presentation: { title: 'Winter oats', introduction: 'Winter item selection.', sections: [{ title: 'Oats', text: 'Our winter case.', skus: ['OAT-1'] }] },
  });
  const sheetUrl = '/api/barrow/line-sheets/' + sheet.id;
- const sheetPdf = async (url, who) => Buffer.from(await (await h.request(url + '.pdf', who)).arrayBuffer()).toString('latin1');
+ const sheetPdf = async (url, who) => {
+  const response = await h.request(url + '.pdf', who);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('content-type'), 'application/pdf');
+  return Buffer.from(await response.arrayBuffer()).toString('latin1');
+ };
  assert.match(await sheetPdf(sheetUrl, cedar), /\/Subtype \/Image/);
  const campaign = await h.command('campaign.save', {
   name: 'Wren suggestion', subject: 'Your winter selection', message: 'View the case in your own catalog.',
@@ -92,8 +97,8 @@ test('CAT-008: a named buyer previews a staged season, the assortment switches o
  const storedDraft = JSON.parse((await h.db.prepare('SELECT value_json FROM bw_settings WHERE key=?').bind('catalog-season-draft:cedar').first()).value_json);
  assert.equal(storedDraft.variants.find(row => row.sku === 'OAT-1').listing, 'removed');
  const rye = storedDraft.variants.find(row => row.sku === 'RYE-1');
- assert.deepEqual([rye.variantKey, rye.attributes, rye.categories, rye.assortments, rye.mediaSha256, rye.itemId, rye.sourceName], [
-  'spring-variant-43', { finish: 'gold & brown' }, ['Crackers', 'Snacks'], ['Spring 2027'], imageSha, 'rye', 'Seeded rye crisps',
+ assert.deepEqual([rye.variantKey, rye.attributes, rye.categories, rye.assortments, rye.mediaSha256, rye.itemId, rye.sourceName, rye.barcode], [
+  'spring-variant-43', { finish: 'gold & brown' }, ['Crackers', 'Snacks'], ['Spring 2027'], imageSha, 'rye', 'Seeded rye crisps', '000043',
  ]);
  const selection = { accountId: 'cedar', buyerId, revision: staged.revision };
  const workspace = await h.api(seasons + '?accountId=cedar');
