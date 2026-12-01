@@ -158,6 +158,18 @@
       "clauses": [
         "AGT-008"
       ]
+    },
+    {
+      "name": "barrow.credit.review",
+      "scope": "proposals:submit",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGT-003",
+        "AGT-008"
+      ]
     }
   ],
   "resources": [],
