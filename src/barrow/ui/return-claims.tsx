@@ -1,11 +1,35 @@
 import { useState } from 'react'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
+import { OrderTimeline } from './order-timeline'
+import { ShipmentTracking } from './shipment-tracking'
 import { money, type Order } from './types'
 import type { readReturnClaims } from '../return-claims'
 
 type Report=Awaited<ReturnType<typeof readReturnClaims>>
 type Claim=Report['claims'][number]
+function ReplacementReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boolean;act:(type:string,payload:Record<string,unknown>)=>Promise<void>}) {
+ const [reason,setReason]=useState('')
+ const offer=claim.replacement,orderId=offer?.resolution?.orderId
+ const input={id:claim.id,revision:claim.revision}
+ if(offer)return <section className="br-stack" aria-label="Replacement">
+  <h5>No-charge replacement</h5>
+  <p>{offer.quantity} {claim.basis.unit??'units'} of {claim.basis.sku} to the original delivery location. Total including freight and tax {money(offer.totalCents,claim.currency??'AUD')}.</p>
+  <p>{offer.reason}</p>
+  {offer.resolution?<><p>Resolution recorded. The buyer accepted replacement order {orderId} on {offer.resolution.at.slice(0,10)}.</p>
+   <OrderTimeline order={{id:offer.resolution.orderId}} />
+   <ShipmentTracking order={{id:offer.resolution.orderId}} />
+  </>:<><p>Awaiting buyer acceptance.</p>
+   {report.canAcceptReplacement&&!claim.restored&&<button disabled={busy} onClick={()=>void act('return.accept-replacement',{...input,offerRevision:offer.revision,acknowledged:true})}>Accept no-charge replacement</button>}
+  </>}
+ </section>
+ if(!report.canReview||claim.restored||!claim.decision?.quantity)return null
+ return <details><summary>Offer no-charge replacement</summary><div className="br-stack">
+  <p>Offer {claim.decision.quantity} {claim.basis.unit??'units'} of {claim.basis.sku} to the original delivery location.</p>
+  <label>Replacement reason<textarea value={reason} maxLength={2000} onChange={event=>setReason(event.target.value)} /></label>
+  <button disabled={busy||!reason.trim()} onClick={()=>void act('return.offer-replacement',{...input,reason})}>Send replacement offer</button>
+ </div></details>
+}
 function ClaimReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boolean;act:(type:string,payload:Record<string,unknown>)=>Promise<void>}) {
  const [approved,setApproved]=useState(String(claim.quantity)),[instructions,setInstructions]=useState(''),[reason,setReason]=useState(''),[receipt,setReceipt]=useState(''),[quantity,setQuantity]=useState('1')
  return <article className="br-card br-stack" aria-label={`Return case ${claim.id}`}>
@@ -15,7 +39,8 @@ function ClaimReview({claim,report,busy,act}:{claim:Claim;report:Report;busy:boo
   <p>{claim.evidence.reason}</p>
   {claim.decision?<><p>Approved {claim.decision.quantity} of {claim.quantity} · disputed {claim.disputedQuantity}</p><p>Instructions: {claim.decision.instructions}</p><p>Decision: {claim.decision.reason} · {report.people[claim.decision.by]??'Supplier reviewer'} · {claim.decision.at}</p></>:<p>Awaiting supplier authorization. The request changes no stock or money.</p>}
   {claim.receipts.map(row=><p key={row.returnId}>Pier receipt {row.returnId} · {row.quantity} selling units · {row.baseQuantity} physical units</p>)}
-  {claim.creditProposal?<p>Original-priced credit proposal: {money(claim.creditProposal.amountCents,claim.creditProposal.currency??'AUD')}. {claim.creditProposal.note}</p>:<p>Credit proposal unresolved. Approved physical receipts and the original credit basis must reconcile.</p>}
+  {!claim.replacement?.resolution&&(claim.creditProposal?<p>Original-priced credit proposal: {money(claim.creditProposal.amountCents,claim.creditProposal.currency??'AUD')}. {claim.creditProposal.note}</p>:<p>Credit proposal unresolved. Approved physical receipts and the original credit basis must reconcile.</p>)}
+  <ReplacementReview claim={claim} report={report} busy={busy} act={act} />
   {claim.restored&&<p>Restored history only. No return authority is restored.</p>}
   {report.canReview&&!claim.restored&&!claim.decision&&<details><summary>Review return quantities</summary><div className="br-stack">
    <label>Approved units<input type="number" min="0" max={claim.quantity} value={approved} onChange={e=>setApproved(e.target.value)}/></label>

@@ -55,7 +55,7 @@ async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1
  const previousOrder=await readOrder(env.DB,actor,order.id)
  const previous=order.revision,next=crypto.randomUUID(); order={...order,revision:next}
  const confirmations = ['order.submitted','order.submitted-release','order.company-approved','order.approved','order.revised'].includes(action) ? await confirmationStatements(env.DB,actor,order,action==='order.approved'?'accepted':action==='order.revised'?'revised':'submitted',changes) : []
- await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...(['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]),...(['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]),...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
+ await commit(env.DB,actor,[await deltaMutationGuard(env.DB,order.accountId),...(['order.submitted','order.submitted-release','order.company-approved'].includes(action)?[await deltaEntryGuard(env.DB,order.accountId)]:[]),...guards,...(!order.fromReturn&&['order.submitted','order.submitted-release','order.company-approved','order.company-step-approved','order.company-approval-requested','order.approved','order.revised'].includes(action)?await admitCredit(env,order):[]),...(['order.submitted','order.submitted-release','order.company-approved','order.company-approval-requested','order.approved','order.revised','shipping.selected'].includes(action)?await buyingOrderGuards(env.DB,actor,order):[]),...confirmations,...await approvalEffects(env,order,action),env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order),next,order.id,previous),changed(env.DB),...await nativeOrderNoticeStatements(env.DB,order,action,previousOrder),audit(env.DB,actor,order.id,action,{accountId:order.accountId,orderId:order.id,revision:next,source:'order.command',reason:reason??({
   'order.submitted':'Buyer submitted the prepared commercial snapshot for supplier review.',
   'order.document-attached':'Attached the supporting PO document to the draft.',
   'order.submitted-release':'Submitted as an explicitly authorized numbered release of a PO already on order.',
@@ -78,11 +78,22 @@ export async function nextNumber(db:D1Database) {
  }
  return `${prefix}-${top+1}`
 }
+// A linked order is executable only while its original claim retains the live buyer resolution.
+async function returnReplacementGuard(db:D1Database,order:Order) {
+ const link=order.fromReturn!
+ const predicate=`id=? AND account_id=? AND order_id=?
+  AND json_extract(value_json,'$.line')=? AND json_extract(value_json,'$.replacement.revision')=?
+  AND json_extract(value_json,'$.replacement.resolution.orderId')=? AND COALESCE(json_extract(value_json,'$.restored'),0)=0`
+ const args=[link.claimId,order.accountId,link.orderId,link.line,link.offerRevision,order.id]
+ if(!await db.prepare(`SELECT 1 FROM bw_return_claims WHERE ${predicate}`).bind(...args).first())
+  fail('REPLACEMENT_RESOLUTION','The original return has no live acceptance for this replacement.',409)
+ return db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_return_claims WHERE ${predicate}) THEN 1 ELSE 0 END`).bind(...args)
+}
 async function recordReservation(env:Bindings,actor:Actor,order:Order,result:any) {
  if(typeof result?.id!=='string' || typeof result?.reference!=='string') fail('PIER_RESPONSE','Pier returned an incomplete reservation. Retry the same order.',502)
  const full=fullyReserved(result,order.lines)
  order={...order,pierOrderId:result.id,pierReference:result.reference,reservation:result.lines,status:full?'approved':'shortfall'}
- if(full && !order.invoice) {
+ if(full && !order.invoice && !order.fromReturn) {
   const issuedAt=supplierDate(await now()),due=new Date(issuedAt+'T00:00:00Z');due.setUTCDate(due.getUTCDate()+order.termsDays)
   order.invoice={number:`BAR-${order.id}`,issuedAt,dueAt:due.toISOString().slice(0,10)}
  }
@@ -172,6 +183,7 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   return save(env,actor,{...order,sellThrough:{...order.sellThrough,contact:{nextContactDate,reviewedBy:actor.id,reviewedAt:at.toISOString()}}},'sellthrough.contact-reviewed',[],`Rep reviewed next contact on ${nextContactDate}; zero messages sent and no purchase executed.`)
  }
 
+ if(order.fromReturn&&['shipping.select','order.revise'].includes(type))fail('REPLACEMENT_FIXED','The buyer accepted this exact no-charge replacement.',409)
  if(['order.submit','order.attach','shipping.select','order.revise'].includes(type))await requireCompanyRight(env.DB,actor,order.accountId,'purchaser',order.shipTo?.id)
  if(type==='prebook.release'||type==='prebook.delay')return prebookWindowCommand(env,actor,type,p,order)
  if(type==='order.company-approve') {
@@ -263,14 +275,24 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
   }
   if(order.status==='approved'||order.status==='shortfall') return order
   if(order.prebookRelease)await prebookWarehouseAdmission(env,await account(env.DB,actor,order.accountId))
+  const returnGuard=order.fromReturn?await returnReplacementGuard(env.DB,order):null
   if(order.status==='submitted') {
-   const selected=(await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,order.accountId),order)).selected
-   requireActiveAccount(selected)
-   if(selected.revision!==order.accountRevision&&!order.prebookRelease) fail('PRICE_CHANGED','The account changed. Prepare and submit a new draft before approval.')
-   if(!order.prebookRelease)await assertCurrentPricing(env,actor,selected,order)
-   const prebookGuards=await prebookAdmission(env,selected,order,false)
-   const approvedAt=(await now()).toISOString(), commissions=order.prebookRelease?await prebookCommission(env.DB,order):await commissionSnapshot(env.DB,selected,order,approvedAt)
-   order=await save(env,actor,{...order,status:order.prebook?'approved':'reserving',approvedBy:actor.id,approvedAt},'order.approved',[...prebookGuards,activeAccountGuard(env.DB,selected),commissions.guard,env.DB.prepare('INSERT INTO bw_order_commissions(order_id,value_json) VALUES(?,?)').bind(order.id,JSON.stringify(commissions.snapshot))])
+   const base=await account(env.DB,actor,order.accountId),approvedAt=(await now()).toISOString()
+   let guards:D1PreparedStatement[]
+   if(returnGuard) {
+    requireActiveAccount(base)
+    if(base.value.pierCustomerId!==order.pierCustomerId)fail('PIER_CHANGED','Restore the original Pier customer link before approving this replacement.')
+    guards=[activeAccountGuard(env.DB,base),returnGuard]
+   } else {
+    const selected=(await orderBuyingProfile(env.DB,actor,base,order)).selected
+    requireActiveAccount(selected)
+    if(selected.revision!==order.accountRevision&&!order.prebookRelease) fail('PRICE_CHANGED','The account changed. Prepare and submit a new draft before approval.')
+    if(!order.prebookRelease)await assertCurrentPricing(env,actor,selected,order)
+    const prebookGuards=await prebookAdmission(env,selected,order,false)
+    const commissions=order.prebookRelease?await prebookCommission(env.DB,order):await commissionSnapshot(env.DB,selected,order,approvedAt)
+    guards=[...prebookGuards,activeAccountGuard(env.DB,selected),commissions.guard,env.DB.prepare('INSERT INTO bw_order_commissions(order_id,value_json) VALUES(?,?)').bind(order.id,JSON.stringify(commissions.snapshot))]
+   }
+   order=await save(env,actor,{...order,status:order.prebook?'approved':'reserving',approvedBy:actor.id,approvedAt},'order.approved',guards)
   }
   if(order.prebook&&order.status==='approved')return order
   if(order.status!=='reserving') fail('APPROVAL','The customer must review and submit this draft first.')

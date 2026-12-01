@@ -2,25 +2,34 @@ import { orderNoticeStatements } from './order-notices'
 import type { Bindings } from '../auth.server'
 import { audit, changed, commit } from './access'
 import { account } from './accounts'
-import { requireCompanyRight } from './company-policy'
+import { activeAccountGuard, requireActiveAccount } from './account-profile'
+import { companyRightsGuard, requireCompanyRight } from './company-policy'
+import { confirmationStatements } from './confirmations'
 import { creditBasis } from './credit-basis'
 import { creditRecords } from './credit-ledger'
 import { commissionSources } from './commission-source'
 import { now } from './clock'
 import { fail, integer, requirePerson, text, type Actor, type Order } from './model'
-import { readOrder } from './orders'
+import { nextNumber, readOrder } from './orders'
+import { deltaEntryGuard } from './imports/delta-entry'
 import { decimal, format, pierOrigin, pierState } from './pier'
 import { calendarDate, reportZone } from './report-zone'
 
 type Receipt = { returnId: string; quantity: number; baseQuantity: string; by: string; at: string }
 type Event = { action: string; by: string; at: string; reason: string; revision: string }
+type Replacement = {
+ revision: string; quantity: number; totalCents: 0; reason: string; by: string; at: string;
+ resolution?: { orderId: string; by: string; at: string }
+}
 export type ReturnClaim = {
  id: string; accountId: string; orderId: string; orderRevision: string; line: number; currency: Order['currency'];
  basis: Order['lines'][number]; original: unknown; pierOrigin: string; pierOrderId: string;
  quantity: number; reason: string; condition: string; createdBy: string; createdAt: string;
  decision?: { quantity: number; instructions: string; reason: string; by: string; at: string; requestRevision: string };
- receipts: Receipt[]; history: Event[]; revision: string; restored?: boolean
+ receipts: Receipt[]; history: Event[]; revision: string; restored?: boolean; replacement?: Replacement
 }
+export const returnClaimCommands = ['return.request','return.revise','return.decide','return.reconcile','return.offer-replacement','return.accept-replacement']
+const buyerCanAct = (actor: Actor) => !!actor.company?.rights.some(right=>right==='purchaser'||right==='approver')
 const reviewer = (actor: Actor) => !actor.agent && !actor.staff && ['owner','admin'].includes(actor.role)
 function review(actor: Actor) { if (!reviewer(actor)) fail('FORBIDDEN','A signed-in owner or admin must review returns. Functional return authority is not enabled.',403) }
 export async function returnRecords(db: D1Database): Promise<ReturnClaim[]> {
@@ -50,7 +59,7 @@ async function observation(env: Bindings, order: Order, claim: ReturnClaim) {
  } catch { return {available:false,quantity:0,reason:'Connected return evidence is unavailable or does not reconcile. Receipt and credit remain unresolved.'} }
 }
 async function proposal(env: Bindings, order: Order, claim: ReturnClaim, evidence: Awaited<ReturnType<typeof observation>>) {
- if(!evidence.available || !claim.decision?.quantity || evidence.quantity!==claim.decision.quantity)return null
+ if(claim.replacement?.resolution || !evidence.available || !claim.decision?.quantity || evidence.quantity!==claim.decision.quantity)return null
  try {
   const previous=[...(await creditRecords(env.DB)).credits],lines=[]
   for(const receipt of claim.receipts) {
@@ -62,6 +71,11 @@ async function proposal(env: Bindings, order: Order, claim: ReturnClaim, evidenc
   return {currency:claim.currency,amountCents:lines.reduce((sum,line)=>sum+line.amountCents,0),lines,note:'Proposal only. Inspection and a separate authorized credit decision are still required. No credit, refund or stock command has been issued.'}
  } catch { return null }
 }
+export function visibleReplacement(value: Replacement | undefined, actor: Actor) {
+ if(!value || reviewer(actor))return value
+ return {...value,by:'supplier',resolution:value.resolution?{...value.resolution,by:value.resolution.by===actor.id?actor.id:'company buyer'}:undefined}
+}
+
 export async function readReturnClaims(env: Bindings, actor: Actor, orderId: string) {
  requirePerson(actor)
  if(actor.staff)review(actor)
@@ -70,28 +84,68 @@ export async function readReturnClaims(env: Bindings, actor: Actor, orderId: str
  const shown=await Promise.all(claims.map(async claim=>{
   const evidence=await observation(env,order,claim),creditProposal=await proposal(env,order,claim,evidence)
   const disputedQuantity=claim.decision?claim.quantity-claim.decision.quantity:0
-  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?) ORDER BY id").bind(`return:${claim.id}`,`return-dispute:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
+  const tasks=reviewer(actor)?(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?,?) ORDER BY id").bind(`return:${claim.id}`,`return-dispute:${claim.id}`,`return-replacement:${claim.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})):[]
   const visible=reviewer(actor)?claim:{...claim,history:claim.history.map(event=>({...event,by:event.by===actor.id?actor.id:'supplier'})),createdBy:claim.createdBy===actor.id?actor.id:'company buyer',decision:claim.decision?{...claim.decision,by:'supplier'}:undefined,receipts:claim.receipts.map(receipt=>({...receipt,by:'supplier'}))}
-  return {...visible,evidence,creditProposal,disputedQuantity,tasks}
+  return {...visible,replacement:visibleReplacement(claim.replacement,actor),evidence,creditProposal,disputedQuantity,tasks}
  }))
- return {orderId,canReview:reviewer(actor),canRequest:reviewer(actor)||!!actor.company?.rights.some(right=>right==='purchaser'||right==='approver'),claims:shown,people}
+ return {orderId,canReview:reviewer(actor),canRequest:reviewer(actor)||buyerCanAct(actor),canAcceptReplacement:buyerCanAct(actor),claims:shown,people}
 }
+
+async function replacementOrder(db: D1Database, claim: ReturnClaim, original: Order, accountRevision: string, buyer: Actor): Promise<Order> {
+ const offer=claim.replacement!,quantity=offer.quantity
+ const {sku,name,itemId,unit,baseUnit,conversion,packContents}=claim.basis
+ return {
+  id:await nextNumber(db),accountId:claim.accountId,accountRevision,customerName:original.customerName,
+  reference:`Replacement for ${original.id} · line ${claim.line}`,
+  fromReturn:{claimId:claim.id,orderId:original.id,line:claim.line,offerRevision:offer.revision},
+  lines:[{sku,name,itemId,unit,baseUnit,conversion,packContents,quantity,baseQuantity:format(units(claim,quantity)),minQty:1,unitCents:0,lineCents:0}],
+  currency:claim.currency,totalCents:offer.totalCents,termsDays:original.termsDays,shipTo:original.shipTo,billTo:original.billTo,deliveryLocation:original.deliveryLocation,
+  pierCustomerId:original.pierCustomerId,pierOrigin:claim.pierOrigin,status:'submitted',
+  preparedBy:offer.by,preparedAt:offer.at,submittedBy:buyer.id,revision:crypto.randomUUID(),
+ }
+}
+
 export async function returnClaimCommand(env: Bindings, actor: Actor, type: string, p: any) {
  requirePerson(actor)
  if(actor.staff)review(actor)
- if(!['return.request','return.revise','return.decide','return.reconcile'].includes(type))fail('COMMAND','Unknown return command.',400)
+ if(!returnClaimCommands.includes(type))fail('COMMAND','Unknown return command.',400)
  const epoch=(await env.DB.prepare('SELECT revision FROM bw_return_claim_epoch WHERE id=1').first<{revision:number}>())!.revision
  const all=await returnRecords(env.DB),before=type==='return.request'?undefined:all.find(row=>row.id===p.id)
  if(type!=='return.request'&&!before)fail('NOT_FOUND','Return claim not found.',404)
  const order=await readOrder(env.DB,actor,before?.orderId??text(p.orderId,'Original order'))
  if(!order.invoice || !order.pierOrderId || !order.pierOrigin || !order.approvedBy)fail('RETURN_ORDER','Use an originally approved and invoiced order.',409)
- if(before&&before.revision!==p.revision)fail('REVISION','The return request changed. Reload before deciding or reconciling.',409)
  if(before?.restored)fail('RETURN_RESTORED','Restored return records are history only; reconcile their authority with the supplier separately.',409)
+ const readClaim=async(id:string)=>(await readReturnClaims(env,actor,order.id)).claims.find(row=>row.id===id)
+ const accepting=type==='return.accept-replacement'
+ const membership=accepting?await requireCompanyRight(env.DB,actor,order.accountId,'purchasing',order.shipTo?.id):null
+ if(accepting) {
+  if(!membership)fail('BUYER_REQUIRED','A signed-in company buyer must accept the replacement.',403)
+  if(p.acknowledged!==true || !before?.replacement || p.offerRevision!==before.replacement.revision)fail('REPLACEMENT_OFFER','Review and accept the recorded replacement offer.',409)
+  if(before.replacement.resolution)return readClaim(before.id)
+ }
+ if(before&&before.revision!==p.revision)fail('REVISION','The return case changed. Reload before continuing.',409)
  const accountRow=await account(env.DB,actor,order.accountId)
  const guards=[env.DB.prepare('UPDATE bw_return_claim_epoch SET revision=revision+1 WHERE id=1 AND revision=?').bind(epoch),changed(env.DB),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_orders WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(order.id,order.revision),env.DB.prepare('INSERT INTO bw_guard(value) SELECT CASE WHEN EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?) THEN 1 ELSE 0 END').bind(accountRow.id,accountRow.revision)]
  const at=(await now()).toISOString(),revision=crypto.randomUUID()
- let claim:ReturnClaim
- if(type==='return.request'||type==='return.revise') {
+ let claim:ReturnClaim,linkedOrder:Order|undefined
+ if(type==='return.offer-replacement'||accepting) {
+  if(!accepting)review(actor)
+  claim={...before!,revision}
+  const quantity=claim.decision?.quantity
+  if(!quantity)fail('RETURN_APPROVAL','Authorize return units before offering a replacement.',409)
+  if(order.status!=='approved')fail('RETURN_ORDER','The original order must remain approved.',409)
+  requireActiveAccount(accountRow)
+  guards.push(activeAccountGuard(env.DB,accountRow))
+  if(accepting) {
+   const offer=claim.replacement!
+   guards.push(companyRightsGuard(env.DB,membership),await deltaEntryGuard(env.DB,order.accountId))
+   linkedOrder=await replacementOrder(env.DB,claim,order,accountRow.revision,actor)
+   claim.replacement={...offer,resolution:{orderId:linkedOrder.id,by:actor.id,at}}
+  } else {
+   if(claim.replacement)fail('REPLACEMENT_OFFER','This return already has an exact replacement offer.',409)
+   claim.replacement={revision,quantity,totalCents:0,reason:text(p.reason,'Replacement reason',2000),by:actor.id,at}
+  }
+ } else if(type==='return.request'||type==='return.revise') {
   if(!reviewer(actor))await requireCompanyRight(env.DB,actor,order.accountId,'purchasing',order.shipTo?.id)
   if(before?.decision)fail('RETURN_DECIDED','A decided return preserves its original request.',409)
   const line=before?.line??integer(p.line,'Original line',1,order.lines.length),basis=order.lines[line-1],quantity=integer(p.quantity,'Requested units',1,basis.quantity)
@@ -132,7 +186,8 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
    claim.receipts=[...claim.receipts,...additions]
   }
  }
- claim.history=[...claim.history,{action:type,by:actor.id,at,reason:type==='return.reconcile'?'Matched physical return receipts; no inventory or financial command issued.':text(p.reason,'Reason',2000),revision}]
+ const reason = accepting?'Buyer accepted the no-charge replacement.':type==='return.reconcile'?'Matched physical return receipts; no inventory or financial command issued.':text(p.reason,'Reason',2000)
+ claim.history=[...claim.history,{action:type,by:actor.id,at,reason,revision}]
  const statements=[...guards]
  if(before)statements.push(env.DB.prepare('UPDATE bw_return_claims SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(claim),revision,claim.id,before.revision),changed(env.DB))
  else statements.push(env.DB.prepare('INSERT INTO bw_return_claims VALUES(?,?,?,?,?)').bind(claim.id,claim.accountId,claim.orderId,JSON.stringify(claim),revision))
@@ -143,8 +198,28 @@ export async function returnClaimCommand(env: Bindings, actor: Actor, type: stri
   const value={id,kind:'return',accountId:claim.accountId,sourceId:claim.id,sourcePath:`/api/barrow/orders/${claim.orderId}/return-claims`,title,reason,priority:1,ownerId,nextContactDate:today,status:'open',createdAt:at,contacts:[]}
   statements.push(env.DB.prepare('INSERT OR IGNORE INTO bw_followups(id,account_id,value_json,revision) VALUES(?,?,?,?)').bind(id,claim.accountId,JSON.stringify(value),crypto.randomUUID()))
  }
+ const replacementTask=`return-replacement:${claim.id}`
+ if(type==='return.offer-replacement') {
+  const value={id:replacementTask,kind:'return',accountId:claim.accountId,sourceId:claim.id,sourcePath:`/api/barrow/orders/${claim.orderId}/return-claims`,title:'Replacement offer',reason:'Awaiting buyer acceptance.',priority:1,ownerId,nextContactDate:today,status:'open',createdAt:at,contacts:[]}
+  statements.push(env.DB.prepare('INSERT INTO bw_followups(id,account_id,value_json,revision) VALUES(?,?,?,?)').bind(replacementTask,claim.accountId,JSON.stringify(value),crypto.randomUUID()))
+ }
+ if(linkedOrder) {
+  statements.push(
+   env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(linkedOrder.id,claim.accountId,JSON.stringify(linkedOrder),linkedOrder.revision),
+   ...await confirmationStatements(env.DB,actor,linkedOrder,'submitted'),
+   audit(env.DB,actor,linkedOrder.id,'order.submitted-replacement',{accountId:claim.accountId,orderId:linkedOrder.id,revision:linkedOrder.revision,source:type,reason}),
+   env.DB.prepare("UPDATE bw_followups SET value_json=json_set(value_json,'$.status','closed','$.resolution',?,'$.resolvedBy',?,'$.resolvedAt',?),revision=? WHERE id=? AND json_extract(value_json,'$.status')='open'").bind(`Buyer accepted no-charge replacement order ${linkedOrder.id}.`,actor.id,at,crypto.randomUUID(),replacementTask),
+  )
+ }
  if(type==='return.decide')statements.push(...orderNoticeStatements(env.DB,order,{kind:'return',sourceId:claim.id,sourceRevision:revision,sourceOrigin:'Barrow',details:{requested:claim.quantity,approved:claim.decision!.quantity},at}))
  statements.push(audit(env.DB,actor,claim.id,type,{accountId:claim.accountId,orderId:claim.orderId,revision,source:type,reason:claim.history.at(-1)!.reason}))
- await commit(env.DB,actor,statements)
- return (await readReturnClaims(env,actor,order.id)).claims.find(row=>row.id===claim.id)
+ try { await commit(env.DB,actor,statements) }
+ catch (error) {
+  if(linkedOrder) {
+   const current=await readClaim(claim.id)
+   if(!current?.restored && current?.replacement?.revision===p.offerRevision && current?.replacement?.resolution)return current
+  }
+  throw error
+ }
+ return readClaim(claim.id)
 }

@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "7278dd3ed37e9913b9d16afd32210c360105524a1b84626c4c719e9ce4f405fb",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "9d29c219f26e098dbbb43ff9587b4717b15cf6d032fe149550f6e86d7834caf7",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "a61d04050048558e8c10b44440699fdc463e49f2c752cc4cead1e562613ab991",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "bf60d4a9bc9f784e234bd49be621dcc1060db1ab603c59d5baed2d228ed81d74",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2163,7 +2163,7 @@
       "executable": false
     },
     "src/barrow/credit-policy.ts": {
-      "sha256": "d7f461ba08d1834eeecf0fd33fc50335da47342b43eaea92971ab4fa7a6e0d5d",
+      "sha256": "7f055da18e42998b7b8e7a982ad36ca3e9d4206d3a97e7b67782ae52fe411beb",
       "executable": false
     },
     "src/barrow/credit-refunds.ts": {
@@ -2203,7 +2203,7 @@
       "executable": false
     },
     "src/barrow/export.ts": {
-      "sha256": "24e97c91a8114f84db31bec0d80e26294037873c9e53e6a0b72b2774e142dd60",
+      "sha256": "e37baecec8f0bac91a7dd8fe78c4a2c93cf767c3cc2bba2f7282c1cbb67edd2e",
       "executable": false
     },
     "src/barrow/faire-review.ts": {
@@ -2255,7 +2255,7 @@
       "executable": false
     },
     "src/barrow/followup-sources.ts": {
-      "sha256": "856fdeee8173d35e270703a75b65f99dafba45415c0a39bc64a7e24c337e5a25",
+      "sha256": "d41133f57668522d291303208af3fc5923eb460792a65d62489a4a17e29bdf7b",
       "executable": false
     },
     "src/barrow/followups.ts": {
@@ -2471,7 +2471,7 @@
       "executable": false
     },
     "src/barrow/model.ts": {
-      "sha256": "06f35169d0ba00cfab6ec9b70374814a53b0ccc80c4722c1c6d9b53ebbd75d47",
+      "sha256": "f62ca4fbb7f0a4c970ae3a7bb3d5029716feab4cfc3aded15e731c200c9e41f7",
       "executable": false
     },
     "src/barrow/order-followthrough.ts": {
@@ -2491,7 +2491,7 @@
       "executable": false
     },
     "src/barrow/orders.ts": {
-      "sha256": "f682f7e21e6c98ec1f0b71039adc69a7ea8ae0499d9ca8772dbf8d2b6458cb9b",
+      "sha256": "1248baaab2e36dce2b5d27d32acdca7eb96139d91e6045855f200255f1acc482",
       "executable": false
     },
     "src/barrow/payment-promises.ts": {
@@ -2675,11 +2675,11 @@
       "executable": false
     },
     "src/barrow/return-claim-custody.ts": {
-      "sha256": "20639d8844ad14accafed56e0399f8f79fcbfa9349519588f1fcb5fc01705247",
+      "sha256": "3adfdf4bb22e83520b08cc1991941aaa78b923bf93e7e103a8a7a0e344a323e2",
       "executable": false
     },
     "src/barrow/return-claims.ts": {
-      "sha256": "8391546912ec085a1399322bd8c1b11e9d7b4b1c20dd6d95765d70efb3d3acc9",
+      "sha256": "f24cc60e408896d8e7aa6f0240253a58db46114f5e1d471aeb21b37c5c406e77",
       "executable": false
     },
     "src/barrow/sales-report.ts": {
@@ -2759,7 +2759,7 @@
       "executable": false
     },
     "src/barrow/timeline.ts": {
-      "sha256": "9c3c830f96ca1d116e742d1790ebd258af926268581c17f27d4fed1b83b92919",
+      "sha256": "a4d101fc6a202f84d930662adb38adde24d14e6e54c099f5226eff61ee4e9dce",
       "executable": false
     },
     "src/barrow/tracker-edge.ts": {
@@ -3031,11 +3031,11 @@
       "executable": false
     },
     "src/barrow/ui/order-timeline.tsx": {
-      "sha256": "4181c0511f8836c91eb4cd298ef3c8eaa06897da0d075643f01d873be84c9f04",
+      "sha256": "c1003aab51c347e21483d69cddb619f2c92e275b753ce0658e40deb3f0eadc13",
       "executable": false
     },
     "src/barrow/ui/orders.tsx": {
-      "sha256": "29fd603f17f47b4688b979679971c73965ccc28886778bcff190e0049a24145e",
+      "sha256": "9779512e0a60ae5c68afddeb37a9142a4648f9ef566ea22e397ef40a55f645b2",
       "executable": false
     },
     "src/barrow/ui/payment-promises.tsx": {
@@ -3107,7 +3107,7 @@
       "executable": false
     },
     "src/barrow/ui/return-claims.tsx": {
-      "sha256": "c0e3e6ae34f24f324c42382f88c40401d846f999287f0e6f658e7bbad9fd07bf",
+      "sha256": "0f3f9cbef6c71b33e3d6b68205c0a6e17d3e4a2d9587985dccae331ae0aed0e6",
       "executable": false
     },
     "src/barrow/ui/sales-report.tsx": {
@@ -3135,7 +3135,7 @@
       "executable": false
     },
     "src/barrow/ui/shipment-tracking.tsx": {
-      "sha256": "935a18638e529a32bc15a8a78311badc24b1964d5ea06c5df7de450eb1b5911c",
+      "sha256": "aaba49a47ec1d5ed3e25d90d203a133f9b653226a596622dabd640a03876df3e",
       "executable": false
     },
     "src/barrow/ui/shipping-settings.tsx": {
@@ -3187,7 +3187,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "aa9b55e5c4c9b0c3eb04300e548ae56475fb96423afa9c3442e177e82c8d4f93",
+      "sha256": "a21535db31eeca171a60a6416517fa628e7979f8fd4f450709984fe6c1fd96e6",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -6247,7 +6247,7 @@
       "executable": false
     },
     "tests/api/return-claims.test.mjs": {
-      "sha256": "1c0e006b499dae9f1328c55d554cb45a449f5264d0b043af2d004c069d148fb6",
+      "sha256": "1c230d5b8e1d10083a831872b65cd6906d8253a7e6850eb22eb553f654f3cf42",
       "executable": false
     },
     "tests/api/sales-report.test.mjs": {
@@ -6523,7 +6523,7 @@
       "executable": false
     },
     "tests/journeys/return-claims.test.mjs": {
-      "sha256": "c35abc6a0333ab6d4a780c1ad34217a2baddd5bc1b26a43ad13a4dd9c12400f3",
+      "sha256": "c1239ae92ad5eed128872783b0987943831b9264fddff9742b3496f0b9237193",
       "executable": false
     },
     "tests/journeys/shipment-tracking-proof.mjs": {
