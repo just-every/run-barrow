@@ -12,7 +12,7 @@ const labels: Record<Reminder['status'],string> = {
 }
 type Invoice = Pick<FinanceRow,'accountId'|'orderId'|'invoiceNumber'|'sourceRevision'|'overdueDays'|'outstandingCents'>
 
-export function InvoiceReminder({ row, reminder, today }: { row: Invoice; reminder?: Reminder; today: string }) {
+export function InvoiceReminder({ row, reminder, today, asOf }: { row: Invoice; reminder?: Reminder; today: string; asOf: string }) {
  const [open, setOpen] = useState(false), [contacts, setContacts] = useState<Contacts | null>(null)
  const [contactId, setContactId] = useState(''), [sendOn, setSendOn] = useState(today)
  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [saved, setSaved] = useState<Reminder>()
@@ -20,13 +20,13 @@ export function InvoiceReminder({ row, reminder, today }: { row: Invoice; remind
  useEffect(() => {
   if (!open || current) return
   let active = true
-  void request<Contacts>('/api/barrow/invoice-reminder-contacts?' + new URLSearchParams({accountId:row.accountId}))
+  void request<Contacts>('/api/barrow/invoice-reminder-contacts?' + new URLSearchParams({accountId:row.accountId, orderId:row.orderId}))
    .then(value => { if (active) setContacts(value) })
    .catch(cause => { if (active) setError(errorMessage(cause)) })
   return () => { active = false }
- }, [open, current, row.accountId])
+ }, [open, current, row.accountId, row.orderId])
  if (current) return <p><strong>Reminder {labels[current.status].toLowerCase()}</strong> · {current.sendOn} ({current.timeZone}). {current.reason}</p>
- if (row.overdueDays <= 0 || row.outstandingCents <= 0) return null
+ if (asOf !== today || row.overdueDays <= 0 || row.outstandingCents <= 0) return null
  async function schedule() {
   setBusy(true); setError('')
   try {
@@ -46,7 +46,7 @@ export function InvoiceReminder({ row, reminder, today }: { row: Invoice; remind
    <label>Send on<input type="date" required min={today} value={sendOn} onChange={event => setSendOn(event.target.value)} /></label>
    <p className="br-quiet-text">One reminder per invoice. Barrow assigns you the follow-up and rechecks the balance, promises and contact consent on the send date.</p>
    <button disabled={busy || !contactId || !sendOn}>{busy ? 'Scheduling…' : 'Schedule and assign to me'}</button>
-  </form> : <p>No billing contacts have opted in for this company.</p> : !error && <p role="status">Reading billing contacts…</p>}
+  </form> : <p>No authorized billing contacts have opted in for this invoice.</p> : !error && <p role="status">Reading billing contacts…</p>}
  </details>
 }
 

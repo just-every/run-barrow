@@ -167,7 +167,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/stock-sync'&&request.method==='GET')return json(await stockSyncState(env,actor))
   if(path==='/api/barrow/stock-watches'&&request.method==='GET')return json(await readStockWatches(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/payment-promises'&&request.method==='GET')return json(await readPaymentPromises(env,actor,url.searchParams))
-  if(path==='/api/barrow/invoice-reminder-contacts'&&request.method==='GET')return json(await invoiceReminderContacts(env,actor,url.searchParams.get('accountId')??''))
+  if(path==='/api/barrow/invoice-reminder-contacts'&&request.method==='GET')return json(await invoiceReminderContacts(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('orderId')))
   if(path==='/api/barrow/invoice-reminder-preference'&&request.method==='GET')return json(await invoiceReminderPreference(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/account-credit'&&request.method==='GET')return json(await readAccountCredit(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/credits'&&request.method==='GET')return json(await readCredits(env,actor,url.searchParams.get('orderId')??''))

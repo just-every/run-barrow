@@ -48,7 +48,7 @@ function ReportResult({ report, type,canOpenSource,canScheduleReminder }: { repo
           {columns[type].map(key => <td key={key}><Fact sourceLinks={canOpenSource} name={key} value={row[key]} currency={row.currency ?? report.currency} /></td>)}
           <td>{canOpenSource&&typeof row.orderId === 'string' && <a href={`/api/barrow/orders/${encodeURIComponent(row.orderId)}`}>Order {row.orderId}</a>}
             <details className="br-details"><summary>Recorded details</summary><Fact sourceLinks={canOpenSource} value={row} currency={report.currency} /></details>
-            {finance && <InvoiceReminder row={finance.rows[index]} today={finance.today} reminder={finance.reminders.find(item => item.orderId === row.orderId)} />}
+            {finance && <InvoiceReminder row={finance.rows[index]} today={finance.today} asOf={finance.asOf} reminder={finance.reminders.find(item => item.orderId === row.orderId)} />}
           </td>
         </tr>)}</tbody>
       </table>

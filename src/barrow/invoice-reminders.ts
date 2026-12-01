@@ -29,6 +29,8 @@ const principal = (table: 'bw_card_allocations' | 'bw_credit_applications') => `
  WHERE f.order_id=o.id AND f.account_id=o.account_id AND json_extract(f.value_json,'$.currency')=${currency}
 )`
 const paid = principal('bw_card_allocations'), credited = principal('bw_credit_applications')
+const invoiceLocationAllowed = (policy: string) => `json_extract(${policy},'$.locations')='all'
+ OR EXISTS(SELECT 1 FROM json_each(${policy},'$.locations') WHERE value=json_extract(o.value_json,'$.shipTo.id'))`
 const contactJoin = `
  JOIN bw_company_members m ON m.account_id=c.account_id AND m.user_id=c.user_id AND m.state='active'
   AND m.erased_at IS NULL AND m.revision=c.member_revision
@@ -62,8 +64,7 @@ const basisQuery = `
     WHERE json_extract(e.event_json,'$.status') IN ('bounced','complained','rejected') AND lower(r.value)=lower(contact.email))
  ) AS value
  FROM bw_orders o JOIN bw_accounts a ON a.id=o.account_id
- LEFT JOIN contact ON json_extract(contact.policy_json,'$.locations')='all'
-  OR EXISTS(SELECT 1 FROM json_each(contact.policy_json,'$.locations') WHERE value=json_extract(o.value_json,'$.shipTo.id'))
+ LEFT JOIN contact ON (${invoiceLocationAllowed('contact.policy_json')})
  WHERE o.id=? AND o.account_id=? AND json_extract(o.value_json,'$.invoice.number') IS NOT NULL`
 const basisArgs = (accountId: string, orderId: string, contactId: string | null, today: string) => [accountId, contactId, today, orderId, accountId] as const
 const finance = (actor: Actor) => {
@@ -83,31 +84,36 @@ export async function invoiceReminderRows(db: D1Database, orderIds: readonly str
  return (await db.prepare('SELECT * FROM bw_invoice_reminders WHERE order_id IN (SELECT value FROM json_each(?)) ORDER BY order_id')
   .bind(JSON.stringify(orderIds)).all<Reminder>()).results.map(publicReminder)
 }
-export async function invoiceReminderContacts(env: Bindings, actor: Actor, accountId: string) {
+export async function invoiceReminderContacts(env: Bindings, actor: Actor, accountId: string, orderId: string | null) {
  finance(actor)
  await account(env.DB, actor, text(accountId, 'Trade account'))
  return (await env.DB.prepare(`SELECT c.user_id AS id,m.display_name AS name,p.email FROM bw_invoice_reminder_consent c
-  ${contactJoin} AND c.account_id=? ORDER BY m.display_name,c.user_id`).bind(accountId).all<{id:string;name:string;email:string}>()).results
+  ${contactJoin} AND c.account_id=?
+  AND (? IS NULL OR EXISTS(SELECT 1 FROM bw_orders o WHERE o.account_id=c.account_id AND o.id=?
+   AND (${invoiceLocationAllowed('m.policy_json')})))
+  ORDER BY m.display_name,c.user_id`).bind(accountId, orderId, orderId).all<{id:string;name:string;email:string}>()).results
 }
-export async function invoiceReminderPreference(env: Bindings, actor: Actor, accountId: string) {
+async function billingContact(env: Bindings, actor: Actor, accountId: string) {
  requirePerson(actor)
  if (actor.role !== 'member' || actor.staff) fail('FORBIDDEN', 'A company billing contact must manage their own preference.', 403)
- const member = await requireCompanyRight(env.DB, actor, text(accountId, 'Trade account'), 'finance')
+ return (await requireCompanyRight(env.DB, actor, text(accountId, 'Trade account'), 'finance'))!
+}
+export async function invoiceReminderPreference(env: Bindings, actor: Actor, accountId: string) {
+ const member = await billingContact(env, actor, accountId)
  const row = await env.DB.prepare('SELECT revision FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=? AND operator_version=? AND member_revision=?')
-  .bind(accountId, actor.id, actor.version, member!.revision).first<{revision:string}>()
+  .bind(member.accountId, actor.id, actor.version, member.revision).first<{revision:string}>()
  return { enabled: !!row, email: actor.email }
 }
 export async function setInvoiceReminderPreference(env: Bindings, actor: Actor, input: {accountId:unknown; enabled:unknown}) {
  const accountId = text(input.accountId, 'Trade account')
- await invoiceReminderPreference(env, actor, accountId)
+ const member = await billingContact(env, actor, accountId)
  if (typeof input.enabled !== 'boolean') fail('INPUT', 'Choose whether to receive invoice reminders.', 400)
- const member = await requireCompanyRight(env.DB, actor, accountId, 'finance')
  const revision = crypto.randomUUID()
  const statement = input.enabled
   ? env.DB.prepare(`INSERT INTO bw_invoice_reminder_consent VALUES(?,?,?,?,?)
     ON CONFLICT(account_id,user_id) DO UPDATE SET operator_version=excluded.operator_version,member_revision=excluded.member_revision,revision=excluded.revision
     WHERE operator_version<>excluded.operator_version OR member_revision<>excluded.member_revision`)
-    .bind(accountId, actor.id, actor.version, member!.revision, revision)
+    .bind(accountId, actor.id, actor.version, member.revision, revision)
   : env.DB.prepare('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?').bind(accountId, actor.id)
  const event = commercialAuditEvent(actor.id, accountId, 'invoice-reminder.consent', {
   accountId, revision, source: 'invoice-reminder.consent',

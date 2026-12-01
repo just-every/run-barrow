@@ -29,9 +29,9 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
   await h.db.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id, accountId, JSON.stringify(value), 'revision-' + label).run();
   return id;
  }
- const [eligible, promised, paid, notDue, otherInvoice, restoredInvoice] = await Promise.all([
-  invoice('eligible'), invoice('promised'), invoice('paid'), invoice('due-today', '2031-11-02'),
-  invoice('other', '2031-10-15', 'wren'), invoice('pending-at-restore'),
+ const [eligible, promised, paid, captured, notDue, otherInvoice, restoredInvoice, hostedInvoice] = await Promise.all([
+  invoice('eligible'), invoice('promised'), invoice('paid'), invoice('captured'), invoice('due-today', '2031-11-02'),
+  invoice('other', '2031-10-15', 'wren'), invoice('pending-at-restore'), invoice('hosted'),
  ]);
  const reportPath = '/api/barrow/reports/finance?accountId=cedar', readReport = () => h.api(reportPath, undefined, finance);
  const contacts = '/api/barrow/invoice-reminder-contacts?accountId=cedar';
@@ -58,6 +58,8 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  await consent(true, {...finance,status:403});
  assert.equal((await consent(true)).enabled, true);
  assert.deepEqual((await h.api(contacts, undefined, finance)).map(contact => contact.id), [buyerId]);
+ assert.deepEqual((await h.api(contacts + '&orderId=' + eligible, undefined, finance)).map(contact => contact.id), [buyerId]);
+ assert.deepEqual(await h.api(contacts + '&orderId=' + otherInvoice, undefined, finance), []);
  await schedule(notDue, {}, {...finance,status:409});
  await schedule(eligible, {sourceRevision:'stale'}, {...finance,status:409});
  await h.command('invoice-reminder.schedule', {...payload(eligible), orderId:otherInvoice}, {...finance,status:404});
@@ -65,6 +67,8 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  assert.deepEqual(await schedule(eligible), scheduled);
  await schedule(promised);
  await schedule(paid);
+ await schedule(captured);
+ await schedule(hostedInvoice, {sendOn:'2031-11-04'});
  await schedule(restoredInvoice, {sendOn:'2031-11-05'});
  const taskFor = async orderId => (await h.api('/api/barrow/followups?view=all', undefined, finance)).tasks.find(task => task.sourceId === orderId && task.kind === 'invoice-reminder');
  assert.equal((await taskFor(eligible)).ownerId, financeId);
@@ -74,12 +78,16 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
   ...payload(promised), buyerId, revision:null, amountCents:13000, currency:'USD', dueDate:'2031-11-08',
   reason:'Billing contact committed the remaining balance.',
  }, finance);
- let payment = await h.command('card.prepare', {orderId:paid}, buyer);
- edge.complete(payment);
- payment = await h.command('card.refresh', {paymentId:payment.id}, buyer);
- payment = await h.command('card.authorize', {paymentId:payment.id,consent:true,amountCents:payment.amountCents,surchargeCents:payment.surchargeCents}, buyer);
- await h.command('card.capture', {paymentId:payment.id,reason:'Finance confirms the full card capture.'});
+ async function capture(orderId) {
+  let payment = await h.command('card.prepare', {orderId}, buyer);
+  edge.complete(payment);
+  payment = await h.command('card.refresh', {paymentId:payment.id}, buyer);
+  payment = await h.command('card.authorize', {paymentId:payment.id,consent:true,amountCents:payment.amountCents,surchargeCents:payment.surchargeCents}, buyer);
+  return h.command('card.capture', {paymentId:payment.id,reason:'Finance confirms the full card capture.'});
+ }
+ const payment = await capture(paid);
  await h.command('card.allocate', {orderId:paid,paymentId:payment.id,amountCents:13000,reason:'Apply verified card principal to this invoice.'});
+ await capture(captured);
  // A new opt-in authorizes future schedules. It cannot revive previously reviewed consent.
  const {who:secondContact} = await activateBillingContact(h, 'assistant-billing@example.test');
  await h.command('invoice-reminder.consent', {accountId:'cedar',enabled:true}, secondContact);
@@ -109,12 +117,15 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  assert.match(reminders.get(promised).reason,/promise/i);
  assert.equal(reminders.get(paid).status, 'stopped');
  assert.match(reminders.get(paid).reason,/verified allocations/i);
+ assert.equal(reminders.get(captured).status, 'stopped');
+ assert.match(reminders.get(captured).reason,/changed after scheduling/i);
  assert.equal(reminders.get(revoked).status, 'stopped');
  assert.match(reminders.get(revoked).reason,/consent/i);
  assert.equal((await taskFor(eligible)).status, 'open');
  assert.equal((await taskFor(eligible)).ownerId, financeId);
  assert.equal((await taskFor(promised)).status, 'open');
  assert.equal((await taskFor(paid)).status, 'closed');
+ assert.equal((await taskFor(captured)).status, 'open', 'Captured money still needs allocation before closing follow-up.');
  const audit = await h.api('/api/barrow/audit?orderId=' + eligible);
  assert.equal(audit.events.filter(event => event.action === 'invoice-reminder.local').length, 1);
  assert.ok(audit.events.some(event => event.action === 'invoice-reminder.scheduled' && event.actorId === financeId && event.source && event.revision && event.reason));
@@ -124,6 +135,14 @@ test('PAY-009: invoice aging schedules one consented outbox reminder and stops f
  assert.ok(!JSON.stringify(exported.invoicereminders).includes(email));
  assert.match(await (await h.request('/api/barrow/export/invoicereminders.csv', finance)).text(), /INV-eligible/);
  assert.equal((await h.api('/api/barrow/export.json', undefined, buyer)).invoicereminders, undefined);
+
+ // The hosted sender uses the same claim and offer even when concurrent cron deliveries overlap.
+ await h.configure({AUTH_LOCAL:'false',BARROW_TEST_CLOCK:'2031-11-04T15:00:00Z',MAIL_PROVIDER:'resend'});
+ await Promise.all([runCron(h),runCron(h)]);
+ assert.deepEqual(h.mail.requests.slice(requests).map(({message,key}) => [message.to,key]), [[[email],`invoice-reminder:${hostedInvoice}`]]);
+ await h.configure({AUTH_LOCAL:'true',MAIL_PROVIDER:'development'});
+ assert.equal((await readReport()).reminders.find(item => item.orderId === hostedInvoice).status, 'accepted');
+ assert.equal((await taskFor(hostedInvoice)).status, 'open');
 
  const copy = await installation({ bindings:{BARROW_TEST_CLOCK:'2031-11-06T15:00:00Z',MAIL_PROVIDER:'development'} });
  t.after(() => copy.close());
