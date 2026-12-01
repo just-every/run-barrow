@@ -363,3 +363,90 @@ MOVE-007 reconciliation. Extra manifest sections refuse this bounded door
 instead of silently discarding those entities. No order, payment, automatic
 provider financing approval or outreach other than the explicitly approved
 ACC-002 invitations is created.
+
+## Brandboom reviewed exports
+
+In **Move in**, select **Brandboom**. Use exports from one showroom and give
+it a stable showroom ID. Upload the original product XLS, customer XLS, and
+detailed order CSV, XLS or XLSX. Review the customer IDs, address destinations,
+product mappings, source and planned totals, and diagnostics before approving
+the fingerprint. The Brandboom import journal lets the owner download the
+original files and see the saved field diagnostics.
+
+- **Products.** In Products, choose **Export Products** in the product status
+  menu. If you cannot see Export, have the showroom owner grant **Edit
+  Products**. The variant table uses **Style ID**, **Option Code**, **Size**
+  and **SKU Number**. It also reads **UPC**, **Season**, **Wholesale Price**,
+  **Case Pack** and **Order Increment** when supplied. Wholesale prices are
+  retained for review. Existing Barrow price books keep their prices. Pack
+  rules apply to SKUs already priced for the mapped accounts.
+- **Customers.** On the Visitors page, choose **Customers → Download
+  Customers**. Use **Customer ID** or **Customer Code 1** as the company
+  identity. **Type** `B` means billing, `S` means shipping, and a blank
+  **Type** maps a populated address to both. Use **Customer Code 2** to
+  identify multiple locations of the same kind for one customer. Review
+  **Address Name**, **Address 1**, **Address 2**, **City**, **State**, **ZIP**
+  and **Country**. Review errors identify the source file, row and field;
+  correct the export before applying. Barrow format-checks US addresses.
+- **Orders.** A Brandboom account owner enables CSV or Excel downloads in
+  **Account Settings → Settings**. From Orders or the order form, export a
+  detailed template with a header row and one row per variant line. Include
+  **Order ID** or **Order Number**, the same customer ID column as in the
+  customer export, **SKU Number** or style/option/size, **Order Status**,
+  **Currency**, **Order Total**, **Quantity** and **Unit Price**. Include
+  **Open Quantity** for partial orders. Include **Open Merchandise Total**
+  where your template supplies it so Barrow can compare it against open
+  quantities times historical unit prices. Without an explicit open
+  quantity, an open order uses the ordered quantity and a closed order uses
+  zero. Shipping and the original order totals appear separately. Supply
+  dates as ISO calendar days and amounts as decimals without currency symbols.
+- **Images and presentations.** To retain embedded order images in the original,
+  Brandboom documents duplicating a template, adding **Image** to the product
+  table and saving as Excel. The journal keeps those original bytes. Brandboom
+  move-in reports absent image files and lookbook layouts separately. Upload
+  usable images through Catalog and rebuild presentations in Line sheets.
+
+Enter your exact customer mapping in the JSON field. Two customers with the
+same company name must map to separate accounts by ID. When a product SKU
+already matches Pier, a separate SKU mapping is optional. Use `Style ID|Option
+Code|Size` as the mapping key for a variant exported without a SKU Number.
+Use empty segments for blank option codes or sizes.
+
+```json
+{
+  "accounts": {"store-101": "east-store", "store-202": "west-store"},
+  "skus": {"source-red-small": "RED-S"},
+  "statuses": {"Ready to pack": "open"},
+  "orders": {"sheet": "Details", "columns": {"price": "Net Unit Price"}}
+}
+```
+
+The optional `statuses` mapping accepts `open`, `partial` or `closed`. Standard
+open, submitted, confirmed, approved and processing statuses are recognized
+along with common closed and partially shipped statuses. Each file setting
+accepts `sheet` for an exact worksheet name and `columns` for logical field
+overrides. Set `fullShowroom` only when the exports cover the whole showroom.
+For a new Barrow account, the optional `nativeAccounts` object is keyed by
+the mapped Barrow account ID. Supply the same account fields used in Accounts,
+including the exact Pier customer ID, a distinct email and the reviewed prices.
+An existing account can be mapped with no creation proposal.
+
+Apply retains order history with its source status, line prices and quantities.
+It adds reviewed addresses and any approved new accounts or catalog metadata.
+Existing catalog listings stay under native management. Importing history
+does not initiate stock reservations, payments or buyer invitations.
+
+Each table supports up to 500 rows. The original CSV is bounded to 256 KiB,
+workbooks to 1 MiB each, and the combined request and journal to about 1.5 MB.
+Use values-only workbooks. Split larger exports into independently reviewable
+batches that each contain the customer IDs and SKUs needed by their orders.
+
+The owner HTTP routes are `POST /api/barrow/imports/brandboom/preview`,
+`POST /api/barrow/imports/brandboom/apply` and `GET /api/barrow/imports/brandboom`.
+The request contains `tenant` for the showroom ID, `products`, `customers`
+and `orders` as `{name,base64,sheet?,columns?}`, and the mappings above.
+Apply includes the preview fingerprint and the owner's reason.
+
+[Brandboom product export](https://support.brandboom.com/en/articles/14115937-export-product-information) ·
+[Brandboom customer export](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk) ·
+[Brandboom order export](https://support.brandboom.com/en/articles/14121367-export-orders-as-csv-excel-or-other-files)

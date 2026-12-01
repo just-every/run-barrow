@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "c4d436e6596b30f4b1be92d4d2f48671267073d2bf50d9a3fce3e936277238f6",
+      "sha256": "66c4e2ec5f7e2cf64c6927e05564dbc8853aaef1187a6608e10295af56e7d3b1",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "113acb4d448644de21f248ca87cb772b6d7a3ffc67b5ec70962e54b2e54e7a76",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2278,6 +2278,10 @@
       "sha256": "87f60729aa9536d41415e48af4bfaaace1e69184b1f6e7876f264aded182ab7a",
       "executable": false
     },
+    "src/barrow/imports/brandboom.ts": {
+      "sha256": "df3ad67dccccf882224623633ccffecfd29782b574121ad9a50bb6d40af736b0",
+      "executable": false
+    },
     "src/barrow/imports/context.ts": {
       "sha256": "b4ad0a7e92408cfd3a4e27efcfd14b1428e21d6dfe95ec2ba6619cde9f18e776",
       "executable": false
@@ -2351,7 +2355,7 @@
       "executable": false
     },
     "src/barrow/imports/nuorder-catalog.ts": {
-      "sha256": "8a205b4af709347a3d3f7998407f701806c4748f55bdc9609c77e6511c9836eb",
+      "sha256": "981dfb755ee5b61a74c1b2560d4d05fb82f62986831ea81d8b76508e5b53dc08",
       "executable": false
     },
     "src/barrow/imports/nuorder-companies.ts": {
@@ -2379,15 +2383,15 @@
       "executable": false
     },
     "src/barrow/imports/nuorder.ts": {
-      "sha256": "d54fbea4aec8a40b0a8e24b7791b4d3c9bf440daa31dab66c4b96ad2ae210e89",
+      "sha256": "8bab48d1a5e5c9ae8104dc2f019ac06857ffccdec7f056cc41f545731dd6a3d0",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
-      "sha256": "09a42651cb583dad1ac9cc05954dba20fff72f6b8cd0f7355b08473b7b194688",
+      "sha256": "1cd8fca19e6eb00580d4524934d60cb080342f0306f81c17ebb0e579d84d31db",
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
-      "sha256": "883ba17134b7085f528e907b582d37a13a70ce1bcfe7cb1f4fe76a0160553c6c",
+      "sha256": "c792f6e90a822335b07bc222394fe47108e7dfa2f6e91fe97907bcaa941ea2d9",
       "executable": false
     },
     "src/barrow/imports/reconcile.ts": {
@@ -2399,7 +2403,7 @@
       "executable": false
     },
     "src/barrow/imports/sparklayer.ts": {
-      "sha256": "5aae65158fd27c61146fbffa7168096d64358cc74d8769c3783de2766e8e2f51",
+      "sha256": "781c1fe5e0ebbc5a79e61eb4e1e49b8a1cdd0e29c0871884a37073f21055e5d9",
       "executable": false
     },
     "src/barrow/imports/targets.ts": {
@@ -2415,7 +2419,7 @@
       "executable": false
     },
     "src/barrow/imports/wizcommerce-native.ts": {
-      "sha256": "01240ede1f77c1fe33b3f34925713c61ff950f0ed179a5fac61cbf0b2e6f5a21",
+      "sha256": "e6dda9f268768193aca5435c9e68fd33ed738ef2df4f49b5e17554a286d09847",
       "executable": false
     },
     "src/barrow/imports/wizcommerce.ts": {
@@ -2834,6 +2838,10 @@
       "sha256": "608000849189a8cc7353c0857218c47da54514d16c1d72572001d2d36b18a118",
       "executable": false
     },
+    "src/barrow/ui/brandboom.tsx": {
+      "sha256": "2f07bb4d86ff8f01c4d64cd1bb2c4ce0b575ec6c0ef338dddf100bf8404dec4e",
+      "executable": false
+    },
     "src/barrow/ui/bulk-confirmations.tsx": {
       "sha256": "f893d983d73741d27d9208fbd266c334a4c2376fb126a01d44de2b51bd6b4483",
       "executable": false
@@ -3211,7 +3219,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "b9417ab5ffcca9cd2a9c6777b880163c016da372c1c850b411dc1e4be2b157da",
+      "sha256": "4c49756379ac794a0ba28bf57c175b52f62bc870b0ecdd463e394fe1fe4c1d0e",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -5990,6 +5998,10 @@
       "sha256": "c46ee5eee9af89c1f186081b88576d0602a28c6381ff7415ae64ecb82387bd9e",
       "executable": false
     },
+    "tests/api/brandboom-fixture.mjs": {
+      "sha256": "e91503b03351db5a3c90bda96c0bc3183bbcd7d709a741fe90ccc1801e50b644",
+      "executable": false
+    },
     "tests/api/buying-profiles-fixture.mjs": {
       "sha256": "b82685ff108cd8883c60dffd308b62fc4be67fe3886d3ad4ff7f27b3dc1ad4c0",
       "executable": false
@@ -6124,6 +6136,10 @@
     },
     "tests/api/locations.test.mjs": {
       "sha256": "606a329b5ce1b45233f711e18d5becddd1187fd6e27791806227a9c7d407d9c4",
+      "executable": false
+    },
+    "tests/api/move-brandboom.test.mjs": {
+      "sha256": "bf4368718bb9bd266eb761e57139c4a81cc004c47498a7584e38281aa91dc5d8",
       "executable": false
     },
     "tests/api/move-nuorder-companies.test.mjs": {
@@ -6466,6 +6482,10 @@
       "sha256": "ea015856a664e23e28bf420996e02bac75cbd9b14ba854f5cbd41cc4bd88ed26",
       "executable": false
     },
+    "tests/journeys/move-brandboom.test.mjs": {
+      "sha256": "5680c487da2762166f686991e7d72ae28d228c2cf668f431df63a674db671cb4",
+      "executable": false
+    },
     "tests/journeys/move-nuorder-companies.test.mjs": {
       "sha256": "9a0ea7dc6be8422367e8e4acb2bb70b69092674f0c5349555c5e7082ce20ebdb",
       "executable": false
@@ -6567,7 +6587,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "15d23c6dc6bd5f2ad7824e96c361f298b6abaf088c4e5e0e452faa6cc0580e63",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
