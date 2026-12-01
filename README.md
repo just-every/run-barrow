@@ -73,10 +73,11 @@ Stop local dev or preview first. For a quick pass, run:
 ```sh
 pnpm exec rer check --profile first-party
 pnpm run typecheck
-pnpm check:deployment-spec
 node scripts/contract-docs.mjs check
 node scripts/edition-authoring/cli.mjs check
 ```
+
+After a production build with `pnpm run build`, run `pnpm check:deployment-spec` to check its delivery declaration.
 
 Full `rer verify` includes the suites in [verification.json](verification.json), the hosted build and browser checks. Install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). Tests that exercise stock use the revision in [tests/pier-source.mjs](tests/pier-source.mjs). See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
 
