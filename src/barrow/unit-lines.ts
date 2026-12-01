@@ -7,7 +7,7 @@ import { quantityProblem, quantityMessage } from './quantity-rules'
 
 type Offer = {msrpCents?:number;sku:string;itemId:string;name:string;unit:string;unitCents:number;minQty:number;casePack?:number;increment?:number;available:string;units?:UnitDefinition[];pricing?:Pricing}
 /** stock=false checks prices, units and quantity rules but not promiseable stock: a quote request or proposal promises nothing. */
-export function prepareLines(input:any[],offers:Offer[],date?:string,stock=true):Line[] {
+export function prepareLines(input:any[],offers:Offer[],date?:string,stock=true,options?:{deferQuantityRules:boolean}):Line[] {
  const seen=new Set<string>(),totals=new Map<string,bigint>()
  const lines:Line[]=input.map(line=>{
   const sku=text(line?.sku,'SKU',100),offer=offers.find(offer=>offer.sku===sku)
@@ -28,7 +28,7 @@ export function prepareLines(input:any[],offers:Offer[],date?:string,stock=true)
  for(const [sku,quantity] of totals) {
   const offer=offers.find(offer=>offer.sku===sku)!
   // PRI-003: the explanation names the nearest valid quantities; the buyer must choose one, nothing is corrected here.
-  const problem=quantityProblem(format(quantity),offer,offer.unit)
+  const problem=options?.deferQuantityRules?null:quantityProblem(format(quantity),offer,offer.unit)
   if(problem) fail(quantity<BigInt(offer.minQty)*1000000n?'MINIMUM':'QUANTITY',quantityMessage(sku,format(quantity),problem,offer.unit))
   if(stock && quantity>decimal(offer.available)) fail('STOCK',`${sku} no longer has enough promiseable stock across its selected units. Refresh the catalog.`)
  }

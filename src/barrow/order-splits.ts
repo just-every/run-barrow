@@ -9,14 +9,15 @@ import { deltaMutationGuard } from './imports/delta-entry'
 import { fail, integer, requireSupplier, supplierDate, text, type Account, type Actor, type Line, type Order } from './model'
 import { catalogue, decimal, format, pierOrigin, reservationLines } from './pier'
 import { prebookCapacity, prebookEpoch, prebookWarehouseAdmission, releaseDate } from './prebooks'
+import { quantityMessage, quantityProblem } from './quantity-rules'
 import { deliveryTotal } from './shipping'
 import { prepareLines } from './unit-lines'
-import { convertQuantity } from './units'
+import { convertQuantity, sellingUnits } from './units'
 import type { CommissionSnapshot } from './commission-rules'
 
 type WindowId = 'now' | 'later'
 type Cancellation = { revision: string; line: number; quantity: number; by: string; at: string; reason: string }
-type SplitLine = Line & { sourceLine: number }
+type SplitLine = Line & { sourceLine: number; quantityRule?: { minQty: number; casePack?: number; increment?: number } }
 type Window = { id: WindowId; shipDate: string; lines: SplitLine[]; cancelled: Cancellation[]; releaseId?: string }
 export type SplitPlan = { windows: Window[]; supply: Awaited<ReturnType<typeof prebookCapacity>>['supply']; acceptedBy?: string; acceptedAt?: string; restored?: boolean }
 export type SplitRelease = { orderId: string; windowId: WindowId; restored?: boolean }
@@ -34,10 +35,14 @@ export async function prepareSplit(env: Bindings, selected: Account, order: Orde
  if (!Array.isArray(input.nowQuantities) || input.nowQuantities.length !== order.lines.length) fail('SPLIT_QUANTITY', 'Choose the early quantity for every line.', 400)
  const early: SplitLine[] = [], later: SplitLine[] = []
  for (const [sourceLine, line] of order.lines.entries()) {
-  if (!Number.isSafeInteger(line.quantity) || line.pricing || line.promotion || line.quote || line.lineCents !== line.quantity * line.unitCents) fail('SPLIT_PRICE', 'Split delivery currently requires whole selling units at fixed prices.')
+  const offer = available.items.find(item => item.sku === line.sku)!
+  const unit = sellingUnits(offer).find(unit => unit.code === line.unit)
+  if (!Number.isSafeInteger(line.quantity) || unit?.quantityKind === 'measured' || line.pricing || line.promotion || line.quote || line.lineCents !== line.quantity * line.unitCents) fail('SPLIT_PRICE', 'Split delivery currently requires whole selling units at fixed prices.')
+  const { minQty, casePack, increment } = offer
+  const agreed = { ...line, sourceLine, quantityRule:{ minQty, casePack, increment } }
   const first = integer(input.nowQuantities[sourceLine], 'Early release quantity', 0, line.quantity)
-  if (first) early.push(resize({ ...line, sourceLine }, first))
-  if (first < line.quantity) later.push(resize({ ...line, sourceLine }, line.quantity - first))
+  if (first) early.push(resize(agreed, first))
+  if (first < line.quantity) later.push(resize(agreed, line.quantity - first))
  }
  if (!early.length || !later.length) fail('SPLIT_QUANTITY', 'Choose quantities for both the early and later release.')
  const windows: Window[] = [{ id:'now', shipDate:today, lines:early, cancelled:[] }, { id:'later', shipDate:laterDate, lines:later, cancelled:[] }]
@@ -62,6 +67,22 @@ export async function splitAdmission(env: Bindings, selected: Account, order: Or
  return epoch
 }
 
+async function checkRemainingQuantity(env: Bindings, actor: Actor, order: Order, lines: SplitLine[], sku: string, today: string) {
+ const remaining = lines.filter(line => line.sku === sku)
+ if (!remaining.length) return
+ const { quantityRule, baseUnit } = remaining[0]
+ if (!quantityRule) {
+  // Plans saved before the quantity rules were included retain their original validation path.
+  const selected = (await orderBuyingProfile(env.DB, actor, await account(env.DB, actor, order.accountId), order)).selected
+  prepareLines(remaining, (await catalogue(env, selected)).items, today, false)
+  return
+ }
+ const total = remaining.reduce((sum, line) => sum + decimal(line.baseQuantity!), 0n)
+ const quantity = format(total)
+ const problem = quantityProblem(quantity, quantityRule, baseUnit)
+ if (problem) fail(total < BigInt(quantityRule.minQty) * 1000000n ? 'MINIMUM' : 'QUANTITY', quantityMessage(sku, quantity, problem, baseUnit))
+}
+
 export async function splitCommand(env: Bindings, actor: Actor, type: string, p: any, order: Order) {
  requireSupplier(actor)
  const plan = order.split
@@ -79,38 +100,40 @@ export async function splitCommand(env: Bindings, actor: Actor, type: string, p:
  if (window.releaseId) fail('SPLIT_RELEASED', 'This release already has a fulfillment order. Manage its stock through that order.')
 
  const at = await now(), today = supplierDate(at)
- const selected = (await orderBuyingProfile(env.DB, actor, await account(env.DB, actor, order.accountId), order)).selected
- requireActiveAccount(selected)
- if (order.pierOrigin !== await pierOrigin(env)) fail('PIER_CHANGED', 'Reconnect the original inventory authority.')
- const guards = [...await prebookEpoch(env.DB), await deltaMutationGuard(env.DB, order.accountId), activeAccountGuard(env.DB, selected)]
+ const guards = [...await prebookEpoch(env.DB), await deltaMutationGuard(env.DB, order.accountId)]
+ const releaseStatements: D1PreparedStatement[] = []
  if (cancelling) {
   if (window.id !== 'later') fail('SPLIT_CANCEL', 'Only an unreleased later quantity can be cancelled here.')
   const line = window.lines.find(row => row.sourceLine === sourceLine)
   if (!line || line.quantity < quantity) fail('SPLIT_QUANTITY', 'Cancel up to the remaining quantity of a later line.')
   const remaining = window.lines.flatMap(row => row !== line ? [row] : row.quantity === quantity ? [] : [resize(row, row.quantity - quantity)])
-  if (remaining.length) prepareLines(remaining, (await catalogue(env, selected)).items, today, false)
+  await checkRemainingQuantity(env, actor, order, remaining, line.sku, today)
   window.lines = remaining
   window.cancelled.push({ revision:order.revision, line:sourceLine, quantity, by:actor.id, at:at.toISOString(), reason })
  } else {
   if (!window.lines.length) fail('SPLIT_CANCELLED', 'This release has no remaining quantities.')
   if (today < window.shipDate || order.cancelAfter && today > order.cancelAfter) fail('SPLIT_DATE', 'Release on or after its ship date and within the agreed cancel window.')
+  const selected = (await orderBuyingProfile(env.DB, actor, await account(env.DB, actor, order.accountId), order)).selected
+  requireActiveAccount(selected)
+  if (order.pierOrigin !== await pierOrigin(env)) fail('PIER_CHANGED', 'Reconnect the original inventory authority.')
   await prebookWarehouseAdmission(env, selected)
   const id = `${order.id}-S${window.id === 'now' ? 1 : 2}`
   const { split, document, poRelease, freightQuotes, approvalRoute, replaces, reorderedFrom, reorderReview, ...snapshot } = order
-  const lines = window.lines.map(({ sourceLine, ...line }) => ({ ...line, requestedDate:window.shipDate }))
+  const lines = window.lines.map(({ sourceLine, quantityRule, ...line }) => ({ ...line, requestedDate:window.shipDate }))
   const delivery = window.id === 'now' ? order.delivery : undefined
   const release: Order = {
    ...snapshot, id, splitRelease:{ orderId:order.id, windowId:window.id }, lines, delivery, totalCents:deliveryTotal(lines, delivery),
    requestedDate:window.shipDate, status:'submitted', revision:crypto.randomUUID(),
    creditPolicySnapshot:creditSignature(await creditPolicy(env.DB,order.accountId)), preparedAt:at.toISOString(), approvedAt:undefined, approvedBy:undefined,
   }
-  guards.push(...await admitCredit(env, release, order), env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id, order.accountId, JSON.stringify(release), release.revision),
+  guards.push(activeAccountGuard(env.DB, selected), ...await admitCredit(env, release, order))
+  releaseStatements.push(env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id, order.accountId, JSON.stringify(release), release.revision),
    audit(env.DB, actor, id, 'split.release-created', { accountId:order.accountId, orderId:id, revision:release.revision, source:type, reason }))
   window.releaseId = id
  }
  const previous = order.revision
  order.revision = crypto.randomUUID()
- await commit(env.DB, actor, [...guards, env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order), order.revision, order.id, previous), changed(env.DB),
+ await commit(env.DB, actor, [...guards, env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(order), order.revision, order.id, previous), changed(env.DB), ...releaseStatements,
   audit(env.DB, actor, order.id, type, { accountId:order.accountId, orderId:order.id, revision:order.revision, source:type, reason })])
  return { order, ...(window.releaseId ? { releaseId:window.releaseId } : {}) }
 }

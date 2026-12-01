@@ -39,7 +39,7 @@ export function SplitChoice({ fields, lines, disabled }: { fields: ReturnType<ty
   <select id={id} value={split?'split':'complete'} onChange={event=>setSplit(event.target.value==='split')}>
    <option value="complete">Ship complete</option><option value="split">Split delivery with a dated backorder</option>
   </select>
-  {!split && <p>Send the order together when every line is available. Choose a split to order against dated incoming supply.</p>}
+  {!split && <p>Request one shipment once every line is available. Barrow checks availability at approval. The stock desk controls dispatch.</p>}
   {split && <>
    <p>Choose which whole selling units ship first. The remainder needs dated incoming supply in Pier. SKU minimums and increments apply to each release. The order minimum applies once.</p>
    <label>Later ship date<input type="date" value={choice.laterDate} onChange={event=>setChoice({...choice,laterDate:event.target.value})}/></label>

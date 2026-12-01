@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installation, stock, accountValue } from './harness.mjs';
+import { activateStaff, archive, installation, restore, stock, accountValue } from './harness.mjs';
 
 test('ORD-009: a buyer chooses six cases now and four later; Pier dispatches six and a retried cancellation leaves three outstanding', async t => {
  const start='2027-03-05T15:00:00Z', later='2027-04-05';
@@ -95,4 +95,52 @@ test('ORD-009: a buyer chooses six cases now and four later; Pier dispatches six
  const rest=await h.command('order.approve',{orderId:second.releaseId});
  assert.deepEqual([rest.lines[0].quantity,rest.totalCents,rest.reservation[0].reserved],[3,19500,'3']);
  assert.deepEqual((await read()).map(row=>[row.shipped,row.cancelled,row.allocated,row.outstanding]),[['6','0','0','0'],['0','1','3','3']]);
+});
+
+test('ORD-009: per-release quantity rules survive a Pier outage, cancellation replay and archive restore', async t => {
+ const pierOrigin = 'http://127.0.0.1:9', laterDate = '2027-04-05';
+ let offline = false;
+ const h = await installation({
+  bindings:{PIER_ORIGIN:pierOrigin,PIER_SESSION:'synthetic-test-session',BARROW_TEST_CLOCK:'2027-03-05T15:00:00Z'},
+  networkEdge:request => {
+   const url = new URL(request.url);
+   if (url.origin !== pierOrigin) return;
+   assert.equal(url.pathname, '/api/pier/state');
+   if (offline) return new Response(null, { status:503 });
+   return Response.json({
+    items:[{id:'oats',sku:'OAT-1',name:'Granola',unit:'case'}], parties:[{id:'cedar',kind:'customer'}],
+    locations:[{id:'shelf',kind:'bin',warehouse:'New York'}], positions:[{itemId:'oats',locationId:'shelf',status:'sellable',available:'6'}],
+    purchaseOrders:[{id:'inbound',status:'committed',promiseDate:laterDate,destinationWarehouse:'New York',lines:[{itemId:'oats',quantity:'5',received:'0'}]}],
+    orders:[],
+   });
+  },
+ });
+ t.after(() => h.close());
+ const value = accountValue('cedar');
+ value.prices[0] = {...value.prices[0],minQty:1,increment:2};
+ await h.command('account.save', {id:'cedar',value});
+ const buyer = {as:await h.signIn(value.email)};
+ const {who:operations} = await activateStaff(h,'warehouse@example.test',{
+  role:'operations',accounts:['cedar'],warehouses:['New York'],reports:[],discountLimitCents:0,stockExceptionLimitCents:0,
+ });
+ const draft = await h.command('order.prepare', {accountId:'cedar',lines:[{sku:'OAT-1',quantity:10}],split:{laterDate,nowQuantities:[5]}}, buyer);
+ await h.command('order.submit', {orderId:draft.id,revision:draft.revision,splitAcknowledged:true}, buyer);
+ const order = await h.command('order.approve', {orderId:draft.id});
+
+ offline = true;
+ const cancel = {orderId:order.id,windowId:'later',revision:order.revision,line:1,quantity:2,reason:'Buyer requested two fewer cases.'};
+ await h.command('split.cancel', cancel, {...operations,status:403});
+ assert.equal((await h.command('split.cancel', {...cancel,quantity:1}, {status:409})).error.code,'QUANTITY');
+ const reduced = await h.command('split.cancel', cancel);
+ assert.equal((await h.command('split.cancel', cancel)).order.revision,reduced.order.revision);
+ const url = `/api/barrow/orders/${order.id}/releases`;
+ const source = (await h.api(url,undefined,buyer)).releases[1];
+ assert.deepEqual([source.ordered,source.cancelled,source.outstanding],['5','2','3']);
+
+ const target = await installation({bindings:{PIER_ORIGIN:pierOrigin,PIER_SESSION:'synthetic-test-session'}});
+ t.after(() => target.close());
+ await restore(target,await archive(h));
+ const restored = (await target.api(url)).releases[1];
+ assert.deepEqual(restored,{...source,restored:true});
+ assert.equal((await target.command('split.cancel',{...cancel,revision:restored.revision},{status:409})).error.code,'SPLIT_STATE');
 });
