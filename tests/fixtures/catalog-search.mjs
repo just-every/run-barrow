@@ -47,5 +47,8 @@ export async function browserCatalogFixture(t) {
   },
  });
  t.after(() => h.close());
- return { target, added, ...await installSearchFixture(h, 'cedar', items) };
+ const setTargetStock = available => {
+  state.positions.find(position => position.itemId === target.id).available = available;
+ };
+ return { target, added, setTargetStock, ...await installSearchFixture(h, 'cedar', items) };
 }

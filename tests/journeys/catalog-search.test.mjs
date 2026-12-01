@@ -6,7 +6,7 @@ import { browserCatalogFixture } from '../fixtures/catalog-search.mjs';
 import { signedContext } from './browser-helpers.mjs';
 
 test('a buyer searches 10,000 variants, drafts the selected size and keeps the private SKU from another account', async t => {
-  const { h, items, target, added, value, buyer } = await browserCatalogFixture(t);
+  const { h, items, target, added, setTargetStock, value, buyer } = await browserCatalogFixture(t);
   const email = 'other@example.test';
   await h.command('account.save', { id: 'wren', value: { ...accountValue('wren', email), name: 'Wren Grocery' } });
   const other = await h.signIn(email);
@@ -33,6 +33,7 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   await term.fill(target.sku);
   await term.press('Enter');
   await expect(results.getByRole('listitem')).toContainText(target.sku);
+  setTargetStock('30');
   await h.command('catalog.refresh', { accountId: 'cedar' });
   await term.fill('wholesale cotton shirt');
   await term.press('Enter');
@@ -58,6 +59,7 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   const matrix = page.getByRole('region', { name: 'Size matrix' });
   const quantity = matrix.getByRole('spinbutton', { name: `Qty quantity for ${target.name}`, exact: true });
   await expect(quantity).toBeFocused();
+  await expect(quantity).toHaveAttribute('title', `${target.sku} · 30 available`);
   const previousStyles = matrix.getByRole('button', { name: 'Previous styles' });
   const nextStyles = matrix.getByRole('button', { name: 'Next styles' });
   await nextStyles.press('Enter');

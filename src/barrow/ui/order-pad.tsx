@@ -186,11 +186,16 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
   }
   function chooseSearchVariant(target: string, result: CatalogSearchPage) {
     setSelectionError('')
+    const match = result.items.find(item => item.sku === target)
+    const padOffer = items.find(item => item.sku === target)
     if (catalogue?.account.revision === result.accountRevision &&
         catalogue.account.buyingProfile?.revision === result.profileRevision &&
         catalogue.account.buyingProfile?.brandRevision === result.brandRevision &&
-        catalogue.bookEffectiveFrom === result.bookEffectiveFrom && chooseVariant(target)) return
-    setKept(new Set())
+        catalogue.bookEffectiveFrom === result.bookEffectiveFrom) {
+      if ((result.observedAt <= catalogue.observedAt || match?.available === padOffer?.available) && chooseVariant(target)) return
+    } else {
+      setKept(new Set())
+    }
     variantToLoad.current = target
     refreshStock()
   }
