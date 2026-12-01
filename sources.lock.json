@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "30f65d84eefa4ac5e333f9c7490392786ac6a4db80d208eb09cf8cd44cefb946",
+      "sha256": "da4524a071fee7fbc5e2fc842d29ed4d8353bcc5841503cd207e8e00e1c90648",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "8d08cfab3f27342fb994ea030831fd5bfb1b902d74cbfefc2ff46fe609c1af84",
+      "sha256": "28d0f2e43caefcfdfbcf030bb301225f417d2a118a816cb72ed0023a9df30789",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "1307e4117470775b1b634196cc6c92abd9da9181007babd5f83c13150d3b5bfe",
+      "sha256": "e7a26e50bc05bde74746daae79326f8630756257094ca281536a430df04caebb",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "69d551b6ce6d6710cc080d651497fb030a37b1763bda1f67db87d8137bd69cc2",
+      "sha256": "619b88cf31b1275bd5df4b6cf7c02f98d834c2cd0106db1993332b1a18d8fecb",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1847,7 +1847,7 @@
       "executable": false
     },
     "src/barrow/accounts.ts": {
-      "sha256": "9f24a0b066558a8e00c2025607675b9ac5bcd9fcb49e8661fd0070c84388318e",
+      "sha256": "4bb5ef4e119c0ce07b21a65128bf7efe75048ca2ee78036551296aa35557437a",
       "executable": false
     },
     "src/barrow/agent-door/business.ts": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "200940cc4465b80b196534311e9a4c5847ca032f3b9d2318fde5f8f5ced0b4dc",
+      "sha256": "fc404d7d017e752c401b89f4138cf4dfb012de8184ae508ab63639446eb151d1",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2103,7 +2103,7 @@
       "executable": false
     },
     "src/barrow/company-members.ts": {
-      "sha256": "46d94ae04bd88db7936b20694a131f110a746aebf4821d391282bd2c8a293a62",
+      "sha256": "4eb90591e45772413b7ca61c8f642ee8dfe96b26be37aa02395d261f92520ec2",
       "executable": false
     },
     "src/barrow/company-policy.ts": {
@@ -2383,7 +2383,7 @@
       "executable": false
     },
     "src/barrow/imports/pepperi.ts": {
-      "sha256": "b8a5d6b5a2fb8e748167dafbc46c6e4ab016b237d6d0662e80364138edd070a3",
+      "sha256": "6efa4f80d20761b5a1f05ecf709aeadfa6be3fc68bc482590fa317ef23658750",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -3215,7 +3215,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "ac9a7e7771b8f850b516b7a88240ccaa08e2dff8aaa7c9a8634f765ba780c35e",
+      "sha256": "a22c574b9fcf5da440f08808b2fbfa296f3b774ea4dac21f04a65ac9f6a125cd",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6139,7 +6139,7 @@
       "executable": false
     },
     "tests/api/move-pepperi.test.mjs": {
-      "sha256": "0557bee76397464d7b3f2b661ad2c4a3408593720c2932b3b01104739dec2b14",
+      "sha256": "254c5e3007b730ced8b64aba489bb7df4980d71e16bdddc305c04c5e58a6bb42",
       "executable": false
     },
     "tests/api/move-rehearsal.test.mjs": {
@@ -6490,6 +6490,10 @@
       "sha256": "af06c24f8aab35fc3ac10c251625d90c533ca8ef487b0573fa3c7ab41c2c3c02",
       "executable": false
     },
+    "tests/journeys/move-pepperi.test.mjs": {
+      "sha256": "53130564cb0e6a12d7464e68a2e11993bde0cfc705291f948db12a3e773a753a",
+      "executable": false
+    },
     "tests/journeys/move-sparklayer.test.mjs": {
       "sha256": "1cff8f2a59a07d12786d2041e9c34227323190db152652bd450eba099830fd05",
       "executable": false
@@ -6583,7 +6587,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "0aba11ee456b46ded149762315aa136641f30eb88c94f23b33c7b12ab299469f",
+      "sha256": "347302a79babb4591051667acca3de045ecde96a5222e3568b075e0cded0cf90",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {

@@ -158,7 +158,7 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
       </>}
       <label>{name} reviewed fingerprint<input value={review.report.fingerprint} readOnly className="br-mono" /></label>
       <label>{name} approval reason<textarea value={reason} rows={3} maxLength={1000} disabled={busy || !!applied} onChange={event => { setReason(event.target.value); setReviewed(false) }} /></label>
-      <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={reviewed} disabled={busy || !ready} onChange={event => setReviewed(event.target.checked)} />{pepperi ? 'I reviewed the accounts, Pier customer IDs and fingerprint.' : `I reviewed this ${name} source, native entities, mappings, totals, missing fields and exact fingerprint.`}{companySource?' I explicitly approve each listed zero-limit purchaser invitation.':''}</label>
+      <label><input type="checkbox" style={{ width: 'auto', marginRight: 8 }} checked={reviewed} disabled={busy || !ready} onChange={event => setReviewed(event.target.checked)} />{pepperi ? 'I reviewed the accounts, Pier mappings, retained fields and fingerprint.' : `I reviewed this ${name} source, native entities, mappings, totals, missing fields and exact fingerprint.`}{companySource?' I explicitly approve each listed zero-limit purchaser invitation.':''}</label>
       <p>{pepperi ? 'Applying creates the listed accounts on hold. Set prices and terms in Accounts before activating them. Send invitations separately.' : `Applying creates only the native entities named in this preview and retains source history. ${companySource?'Applying explicitly requests the listed pending invitations.':'Review invitations separately.'}`} Any source edit requires a fresh preview and approval.</p>
       <div className="br-actions"><button type="button" disabled={busy || !canApply} onClick={() => void act(apply)}>{applied ? `Replay reviewed ${name} import` : `Apply reviewed ${name} import`}</button></div>
     </div>}
@@ -166,10 +166,16 @@ export function WizCommerceMoveIn({ reload }: { reload: () => Promise<void> }) {
 }
 
 function PepperiReview({ report }: { report: PepperiReport }) {
+  const { source, planned, repeatedRows } = report.reconciliation
   return <div className="br-stack">
-    <p>{report.sourceRows} source rows and {report.companies.length} distinct accounts.</p>
+    <p>{source.rows} source rows, {source.accounts} distinct source accounts and {planned.accounts} accounts to create. {repeatedRows} repeated rows skipped.</p>
+    <p>This accounts-only import has no currency totals. Set up locations, prices and terms separately.</p>
     {report.duplicates.length > 0 && <ul>{report.duplicates.map(message => <li key={message}>{message}</li>)}</ul>}
-    {report.ignoredColumns.length > 0 && <p>Skipped workbook columns: {report.ignoredColumns.join(', ')}.</p>}
+    {report.skippedFields.length > 0 && <details>
+      <summary>Workbook fields retained only in the original</summary>
+      <ul>{report.skippedFields.map(({ column, heading, populatedRows }) =>
+        <li key={column}>{heading || `Unnamed column ${column}`} ({populatedRows} populated rows)</li>)}</ul>
+    </details>}
     <div className="br-table-wrap"><table>
       <caption>Pepperi accounts and Pier mappings</caption>
       <thead><tr><th scope="col">Row</th><th scope="col">Account ID</th><th scope="col">Name</th><th scope="col">Email</th><th scope="col">City / state</th><th scope="col">Pier customer ID</th></tr></thead>

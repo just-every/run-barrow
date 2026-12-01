@@ -387,17 +387,26 @@ for any account whose export email is blank.
 
 Preview the import, review the mappings, then enter a reason and apply the
 reviewed fingerprint. Barrow uses `Account ID` (or `ExternalID`), `Name` (or
-`Account Name`), `Email` and optional `City` and `State`. Keep IDs with leading
+`Account Name`), `Email` (or `Email Address` or `E-mail`) and optional `City`
+and `State`. Keep IDs with leading
 zeros as text. For customized export headers, add a `columns` object with the
 exact workbook headings, such as `{"code":"Customer Number","name":"Store"}`.
 The optional mapping keys are `code`, `name`, `email`, `city` and `state`.
-Each workbook can contain up to 200 distinct accounts and must be at most 1 MiB.
-The preview names repeated account rows and skipped columns,
-including dates and price-list names. Conflicting duplicates or identities
-already in use block apply. Review chain stores and branches separately.
+Each workbook can contain up to 200 distinct accounts and 500 data rows and
+must be at most 1 MiB. Split dense workbooks if the original and review exceed
+the retention limit. The preview reconciles the source and planned account counts,
+names repeated rows, and lists every unmapped column with its populated row count.
+Barrow retains those fields in the original workbook, including addresses,
+dates and price-list names. This door creates no location records and applies
+no source prices or terms. Conflicting duplicates or identities already in use
+block apply. Review chain stores and branches separately.
 [Pepperi's account field reference](https://support.pepperi.com/hc/en-us/articles/201854908-Explanation-of-Account-Fields)
 
 Imported accounts start on hold with empty price lists and zero defaults for
 payment days and order minimums. Set prices and terms in **Accounts** before
 activating and inviting buyers. Replaying the same workbook and mapping returns
-the existing import reference. Use **Accounts** to edit imported profiles.
+the existing import reference. Use **Accounts** to edit imported profiles. The
+original workbook and review appear in the owner's `sourceimports` data export
+and the installation archive. Erasing an imported account or one of its company
+users retires the batch's original and review. An unused account can be removed
+through the existing account erasure door.
