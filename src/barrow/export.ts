@@ -10,6 +10,7 @@ import { staffTaskAllowed } from './staff-access'
 import { requireCompanyRight } from './company-policy'
 import { companyOrderScope } from './company-access'
 import { applicationExport } from './application-custody'
+import { resaleCertificatesForAccounts } from './resale-certificates'
 // DATA-001: an open export of every commercial record the signed-in person may see, as one JSON document or one
 // RFC 4180 CSV per kind. Owner/admin export every trade account; a buyer exports only accounts under their email;
 // agents are refused. Audit references are internal decisions (DATA-002) and appear only in supplier exports.
@@ -22,7 +23,7 @@ import type { Quote } from './quotes'
 import { exportEntries } from './quote-thread'
 import { termsExport } from './sales-terms'
 
-export const exportKinds = ['invoicereminders','ordernoticepreferences','ordernotices','xeroobservations','qboobservations','prebooks','returnclaims','tracking','companyusers','companyinvitations','repassignments','faireorders','creditnotes','creditlines','creditapplications','cardallocations','refunds','refundevents','stockwindows','stockwatches','stocknotices','cardpayments','cardevents','sourcehistory','sourceimports','lists','deltafeeds','deltas','deltasources','cutovers', 'reptargets', 'applications', 'applicationdocuments', 'brands', 'buyingprofiles', 'profileapprovals', 'accounts', 'prices', 'orders', 'orderreleases', 'lines', 'invoices', 'documents', 'quotes', 'quotelines', 'quotemessages', 'locations', 'followups', 'confirmations', 'quotedeliveries', 'salesterms', 'termsacceptances', 'audit'] as const
+export const exportKinds = ['invoicereminders','ordernoticepreferences','ordernotices','xeroobservations','qboobservations','prebooks','returnclaims','tracking','companyusers','companyinvitations','repassignments','faireorders','creditnotes','creditlines','creditapplications','cardallocations','refunds','refundevents','stockwindows','stockwatches','stocknotices','cardpayments','cardevents','sourcehistory','sourceimports','lists','deltafeeds','deltas','deltasources','cutovers', 'reptargets', 'applications', 'applicationdocuments', 'brands', 'buyingprofiles', 'profileapprovals', 'accounts', 'prices', 'orders', 'orderreleases', 'lines', 'invoices', 'documents', 'quotes', 'quotelines', 'quotemessages', 'locations', 'resalecertificates', 'followups', 'confirmations', 'quotedeliveries', 'salesterms', 'termsacceptances', 'audit'] as const
 type Kind = (typeof exportKinds)[number]
 // Each CSV keeps its header row even when empty, so a spreadsheet or importer always sees the same columns.
 const columns: Record<Kind, string[]> = {
@@ -61,6 +62,7 @@ const columns: Record<Kind, string[]> = {
  reptargets:['id','userId','from','to','timeZone','completedVisits','newAccounts','revision','reason','createdBy','createdAt','updatedBy','updatedAt'],
  applications:['id','accountId','revision','state','name','dba','ein','noEin','contactName','email','phone','annualVolumeUsd','requestedTermsDays','locations','consent','createdAt','updatedAt','show'],
  applicationdocuments:['id','applicationId','name','type','bytes','sha256','time','path','available','screening','reason'],
+ resalecertificates:['id','accountId','revision','reference','state','effectiveOn','expiresOn','shipToIds','registeredBy','registeredAt','status','reviewedBy','reviewedAt','reviewReason'],
  accounts: ['id', 'revision', 'name', 'email', 'pierCustomerId', 'termsDays', 'minimumCents', 'currency', 'city', 'state', 'lifecycle', 'channel', 'territory', 'assignedRep', 'catalogs', 'providerReferences', 'priceRevisions', 'usdConversion'],
  prices: ['accountId', 'accountRevision', 'sku', 'currency', 'unitCents', 'msrpCents', 'minQty', 'casePack', 'increment', 'units', 'pricing'],
  orders: ['id', 'revision', 'sellThrough', 'accountId', 'accountRevision', 'customerName', 'status', 'currency', 'totalCents','prebook','prebookRelease', 'termsDays', 'reference', 'poRelease', 'releaseGroup', 'requestedDate', 'cancelAfter', 'deliveryLocation', 'instructions', 'preparedBy', 'preparedAt', 'submittedBy','companyPreparedBy','companyApprovedBy','companyApprovedAt', 'approvedBy', 'approvedAt', 'replaces', 'supersededBy', 'reorderedFrom', 'pierOrigin', 'pierOrderId', 'pierReference', 'invoiceNumber', 'document', 'quote', 'billTo', 'shipTo', 'delivery', 'merchandiseCents', 'shippingCents', 'substitutions', 'fromSubstitution','fromReturn','buyingProfile',...orderProfileColumns, 'usdConversion'],
@@ -104,6 +106,9 @@ export async function commercialExport(env: Bindings, actor: Actor) {
  const quoted = (quote: Quote) => quote.revisions.at(-1)?.totalCents ?? quote.request.reduce((sum, line) => sum + lineCents(line), 0)
  const entries = financeOnly?[]:await exportEntries(env.DB,actor,ids)
  const locations = (ids.length ? (await env.DB.prepare('SELECT * FROM bw_locations WHERE account_id IN (SELECT value FROM json_each(?)) ORDER BY rowid').bind(JSON.stringify(ids)).all<any>()).results : []).filter(row => !member || member.locations === 'all' || member.rights.includes('administrator') || row.kind === 'ship-to' && member.locations.includes(row.id))
+ const resalecertificates = !actor.staff && (supplier(actor) || member?.rights.includes('administrator'))
+  ? (await resaleCertificatesForAccounts(env.DB, ids)).map(({ review, ...row }) => ({ ...row, reviewedBy: review?.by ?? '', reviewedAt: review?.at ?? '', reviewReason: review?.reason ?? '' }))
+  : undefined
  const audit = supplier(actor)&&!actor.staff ? (await env.DB.prepare("SELECT id,subject_id,actor_id,action,created_at,json_extract(context_json,'$.accountId') AS account_id,json_extract(context_json,'$.orderId') AS order_id,json_extract(context_json,'$.revision') AS revision FROM bw_audit ORDER BY rowid").all<Record<string, string | null>>()).results : undefined
  const followups = supplier(actor) ? (await env.DB.prepare('SELECT id,revision,value_json FROM bw_followups ORDER BY id').all<{id:string;revision:string;value_json:string}>()).results.map(row => {
   const {creditReviewDraft,...task}=JSON.parse(row.value_json)
@@ -168,6 +173,7 @@ export async function commercialExport(env: Bindings, actor: Actor) {
   ...(cutovers?{cutovers}:{}),
   ...(reptargets?{reptargets}:{}),
   ...applicationRecords,
+  ...(resalecertificates ? { resalecertificates } : {}),
   ...terms,
   ...(quotedeliveries?{quotedeliveries}:{}),
   confirmations: confirmations.filter(row=>orderIds.has(row.order_id)).map(row => ({orderId:row.order_id,number:row.number,stage:row.stage,recordedAt:row.created_at,snapshot:row.value_json,pdf:`/api/barrow/orders/${row.order_id}/confirmations/${row.number}.pdf`,csv:`/api/barrow/orders/${row.order_id}/confirmations/${row.number}.csv`})),
@@ -218,6 +224,6 @@ export async function exportResponse(env: Bindings, actor: Actor, kind: Kind | '
  const headers = { 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' }
  if (kind === 'json') return new Response(JSON.stringify(data, null, 2), { headers: { ...headers, 'content-type': 'application/json; charset=utf-8', 'content-disposition': 'attachment; filename="barrow-export.json"' } })
  const list = (data as unknown as Record<Kind, Record<string, unknown>[] | undefined>)[kind]
- if (!list) fail('FORBIDDEN', 'Staff records are available to the supplier only.', 403)
- return new Response(csvText([columns[kind], ...list.map(row => columns[kind].map(column => ['buyingProfile','sellThrough','prebook','prebookRelease','show','locations'].includes(column) ? json(row[column]) : row[column]))]), { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="barrow-${kind}.csv"` } })
+ if (!list) fail('FORBIDDEN', kind === 'resalecertificates' ? 'Your sign-in does not have access to the resale certificate register.' : 'Staff records are available to the supplier only.', 403)
+ return new Response(csvText([columns[kind], ...list.map(row => columns[kind].map(column => ['buyingProfile','sellThrough','prebook','prebookRelease','show','locations','shipToIds'].includes(column) ? json(row[column]) : row[column]))]), { headers: { ...headers, 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="barrow-${kind}.csv"` } })
 }

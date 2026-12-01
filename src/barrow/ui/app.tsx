@@ -54,6 +54,7 @@ import { ExportLinks } from './export-links'
 import { StatementCard } from './statement'
 import { Quotes } from './quotes'
 import { Locations } from './locations'
+import type { CertificateRenewal } from './resale-certificates'
 import { Empty, Notice } from './primitives'
 import { CurrentRep } from './current-rep'
 import type { Account, BarrowState, Order } from './types'
@@ -75,6 +76,7 @@ export function BarrowApp() {
   const [tab, setTab] = useState(() => typeof window!=='undefined'&&['qbo','xero'].some(key=>new URLSearchParams(window.location.search).has(key))?'Settings':'')
   const [accountId, setAccountId] = useState('')
   const [draftId, setDraftId] = useState('')
+  const [certificateRenewal, setCertificateRenewal] = useState<CertificateRenewal>()
   const legacySupplier=state?.actor.role==='owner'||state?.actor.role==='admin',staff=state?.actor.staff,staffSelling=staff?.role==='sales-manager'||staff?.role==='rep'
   const supplier = legacySupplier||Boolean(staff)
   const rights=state?.actor.company?.rights??[]
@@ -142,6 +144,7 @@ export function BarrowApp() {
       if (orderAction) setFocusOrderId(response.result?.order?.id ?? response.result?.id ?? String(payload.orderId ?? ''))
       const messages: Record<string, string> = {
         'account.save': 'Trade account saved.', 'account.invite': 'Invitation requested. Check the account email for the sign-in message.',
+        'resale-certificate.register': 'Resale certificate sent for supplier review.', 'resale-certificate.review': 'Resale certificate review recorded.',
         'account.erase': 'Account erasure completed.', 'order.prepare': 'Draft prepared. Review it in Orders before submitting.',
         'order.release-confirm': 'Release group recorded. Check each release in Orders for its current status.',
         'order.release-approve': 'Release group updated. Check each release for its current stock status.',
@@ -219,7 +222,7 @@ export function BarrowApp() {
       window.location.assign('/')
     } catch (error) { setError(errorMessage(error)); setSigningOut(false) }
   }
-  const go = (next: string) => { setTab(next); setNotice('') }
+  const go = (next: string) => { setTab(next); setNotice(''); setCertificateRenewal(undefined) }
   const openPad = (id: string, draft = '') => { setAccountId(id); setDraftId(draft); go(pad) }
 
   const branding = state?.settings.storefrontBranding ?? defaultStorefrontBranding
@@ -260,7 +263,7 @@ export function BarrowApp() {
           {activeTab === 'Line sheets' && legacySupplier && <ConfirmationSettings />}
           {activeTab === 'Accounts' && <Accounts canCreate={!staff||staff.accounts==='all'} canInvite={legacySupplier} version={state} run={run} busy={busy} onOrder={id => openPad(id)} />}
           {activeTab === 'Accounts' && (legacySupplier||staff?.role==='sales-manager'&&staff.accounts==='all') && <RepAssignments version={state} run={run} busy={busy}/>}
-          {activeTab === 'Accounts' && legacySupplier && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.accounts} />}
+          {activeTab === 'Accounts' && legacySupplier && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.accounts} reviewCertificates />}
           {(activeTab === 'Accounts' && applicationRight==='review' || activeTab === 'Applications' && applicationRight==='documents') && <Applications version={state} busy={busy} run={run}/>}
           {activeTab === 'Accounts' && legacySupplier && <ApplicationRules version={state} busy={busy} run={run}/>}
           {activeTab === 'Accounts' && legacySupplier && <UsagePublisher busy={busy} run={run}/>}
@@ -282,12 +285,12 @@ export function BarrowApp() {
           {activeTab === 'Orders' && <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>}
           {activeTab === 'Orders' && !supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
           {activeTab === 'Settings' && supplier && <OrderNoticePreferences/>}
-          {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} canPreviewStyleImpact={legacySupplier||staff?.role==='sales-manager'&&staff.warehouses==='all'} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} />}
+          {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} canPreviewStyleImpact={legacySupplier||staff?.role==='sales-manager'&&staff.warehouses==='all'} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} onRenewCertificate={!supplier && companyAdmin ? setCertificateRenewal : undefined} />}
           {activeTab === 'Orders' && (legacySupplier||staffSelling||!staff&&purchasing) && <Quotes canApproveDiscount={legacySupplier||staff?.role==='sales-manager'} discountLimitCents={staff?.discountLimitCents} canQuoteDelivery={legacySupplier||staff?.role==='sales-manager'} canPurchase={legacySupplier||staffSelling||Boolean(state.actor.company?.rights.includes('purchaser'))} supplier={supplier} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && rights.includes('finance') && state.actor.company && <InvoiceReminderPreference key={state.actor.company.accountId} accountId={state.actor.company.accountId} />}
-          {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} />}
-          {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} />}
+          {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} renewal={certificateRenewal} />}
+          {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} resaleCertificates={companyAdmin} />}
           {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance accounts={state.accounts} />}</>}
           {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <ShopifyB2BMoveIn reload={reload} />}
           {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <BrandboomMoveIn reload={reload} />}

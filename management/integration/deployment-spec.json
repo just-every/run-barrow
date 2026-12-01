@@ -520,6 +520,12 @@
       "name": "0085_invoice_reminders.sql",
       "sha256": "67b3ed898a34b0eef9a14391538165f6ce12582d601913769500aea125fd34b3",
       "sql": "CREATE TABLE bw_invoice_reminder_consent (\n account_id TEXT NOT NULL REFERENCES bw_accounts(id) ON DELETE CASCADE,\n user_id TEXT NOT NULL,\n operator_version INTEGER NOT NULL,\n member_revision TEXT NOT NULL,\n revision TEXT NOT NULL,\n PRIMARY KEY (account_id,user_id)\n);\n\nCREATE TABLE bw_invoice_reminders (\n order_id TEXT PRIMARY KEY REFERENCES bw_orders(id),\n account_id TEXT NOT NULL REFERENCES bw_accounts(id),\n contact_id TEXT,\n consent_revision TEXT NOT NULL,\n source_revision TEXT NOT NULL,\n invoice_number TEXT NOT NULL,\n currency TEXT NOT NULL,\n outstanding_cents INTEGER NOT NULL CHECK(outstanding_cents>0),\n paid_cents INTEGER NOT NULL,\n credit_cents INTEGER NOT NULL,\n captures INTEGER NOT NULL,\n send_on TEXT NOT NULL,\n time_zone TEXT NOT NULL,\n status TEXT NOT NULL CHECK(status IN ('scheduled','uncertain','accepted','local','stopped','failed','restored')),\n reason TEXT NOT NULL,\n revision TEXT NOT NULL,\n updated_at TEXT NOT NULL\n);\nCREATE INDEX bw_invoice_reminders_due ON bw_invoice_reminders(status,send_on,order_id);\nCREATE INDEX bw_invoice_reminders_account ON bw_invoice_reminders(account_id);\n"
+    },
+    {
+      "binding": "DB",
+      "name": "0086_resale_certificates.sql",
+      "sha256": "1b84b6870128329dc777a52bcbc11f033155deedc9f87b9fbe7cf368c1efe504",
+      "sql": "CREATE TABLE bw_resale_certificates (\n id TEXT PRIMARY KEY,\n account_id TEXT NOT NULL,\n reference TEXT NOT NULL,\n state TEXT NOT NULL,\n effective_on TEXT NOT NULL,\n expires_on TEXT NOT NULL CHECK(expires_on >= effective_on),\n ship_to_ids TEXT NOT NULL CHECK(json_valid(ship_to_ids)),\n registered_by TEXT NOT NULL,\n registered_at TEXT NOT NULL,\n revision TEXT NOT NULL,\n review_status TEXT NOT NULL DEFAULT 'pending' CHECK(review_status IN ('pending','approved','declined')),\n reviewed_by TEXT,\n reviewed_at TEXT,\n review_reason TEXT\n);\nCREATE INDEX bw_resale_certificates_account ON bw_resale_certificates(account_id, state);\n"
     }
   ],
   "compatibilityDate": "2026-09-08",
