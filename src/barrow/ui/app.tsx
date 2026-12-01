@@ -1,3 +1,4 @@
+import { checkVault, clearVault, offlinePath, readVault, supportsOfflineRep } from './offline-vault'
 import type { CSSProperties } from 'react'
 import { StorefrontSettings } from './storefront-branding'
 import { defaultStorefrontBranding, storefrontAccents, storefrontCanvases } from '../storefront-branding-options'
@@ -178,11 +179,30 @@ export function BarrowApp() {
     return () => { cancelAnimationFrame(frame); observer.disconnect(); document.removeEventListener('focusin', moved) }
   }, [busy, focusOrderId, state, error])
 
+  useEffect(() => {
+    if (!supportsOfflineRep()) return
+    const reconcile = () => {
+      try {
+        const vault = readVault()
+        if (vault) void checkVault(vault).catch(() => {})
+      } catch { /* Storage may be disabled for this browser. */ }
+    }
+    const focused = () => { if (document.visibilityState === 'visible') reconcile() }
+    reconcile()
+    window.addEventListener('online', reconcile)
+    document.addEventListener('visibilitychange', focused)
+    return () => {
+      window.removeEventListener('online', reconcile)
+      document.removeEventListener('visibilitychange', focused)
+    }
+  }, [])
+
   async function signOut() {
     setSigningOut(true); setError('')
     try {
       const response = await fetch('/auth/signout', { method: 'POST', credentials: 'same-origin' })
       if (!response.ok) throw new Error('Sign out could not be completed. Please try again.')
+      try { clearVault() } catch { /* A browser with blocked storage has no download. */ }
       window.location.assign('/')
     } catch (error) { setError(errorMessage(error)); setSigningOut(false) }
   }
@@ -199,7 +219,7 @@ export function BarrowApp() {
     <HydrationUnit><header className="br-top">
       <a href="/app" className="br-brand"><img className={`br-mark${branding.logoSrc?' br-merchant-logo':''}`} src={branding.logoSrc ?? '/brand/mark.svg'} alt="" width="26" height="26" /><span>{branding.displayName}</span></a>
       <nav className="br-nav" aria-label="Storefront pages">{state && navigation.map(item => <button key={item.page} aria-current={activeTab === item.page ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>)}</nav>
-      <div className="br-session">{state && <><span className="br-email">{state.actor.email}</span><span className="br-badge">{supplier ? 'Supplier' : 'Trade customer'}</span></>}
+      <div className="br-session">{staff?.role==='rep' && <a href={offlinePath}>Offline workspace</a>}{state && <><span className="br-email">{state.actor.email}</span><span className="br-badge">{supplier ? 'Supplier' : 'Trade customer'}</span></>}
         <form method="post" action="/auth/signout" onSubmit={event => { event.preventDefault(); void signOut() }}><button className="br-quiet" disabled={signingOut || busy}>{signingOut ? 'Signing out…' : 'Sign out'}</button></form>
       </div>
     </header></HydrationUnit>
@@ -218,12 +238,12 @@ export function BarrowApp() {
           {activeTab === pad && selected && <CreditBalance accountId={selected.id} version={state}/>}
           {activeTab === pad && !supplier && <CurrentRep reps={state.currentReps?.[accountId]}/>}
           {activeTab === pad && (selected
-            ? <ProfileWorkspace canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} key={`draft:${selected.id}`} account={selected} accounts={state.accounts} supplier={supplier} draftId={draftId} version={state} draftCount={state.orderPage.counts.draft ?? 0} run={run} busy={busy} commandError={error}
+            ? <ProfileWorkspace offlineRep={staff?.role==='rep'} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} key={`draft:${selected.id}`} account={selected} accounts={state.accounts} supplier={supplier} draftId={draftId} version={state} draftCount={state.orderPage.counts.draft ?? 0} run={run} busy={busy} commandError={error}
                 onAccount={id => openPad(id)} onDraft={setDraftId} onPrepared={() => { setDraftId(''); setTab('Orders') }} />
             : accountId ? <p role="status">{accountLoading?'Loading selected trade account…':'The selected trade account could not be loaded. Refresh records to try again.'}</p> : <div className="br-page-empty">{staff?<Empty title="No assigned trade accounts">The owner must explicitly assign accounts before you can sell.</Empty>:legacySupplier
               ? <Empty title="Your first trade relationship starts here" actions={<><button onClick={() => go('Accounts')}>Add trade account</button><button className="br-secondary" onClick={() => go('Move in')}>Move in accounts</button></>}>Add a trade account with its agreed prices, then write its orders here, styles down and sizes across.</Empty>
               : <Empty title="Your account is not linked yet">Ask your supplier to connect this email to your trade account.</Empty>}</div>)}
-          {activeTab === 'Line sheets' && <LineSheets accounts={state.accounts} merchant={Boolean(legacySupplier||staff?.role==='sales-manager')} canCampaign={Boolean(legacySupplier||staffSelling)} version={state} onPrepared={()=>{void reload();setTab('Orders')}}/>}
+          {activeTab === 'Line sheets' && <LineSheets offlineRep={staff?.role==='rep'} accounts={state.accounts} merchant={Boolean(legacySupplier||staff?.role==='sales-manager')} canCampaign={Boolean(legacySupplier||staffSelling)} version={state} onPrepared={()=>{void reload();setTab('Orders')}}/>}
           {activeTab === 'Line sheets' && legacySupplier && <ConfirmationSettings />}
           {activeTab === 'Accounts' && <Accounts canCreate={!staff||staff.accounts==='all'} canInvite={legacySupplier} version={state} run={run} busy={busy} onOrder={id => openPad(id)} />}
           {activeTab === 'Accounts' && (legacySupplier||staff?.role==='sales-manager'&&staff.accounts==='all') && <RepAssignments version={state} run={run} busy={busy}/>}

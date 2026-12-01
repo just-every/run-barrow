@@ -1,3 +1,4 @@
+import { checkOfflineRep, downloadOfflineRep } from './rep-offline'
 import { storefrontAppearance, storefrontSettings, storefrontCatalogue, saveStorefrontBranding } from './storefront-branding'
 import {xeroBegin,xeroCallback,xeroDisconnect} from './accounting/xero'
 import {xeroWorkspace,xeroObservation,readReferences as xeroReferences,saveMapping as xeroMapping,startRead as xeroStart,resumeRead as xeroResume,linkInvoice as xeroLink} from './accounting/xero-reconciliation'
@@ -238,6 +239,12 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(campaignDoor&&request.method==='GET')return json(await campaignSummary(env,actor,campaignDoor[1]))
   const campaignBuyer=/^\/api\/barrow\/campaign-deliveries\/([a-f0-9-]+)(?:\.(pdf|xlsx))?$/.exec(path)
   if(campaignBuyer&&request.method==='GET'){const d=await campaignRecipient(env,actor,campaignBuyer[1]);if(campaignBuyer[2])return sheetDownload(env,actor,d.sheet_id,campaignBuyer[2] as 'pdf'|'xlsx');return json({...await readSheet(env,actor,d.sheet_id),campaignDeliveryId:d.id})}
+  if(path==='/api/barrow/rep-offline'&&request.method==='GET')return json(await downloadOfflineRep(env,actor,url.searchParams))
+  if(path==='/api/barrow/rep-offline/check'&&request.method==='POST'){
+   if(request.headers.get('origin')!==env.AUTH_ORIGIN)fail('ORIGIN','Use this installation’s own origin.',403)
+   const input=await boundedJson(request,4096) as {receipt?:string}|null
+   return json(await checkOfflineRep(env,actor,text(input?.receipt,'Offline download',3000)))
+  }
   if(path==='/api/barrow/line-sheets'&&request.method==='GET')return json(await listSheets(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'')
   const sheetRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)(?:\.(pdf|csv))?$/.exec(path)

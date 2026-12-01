@@ -1,3 +1,4 @@
+import { OfflineDownload } from './offline-download'
 import { Campaigns } from './campaigns'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
@@ -9,7 +10,7 @@ type Sheet=Awaited<ReturnType<typeof readSheet>>
 const command=async(type:string,payload:unknown)=>(await request<{result:any}>('/api/barrow/commands',{type,payload})).result
 
 /** Functional controls inherit the existing Barrow cards, forms and matrix; no new visual system. */
-export function LineSheets({accounts,merchant,canCampaign=merchant,version,onPrepared}:{accounts:Account[];merchant:boolean;canCampaign?:boolean;version:unknown;onPrepared:()=>void}) {
+export function LineSheets({accounts,merchant,canCampaign=merchant,offlineRep=false,version,onPrepared}:{accounts:Account[];merchant:boolean;canCampaign?:boolean;offlineRep?:boolean;version:unknown;onPrepared:()=>void}) {
  const [accountId,setAccount]=useState(accounts[0]?.id??''),[list,setList]=useState<any[]>([]),[sheet,setSheet]=useState<Sheet|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[refresh,setRefresh]=useState(0)
  const [cart,setCart]=useState<any[]>([]),[corrections,setCorrections]=useState<Record<string,string>>({})
  const [quantities,setQuantities]=useState<Record<string,string>>({}),[packs,setPacks]=useState<Record<string,string>>({}),[preview,setPreview]=useState<any>(null),[mode,setMode]=useState('replace'),[paste,setPaste]=useState(''),[reference,setReference]=useState('')
@@ -54,6 +55,7 @@ export function LineSheets({accounts,merchant,canCampaign=merchant,version,onPre
   {sheet&&<article className="br-card br-stack" aria-label="Published line sheet">
    <h2>{sheet.name}</h2>{sheet.buyingProfile&&<p>{sheet.buyingProfile.brandName} · Seller {sheet.buyingProfile.seller.legalName} · {sheet.buyingProfile.currency}</p>}<p>{sheet.season} · {sheet.currency} · Ship {sheet.shipStart} to {sheet.shipEnd}</p><p className="br-quiet-text">Revision {sheet.revision}. Stock is observed, never reserved. Totals use wholesale only.</p>
    <div className="br-actions"><a href={`/api/barrow/line-sheets/${sheet.id}.pdf`}>Account PDF</a><a href={`/api/barrow/line-sheets/${sheet.id}.csv`}>Matrix order form CSV</a>{merchant&&<button className="br-secondary" disabled={busy} onClick={()=>void action(async()=>{await command('sheet.revoke',{sheetId:sheet.id,revision:sheet.revision});setRefresh(n=>n+1)})}>Revoke share</button>}</div>
+   {offlineRep&&<OfflineDownload key={sheet.id+sheet.revision} accountId={sheet.accountId} sheetId={sheet.id} />}
    {sheet.presentation&&<section className="br-stack" aria-label="Rebuilt presentation"><h3>{sheet.presentation.title}</h3><p>{sheet.presentation.introduction}</p>{sheet.presentation.sections.map((section,index)=><section key={index}><h4>{section.title}</h4><p>{section.text}</p><div className="br-actions">{section.skus.map(sku=><a key={sku} href={`#sheet-product-${encodeURIComponent(sku)}`}>{sku}{sheet.items.find(item=>item.sku===sku)?.eligible?' · View product':' · Unavailable'}</a>)}</div></section>)}</section>}
    {rows.map(row=><div className="br-table-wrap" key={row.key}><table><caption>{row.name} · {row.key}</caption><thead><tr>{row.sizes.map(size=><th key={size} scope="col">{size}</th>)}</tr></thead><tbody><tr>{row.sizes.map(size=>{const item=sheet.items.find(i=>i.sku===row.cells[size].sku)!;return <td key={size} data-sku={item.sku} id={`sheet-product-${encodeURIComponent(item.sku)}`}>
     <p>{item.sku}{!item.eligible?' · Unavailable':''}</p>{item.unitCents!==undefined&&<p>Wholesale {money(item.unitCents,sheet.currency)}</p>}{'msrpCents'in item&&<p>MSRP {item.msrpCents===null?'absent':money(item.msrpCents!,sheet.currency)}</p>}{'marginBps'in item&&<p>Margin {item.marginBps===null?'absent':(item.marginBps!/100).toFixed(2)+'%'}</p>}

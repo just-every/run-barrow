@@ -1,3 +1,4 @@
+import { OfflineDownload } from './offline-download'
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -16,12 +17,12 @@ import { useLocations } from './locations'
 import { byAgent, clock, money as formatMoney, terms, town, when } from './types'
 
 interface Props {
-  account: Account; accounts: Account[]; supplier: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean
+  account: Account; accounts: Account[]; supplier: boolean; offlineRep?: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
 
 // The rep's order pad: one account, a large style card beside the size matrix, and the running total always in view.
-export function OrderPad({ account, accounts, supplier, canPurchase=true, draft, draftCount, commandError='', run, busy, onAccount, onDraft, onPrepared }: Props) {
+export function OrderPad({ account, accounts, supplier, offlineRep=false, canPurchase=true, draft, draftCount, commandError='', run, busy, onAccount, onDraft, onPrepared }: Props) {
   const prefix = useId()
   const [validationAttempt, setValidationAttempt] = useState(0)
   const currency=account.value.currency??'USD'
@@ -181,6 +182,7 @@ export function OrderPad({ account, accounts, supplier, canPurchase=true, draft,
       </div>
       {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>setCollectionId(event.target.value)}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>setCollectionId('')}>Show the whole cart</button></p>}</section>}
     </div>
+    {offlineRep && catalogue && !inactive && <div className="br-pad-status"><OfflineDownload key={JSON.stringify([account.id, account.buyingProfile?.id])} accountId={account.id} profileId={account.buyingProfile?.id} /></div>}
     <div className="br-pad-send">
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
       {catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || inactive} onClick={() => setListing(true)}>Saved lists</button>}

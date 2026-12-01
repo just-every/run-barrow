@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/app'
 import { Route as ApplyRouteImport } from './routes/apply'
+import { Route as RepOfflineRouteImport } from './routes/rep-offline'
 
 const AppRoute = AppRouteImport.update({
   id: '/app',
@@ -22,31 +23,40 @@ const ApplyRoute = ApplyRouteImport.update({
   path: '/apply',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RepOfflineRoute = RepOfflineRouteImport.update({
+  id: '/rep-offline',
+  path: '/rep-offline',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/app': typeof AppRoute
   '/apply': typeof ApplyRoute
+  '/rep-offline': typeof RepOfflineRoute
 }
 export interface FileRoutesByTo {
   '/app': typeof AppRoute
   '/apply': typeof ApplyRoute
+  '/rep-offline': typeof RepOfflineRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/app': typeof AppRoute
   '/apply': typeof ApplyRoute
+  '/rep-offline': typeof RepOfflineRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/app' | '/apply'
+  fullPaths: '/app' | '/apply' | '/rep-offline'
   fileRoutesByTo: FileRoutesByTo
-  to: '/app' | '/apply'
-  id: '__root__' | '/app' | '/apply'
+  to: '/app' | '/apply' | '/rep-offline'
+  id: '__root__' | '/app' | '/apply' | '/rep-offline'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRoute
   ApplyRoute: typeof ApplyRoute
+  RepOfflineRoute: typeof RepOfflineRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -65,12 +75,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApplyRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/rep-offline': {
+      id: '/rep-offline'
+      path: '/rep-offline'
+      fullPath: '/rep-offline'
+      preLoaderRoute: typeof RepOfflineRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRoute,
   ApplyRoute: ApplyRoute,
+  RepOfflineRoute: RepOfflineRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
