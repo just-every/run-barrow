@@ -160,11 +160,10 @@ export async function sheetForOrder(env:Bindings,actor:Actor,p:any,selected:Acco
  const sheet=await storedSheet(env,actor,text(p.lineSheetId,'Line sheet'))
  if(sheet.buyingProfile?.id!==selected.buyingProfile?.id)fail('SELLER_MIX','This sheet belongs to a different buying profile.')
  if(sheet.accountId!==selected.id)fail('NOT_FOUND','Line sheet not found.',404)
- if(sheet.revision!==p.lineSheetRevision)fail('CHANGED','Refresh this line sheet before preparing.')
  if(!sheet.presentation?.lookbook){
   await orderBuyingProfile(env.DB,actor,await account(env.DB,actor,selected.id),sheet)
-  if(sheet.bookRevision!==selected.revision||sheet.bookEffectiveFrom!==activeBookDate(selected,await now()))fail('CHANGED','The recipient book changed. Ask the supplier to publish a current sheet before preparing.')
- }
+  if(sheet.revision!==p.lineSheetRevision||sheet.bookRevision!==selected.revision||sheet.bookEffectiveFrom!==activeBookDate(selected,await now()))fail('CHANGED','The recipient book or sheet changed. Ask the supplier to publish a current sheet before preparing.')
+ }else if(sheet.revision!==p.lineSheetRevision)fail('CHANGED','Refresh this lookbook before preparing.')
  const removed=new Set((await catalogStore(env.DB)).listings.filter(row=>row.listing==='removed').map(row=>row.sku))
  if(Array.isArray(p.lines)&&p.lines.some((line:any)=>removed.has(line.sku)))fail('UNAVAILABLE','A selected presentation or line-sheet item is no longer available.')
  if(!Array.isArray(p.lines)||p.lines.some((line:any)=>!sheet.items.some(item=>item.sku===line.sku)))fail('INPUT','Order only variants on this line sheet.',400)

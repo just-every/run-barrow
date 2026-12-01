@@ -2459,7 +2459,7 @@
       "executable": false
     },
     "src/barrow/line-sheets.ts": {
-      "sha256": "f6e9893570f28fb9fadaa46b35f6926458434ed0d52d994d8ca3594d10e694f0",
+      "sha256": "be642dff56ab02117850f3045b0798dcc45165d7b5b5679f2f34e81f1380ca9a",
       "executable": false
     },
     "src/barrow/lists.ts": {
