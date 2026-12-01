@@ -19,6 +19,7 @@ function CreditReview({draft}:{draft:ReviewDraft}) {
   <p role="status">{draftStatus[draft.status]}</p>
   <p>{draft.recommendation}</p>
   <p><a href={basis.orderPath}>Checkout {basis.orderId}</a> · {basis.holdKind==='limit'?'Credit limit exceeded':`${basis.holdKind} credit hold`}</p>
+  {basis.holdReason&&<p>{basis.holdReason} · Expires {basis.holdExpiresAt}</p>}
   <p>Current exposure {money(basis.exposureCents,currency)} · With checkout {money(basis.projectedCents,currency)} · Credit limit {money(basis.limitCents,currency)}</p>
   <h4>Open invoices</h4>
   {basis.openInvoices.length ? <ul>{basis.openInvoices.map(invoice=><li key={invoice.orderId}><a href={invoice.path}>Invoice for {invoice.orderId}</a> · {money(invoice.amountCents,currency)} outstanding</li>)}</ul> : <p>No open invoices in this currency.</p>}

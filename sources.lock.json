@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "995663522dc8f9d3f7ec29564543b5a5a7f2a6089acbe1565eccfd159708a534",
+      "sha256": "8067f78e24943231340b5b30d3eef47cbdc6c4c1e10714deb90e728b6b9e1838",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "4b0b4d0538128beee4986a79cd794bf96ef373b3a283920e08f3e1b8d3293853",
+      "sha256": "b365a2dc39548e10c2c229977dbc7cbfe0e71d7a0a015c68cc103c858a37994f",
       "executable": false
     },
     "DEMO.md": {
@@ -179,7 +179,7 @@
       "executable": false
     },
     "docs/AGENT-DOOR.md": {
-      "sha256": "60e595f15cace240b5809ae622be7c2270e707ab81dd7e28b45b46610e826a51",
+      "sha256": "d8b989d013595eb8d6cd3fe64e337cf5349986d0801b64ad62431112f8b24d02",
       "executable": false
     },
     "docs/AGENT-PROPOSALS.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "289f844d6077782b1a7d092516c787a0d76fe7c090afa79ee77d4b00118f1738",
+      "sha256": "2763450d21e815a53de0df9b5eb8d350ab9d11e51196fc487dd01614e1c5072b",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -1911,7 +1911,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "e29abeacbf55365eb4a4691a4bb25a85927d692701ecd40379816054fca918b7",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2171,7 +2171,7 @@
       "executable": false
     },
     "src/barrow/credit-policy.ts": {
-      "sha256": "3995dd2a5360f2b3fb342d624dde9f7839857e27c7ea748ed73c5dc33d80af91",
+      "sha256": "a3fe4f0abaa67ee9054988822e6349343116ee20f479848ff95dec5f0667f67b",
       "executable": false
     },
     "src/barrow/credit-refunds.ts": {
@@ -2211,7 +2211,7 @@
       "executable": false
     },
     "src/barrow/export.ts": {
-      "sha256": "9c1caf2f92ff02205f4356a8dbd0bb375d40a162cfe61e43423e88a4441de55a",
+      "sha256": "e034e078bf9b4ccd50353757811dc2851f97d97d13bc26b2c3c91cfb058f8f4c",
       "executable": false
     },
     "src/barrow/faire-review.ts": {
@@ -2775,7 +2775,7 @@
       "executable": false
     },
     "src/barrow/ui/account-credit.tsx": {
-      "sha256": "9afee374703d6b3a808a78daf75086d8d703073a4db3484e6a6a2889e240efc6",
+      "sha256": "022e3b1bb6c43339a7d652acfc44a56366631c6c4941767e58f26bb21db1fcf4",
       "executable": false
     },
     "src/barrow/ui/account-erasure.tsx": {
@@ -2931,7 +2931,7 @@
       "executable": false
     },
     "src/barrow/ui/data.tsx": {
-      "sha256": "8ea73b5268e650eef0abbee192c45f67af52a9c00a73dfc25a082bcdf347683b",
+      "sha256": "f07af63c78d97008c7d9cf01992a56339975d0860126ef58ff8e3c81e63af7aa",
       "executable": false
     },
     "src/barrow/ui/delta-comparison.tsx": {
@@ -3071,7 +3071,7 @@
       "executable": false
     },
     "src/barrow/ui/proposal-grant.tsx": {
-      "sha256": "794bd6310aed708675787a525e0f4e62fafb408e6e82b6841137717617bd837e",
+      "sha256": "e9ba0699a2222362699539622b1cad1e575cedf76cdb159ba2eac7c4f846681a",
       "executable": false
     },
     "src/barrow/ui/qbo-comparisons.tsx": {
@@ -5947,7 +5947,7 @@
       "executable": false
     },
     "tests/agent-door/credit-resolution.test.mjs": {
-      "sha256": "a086aa1acc5043621c71d7aa26cd9f5842d6ff6b871fc39057e53c8af9609d92",
+      "sha256": "8cfee4e03ef7a2927e1b9587d9f8f823a6ce29d87786b720ffc8bb3c4e9a6b64",
       "executable": false
     },
     "tests/agent-door/custody.mjs": {

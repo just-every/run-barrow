@@ -18,7 +18,7 @@ import { requireActiveAccount } from './account-profile'
 import { seasons, seasonCommand } from './prebooks'
 import { faireState, faireConfigure, fairePoll, faireMatch, fairePreview } from './faire'
 import { promotionAdmin, promotionSettings, savePromotions, promotionPreview } from './promotions'
-import { readAccountCredit, creditPolicyCommand } from './credit-policy'
+import { readAccountCredit, readCreditReviewCheckout, creditPolicyCommand } from './credit-policy'
 import { allocateCard,applyCredit,issueCredit,readCredit,readCredits } from './credit-notes'
 import { readRefund,refundCommand } from './credit-refunds'
 import { savedCardCommand,readSavedCards } from './saved-cards'
@@ -166,7 +166,10 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/stock-sync'&&request.method==='GET')return json(await stockSyncState(env,actor))
   if(path==='/api/barrow/stock-watches'&&request.method==='GET')return json(await readStockWatches(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/payment-promises'&&request.method==='GET')return json(await readPaymentPromises(env,actor,url.searchParams))
-  if(path==='/api/barrow/account-credit'&&request.method==='GET')return json(await readAccountCredit(env,actor,url.searchParams.get('accountId')??''))
+  if(path==='/api/barrow/account-credit'&&request.method==='GET') {
+   const accountId=url.searchParams.get('accountId')??'',checkoutId=url.searchParams.get('checkoutId')
+   return json(checkoutId===null?await readAccountCredit(env,actor,accountId):await readCreditReviewCheckout(env,actor,accountId,checkoutId))
+  }
   if(path==='/api/barrow/credits'&&request.method==='GET')return json(await readCredits(env,actor,url.searchParams.get('orderId')??''))
   const creditPath=/^\/api\/barrow\/credits\/([-a-zA-Z0-9_]+)$/.exec(path),refundPath=/^\/api\/barrow\/refunds\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(creditPath&&request.method==='GET')return json(await readCredit(env,actor,creditPath[1]))

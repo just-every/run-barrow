@@ -92,7 +92,6 @@ export function ProposalGrant({ accountId }: { accountId: string }) {
   }
 
   return <section className="br-card br-stack" aria-label="External agent proposal grants">
-    <h3>External agent proposals</h3>
     <p>Choose one account and authorize replacement proposals, finance review drafts, or both. People review and decide on each proposal.</p>
     <p className="br-quiet-text">Barrow makes no model calls and spends zero on model inference. External agents report their own costs. The reported-cost cap controls proposal admission in Barrow; it cannot control inference purchased independently by an external agent. Three contact allowances are reserved before an offer, including its potential confirmation emails; unused allowances are not refunded.</p>
     {!accountId && <p>Choose a trade account to review or create its proposal grants.</p>}

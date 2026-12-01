@@ -65,7 +65,7 @@ async function releaseGuards(db:D1Database,release:Release,accountId:string) {
 const reviewId = (id:string) => `credit-review:${id}`
 const checkoutStatuses = ['draft','awaiting-company-approval','submitted']
 const finance = (actor:Actor) => ['owner','admin'].includes(actor.role)||actor.staff?.role==='finance'
-const orderPath = (id:string) => `/api/barrow/orders/${encodeURIComponent(id)}`
+const reviewPath = (id:string) => `/api/barrow/account-credit?accountId=${encodeURIComponent(id)}`
 const paymentRows = 'SELECT id,value_json,revision FROM bw_card_payments WHERE account_id=? ORDER BY id'
 const reviewOrder = async (db:D1Database,id:string,orderId:string) => {
  const row = await db.prepare('SELECT value_json,revision FROM bw_orders WHERE account_id=? AND id=?').bind(id,orderId).first<{value_json:string;revision:string}>()
@@ -98,14 +98,15 @@ export async function creditReviewBasis(db:D1Database,id:string,orderId:string,p
  const prior = exposure.sources.find(source=>source.orderId===orderId)
  const projectedCents = exposure.exposureCents-(prior?.amountCents??0)+order.totalCents
  if(!Number.isSafeInteger(projectedCents))fail('MONEY','Resulting exposure exceeds the exact-cent range.')
- const activeHold = !!policy.hold&&Date.parse(policy.hold.expiresAt)>(await now()).getTime()
- const holdKind = activeHold?policy.hold!.kind:projectedCents>policy.limitCents?'limit':null
+ const hold = policy.hold&&Date.parse(policy.hold.expiresAt)>(await now()).getTime()?policy.hold:null
+ const holdKind = hold?.kind??(projectedCents>policy.limitCents?'limit':null)
  const releaseBasis = prior?await creditExposure(db,id,policy.currency,orderId,balances):exposure
  const release = matchingRelease(policy,order,releaseBasis.fingerprint,projectedCents,payment.fingerprint)
  let released = false
  if(release)try{await releaseGuards(db,release,id);released=true}catch(error){if(!(error instanceof Problem))throw error}
  const basis = {
-  accountId:id,orderId,orderPath:orderPath(orderId),orderRevision:order.revision,orderCents:order.totalCents,
+  accountId:id,orderId,orderPath:`${reviewPath(id)}&checkoutId=${encodeURIComponent(orderId)}`,orderRevision:order.revision,orderCents:order.totalCents,
+  ...(hold?{holdReason:hold.reason,holdExpiresAt:hold.expiresAt}:{}),
   currency:policy.currency,policyRevision:policy.revision,holdKind,held:!!holdKind&&!released,limitCents:policy.limitCents,
   exposureCents:exposure.exposureCents,projectedCents,availableCents:policy.limitCents-exposure.exposureCents,exposureFingerprint:exposure.fingerprint,
   unappliedDepositsCents:exposure.depositsCents,
@@ -130,11 +131,20 @@ export async function creditReviewTask(db:D1Database,id:string) {
  const row = await db.prepare('SELECT value_json,revision FROM bw_followups WHERE id=? AND account_id=?').bind(reviewId(id),id).first<{value_json:string;revision:string}>()
  return row ? {value:JSON.parse(row.value_json) as FollowupValue,revision:row.revision} : null
 }
+export async function readCreditReviewCheckout(env:Bindings,actor:Actor,id:string,orderId:string) {
+ requirePerson(actor)
+ if(!finance(actor))fail('FORBIDDEN','Only authorized finance may read the credit review checkout.',403)
+ await account(env.DB,actor,id)
+ const draft=(await creditReviewTask(env.DB,id))?.value.creditReviewDraft
+ const order=draft?.basis.orderId===orderId?await reviewOrder(env.DB,id,orderId):null
+ if(!order)fail('NOT_FOUND','Credit review checkout not found.',404)
+ return {id:order.id,revision:order.revision,reference:order.reference,status:order.status,currency:order.currency,totalCents:order.totalCents}
+}
 export async function newCreditReview(env:Bindings,selected:Awaited<ReturnType<typeof account>>,at:Date,reason:string):Promise<FollowupValue> {
  const owner = await env.DB.prepare("SELECT id FROM oa_operators WHERE status='active' AND role='owner' ORDER BY id LIMIT 1").first<{id:string}>()
  if(!owner)fail('CREDIT_REVIEW','An active installation owner must receive this request.')
  const id = selected.id
- return {id:reviewId(id),kind:'credit',accountId:id,sourceId:id,sourcePath:`/api/barrow/account-credit?accountId=${encodeURIComponent(id)}`,title:`Credit review for ${selected.value.name}`,reason,priority:1,createdAt:at.toISOString(),ownerId:owner.id,nextContactDate:supplierDate(at),status:'open',contacts:[]}
+ return {id:reviewId(id),kind:'credit',accountId:id,sourceId:id,sourcePath:reviewPath(id),title:`Credit review for ${selected.value.name}`,reason,priority:1,createdAt:at.toISOString(),ownerId:owner.id,nextContactDate:supplierDate(at),status:'open',contacts:[]}
 }
 async function draftAuthority(db:D1Database,draft:CreditReviewDraft) {
  const grant = await readProposalGrant(db,draft.grantId)

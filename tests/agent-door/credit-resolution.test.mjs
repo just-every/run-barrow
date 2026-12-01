@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { cardEdge } from '../api/card-fixture.mjs';
-import { accountValue, activateStaff, installation } from '../api/harness.mjs';
+import { accountValue, activateStaff, archive, installation, restore } from '../api/harness.mjs';
 import pier from './pier-edge.mjs';
 
 test('a sponsored credit review cites live finance evidence, stays held on pending payment, and needs fresh authorized finance release', async t => {
@@ -21,6 +21,7 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  const financeGrant={role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:100000,refundLimitCents:0};
  const finance=await activateStaff(h,'review-finance@example.test',financeGrant);
  const other=await activateStaff(h,'wren-finance@example.test',{...financeGrant,accounts:['wren']});
+ const sales=await activateStaff(h,'cedar-sales@example.test',{...financeGrant,role:'sales-manager',reports:[],creditLimitCents:0});
  const accountId=cedar.id;
  const read=who=>h.api('/api/barrow/account-credit?accountId=cedar',undefined,who);
  let policy=await h.command('credit-policy.save',{accountId,revision:null,currency:'USD',limitCents:100000,termsDays:30,reason:'Set the trade account credit limit.'});
@@ -67,6 +68,8 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  const key=randomUUID(),pending=await draft({},key);
  assert.deepEqual(await draft({},key),pending);
  assert.equal(pending.reviewId,request.id);
+ assert.equal(pending.basis.holdReason,'Review outstanding principal before releasing checkout.');
+ assert.equal(pending.basis.holdExpiresAt,'2099-01-01T00:00:00.000Z');
  assert.equal(pending.basis.exposureCents,13000);
  assert.equal(pending.basis.projectedCents,26000);
  assert.deepEqual(pending.basis.openInvoices.map(row=>[row.orderId,row.amountCents,row.path]),[[invoiceId,13000,`/api/barrow/invoices/${invoiceId}.csv`]]);
@@ -78,7 +81,17 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  assert.equal(review.held,true);
  assert.equal(review.reviewDraft.status,'pending');
  assert.equal((await read(buyer)).reviewDraft,undefined);
+ assert.equal((await read(sales.who)).reviewDraft,undefined);
  await read({...other.who,status:404});
+ const {orderPath}=pending.basis;
+ const checkout=await h.api(orderPath,undefined,finance.who);
+ assert.deepEqual(checkout,{id:orderId,revision:pending.basis.orderRevision,reference:'Held checkout',status:'draft',currency:'USD',totalCents:13000});
+ assert.equal((await h.request(pending.basis.openInvoices[0].path,finance.who)).status,200);
+ assert.equal((await h.request(pending.basis.payments[0].path,finance.who)).status,200);
+ assert.equal((await h.request(orderPath,buyer)).status,403);
+ assert.equal((await h.request(orderPath,sales.who)).status,403);
+ assert.equal((await h.request(orderPath,other.who)).status,404);
+ assert.equal((await h.request(orderPath.replace(orderId,foreignId),finance.who)).status,404);
  const decision=(view,proposal)=>({accountId,orderId,revision:view.revision,exposureFingerprint:view.fingerprint,ceilingCents:26000,reviewDraftId:proposal.id,reason:'Finance reviewed the exact resulting exposure.'});
  const release=(view,proposal,who)=>h.command('credit-policy.release',decision(view,proposal),who);
  assert.equal((await release(review,pending,{...finance.who,status:409})).error.code,'CREDIT_PAYMENT_PENDING');
@@ -111,4 +124,21 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  const saved=(await h.api('/api/barrow/proposal-grants?accountId=cedar')).grants.find(row=>row.id===grant.id);
  assert.equal(saved.spentCostCents,7);
  assert.equal(saved.spentContacts,0);
+
+ const {reviewId,reviewPath,...storedDraft}=fresh;
+ const exported=(await h.api('/api/barrow/export.json')).followups.find(task=>task.id===reviewId);
+ assert.deepEqual(JSON.parse(exported.creditReviewDraft),storedDraft);
+ for(const [who,visible] of [[finance.who,true],[other.who,false],[sales.who,false]]) {
+  const csv=await h.request('/api/barrow/export/followups.csv',who);
+  assert.equal(csv.status,200);
+  assert.equal((await csv.text()).includes(fresh.runId),visible);
+ }
+ const lines=await archive(h),restored=await installation();
+ t.after(()=>restored.close());
+ await restore(restored,lines);
+ const restoredView=await restored.api(reviewPath);
+ assert.deepEqual(restoredView.reviewDraft,{...storedDraft,reviewId,status:'stale'});
+ assert.deepEqual(restoredView.policy.releases,[]);
+ assert.ok((await restored.api('/api/barrow/export.json')).audit.some(row=>row.action==='credit-policy.release'&&row.orderId===orderId&&row.actorId===finance.id));
+ assert.deepEqual((await restored.api('/api/barrow/proposal-grants?accountId=cedar')).grants,[]);
 });
