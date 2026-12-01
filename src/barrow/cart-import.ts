@@ -64,7 +64,8 @@ export async function previewCart(selected: Account, offered: Awaited<ReturnType
  const { layout, rows } = entries(offers, p), lines = new Map<string, Line>()
  const add = (offer: Offer, code: string, quantity: bigint, ref?: string, buyerSku?: string) => {
   const key = `${offer.sku}|${code}`, line = lines.get(key) ?? { key, sku: offer.sku, unit: code, quantity: 0n, cart: 0n, refs: [], parts: [] }
-  if (ref) { line.quantity += quantity; line.refs.push(ref); line.parts.push(formatMicro(quantity)); line.buyerSku ??= buyerSku } else line.cart += quantity
+  if (ref) { line.quantity += quantity; line.refs.push(ref); line.parts.push(formatMicro(quantity)) } else line.cart += quantity
+  line.buyerSku ??= buyerSku
   lines.set(key, line)
  }
  const report = rows.map(row => {
@@ -85,7 +86,7 @@ export async function previewCart(selected: Account, offered: Awaited<ReturnType
  })
  if (mode === 'merge') for (const item of Array.isArray(p.cart) ? p.cart : []) {
   const offer = offers.find(offer => offer.sku === item?.sku), code = item?.unit ?? offer?.unit
-  if (offer && sellingUnits(offer).some(unit => unit.code === code)) add(offer, code, quantityMicro(item.quantity))
+  if (offer && sellingUnits(offer).some(unit => unit.code === code)) add(offer, code, quantityMicro(item.quantity), undefined, typeof item.buyerSku === 'string' ? item.buyerSku : undefined)
  }
  // The buyer's explicit decision per line: a chosen quantity, or "skip" to leave it out.
  const kept = [...lines.values()].filter(line => mode === 'merge' || line.refs.length).flatMap(line => {

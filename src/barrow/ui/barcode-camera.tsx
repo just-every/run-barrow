@@ -5,11 +5,15 @@ const ready = 'Hold a barcode in view.'
 
 export function BarcodeCamera({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
   const [open, setOpen] = useState(false)
-  return open ? <CameraPreview onScan={onScan} onClose={() => { setOpen(false); onClose() }} />
-    : <button type="button" className="br-secondary" onClick={() => setOpen(true)}>Scan with camera</button>
+  return <>
+    <button type="button" className="br-secondary" aria-expanded={open} onClick={() => { setOpen(!open); if (open) onClose() }}>
+      {open ? 'Close camera' : 'Scan with camera'}
+    </button>
+    {open && <CameraPreview onScan={onScan} />}
+  </>
 }
 
-function CameraPreview({ onScan, onClose }: { onScan: (code: string) => void; onClose: () => void }) {
+function CameraPreview({ onScan }: { onScan: (code: string) => void }) {
   const video = useRef<HTMLVideoElement>(null)
   const reportScan = useEffectEvent(onScan)
   const [status, setStatus] = useState('Starting camera…')
@@ -52,7 +56,7 @@ function CameraPreview({ onScan, onClose }: { onScan: (code: string) => void; on
         if (closed) controls.stop()
       } catch {
         stream?.getTracks().forEach(track => track.stop())
-        if (!closed) setStatus('Camera unavailable. Allow camera access, or use the scan or type field.')
+        if (!closed) setStatus('Camera unavailable. Allow camera access, or use the barcode scanner field.')
       }
     }
 
@@ -65,7 +69,6 @@ function CameraPreview({ onScan, onClose }: { onScan: (code: string) => void; on
   }, [])
 
   return <div className="br-pad-camera">
-    <button type="button" className="br-secondary" onClick={onClose}>Close camera</button>
     <video ref={video} autoPlay playsInline muted aria-hidden="true" />
     <p role="status">{status}</p>
   </div>

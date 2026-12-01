@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "683cbf192d408507ca32457e15029399d2a46316fd0b074fda05a295c24cbb8d",
+      "sha256": "7f08d619fbc1acfbf1a9b5f3e334db8f7eb97e5fc61af745362a9f33e35f16c6",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "f1ac5d47c450535a6059f23355d130a0a82c30fba6fcc9cec0e3ae0c5220c9a1",
+      "sha256": "b9f36a4eef058dfa0e4a978f836bff6ad43922647cf6b76d981720695eb2930c",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "d577e549eaed3c25a9b3aed8bb424d7bdd6914a35a48f3d5a82addab9556d550",
+      "sha256": "2e9fe978277757cdf9d5bbaa7499c59e26faf38982b448c9c0f727f92ebba684",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2039,7 +2039,7 @@
       "executable": false
     },
     "src/barrow/cart-import.ts": {
-      "sha256": "b960bc8fd67e7046a02c74c4e892c272e7217663426bb9c7f74b12ba91d8c085",
+      "sha256": "ba8a2d3e52f18d61ee40f41c4ec2b3a89008c8ba112e3f8c758028f77e05faab",
       "executable": false
     },
     "src/barrow/catalog-maintenance-http.ts": {
@@ -2835,7 +2835,7 @@
       "executable": false
     },
     "src/barrow/ui/barcode-camera.tsx": {
-      "sha256": "3b6c46f5eefec37e8c2dddaff7858bc8b9bec1b284801c56bc16917fa8b8537f",
+      "sha256": "2c0f2490a2fd86a7fae9b57be706b5609c20c37a2976537888b2ba5597220bce",
       "executable": false
     },
     "src/barrow/ui/bulk-confirmations.tsx": {
@@ -3019,7 +3019,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "efa8a0041316e1ee5113fca4822f16d8032a810b507c17e088b27aa9a0e1f2cb",
+      "sha256": "de3ed1a2a940c1699a3923d9715a0b0ca53dd75c78a28ef1c56d02ad765ed2c2",
       "executable": false
     },
     "src/barrow/ui/order-revision.tsx": {
@@ -6395,7 +6395,7 @@
       "executable": false
     },
     "tests/journeys/barcode-scanning.test.mjs": {
-      "sha256": "7cd554cb79c5782a53ee10ea2cc817a2932a74e770c65b2cae939257fe0dfb34",
+      "sha256": "08c458d655d60b18a445a3db5f20559616a854a18953c32622f09e952bd3fb70",
       "executable": false
     },
     "tests/journeys/browser-helpers.mjs": {
