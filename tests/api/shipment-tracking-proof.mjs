@@ -42,6 +42,13 @@ export async function proveShipmentTracking(t) {
  await refresh(2);
  const afterReview=await f.trace();assert.equal(afterReview.job,'unresolved');assert.equal(afterReview.settlement,'unknown');
  assert.deepEqual(afterReview.tasks.filter(task=>task.status==='open').map(task=>[task.id,task.revision,task.nextActionDraft]),[[exception.id,reviewed.revision,reviewed.nextActionDraft]]);
+ set(2,[event('in_transit','2031-01-15T11:30:00Z','Carrier confirmed the delay is ongoing','delayed')]);await refresh(2);
+ const newer=(await f.trace()).tasks.find(task=>task.id===exception.id);
+ assert.notEqual(newer.revision,reviewed.revision);
+ assert.equal(newer.reason,exception.reason);
+ assert.match(newer.suggestedDraft,/delayed as of 2031-01-15T11:30:00/);
+ assert.deepEqual(newer.nextActionDraft,reviewed.nextActionDraft);
+ await h.command('followup.update',{id:exception.id,revision:reviewed.revision,nextActionDraft:{body:reviewed.nextActionDraft.body,reviewed:true}},{status:409});
  assert.equal((await h.request(f.tracePath,buyer)).status,403);
  current=await view();second=current.packages.find(p=>p.id===second.id);
  await h.command('tracking.dispute',{orderId:order.id,packageId:second.id,revision:second.revision,reason:'Package not received; synthetic-barrow-314 needs supplier review.'},buyer);
@@ -70,7 +77,13 @@ export async function proveShipmentTracking(t) {
  await h.configure({PIER_SESSION:undefined});await refresh(2,{status:409});assert.equal((await view()).sourceAvailable,false);await h.command('followup.refresh',{});assert.equal((await view()).tasks.find(t=>t.id===dispute.id).status,'open');await h.configure({PIER_SESSION:pier.cookie});
  const related=await trackedReplacement(f);const linkedTimeline=await h.api(`/api/barrow/orders/${related.original.id}/timeline`,undefined,buyer);assert.ok(linkedTimeline.entries.some(e=>e.state==='Carrier delivered'&&e.detail.includes(related.replacement.id)));assert.deepEqual((await h.api('/api/barrow/orders/'+related.original.id)).substitutions.at(-1).carrierDelivery.original,[]);
  const exported=await h.api('/api/barrow/export.json',undefined,buyer);assert.equal(exported.tracking.length,3);assert.equal(exported.tracking.filter(p=>p.orderId===order.id).length,2);assert.match(await (await h.request('/api/barrow/export/tracking.csv')).text(),/synthetic-barrow-2/);
+ assert.ok(!JSON.stringify(await view(buyer)).includes(reviewed.nextActionDraft.body));
+ const finance=await activateStaff(h,'synthetic-barrow-327@example.test',{...policy,role:'finance',warehouses:'all',reports:['finance']});
+ assert.ok(!(await view(finance.who)).tasks.some(task=>task.id===exception.id));
  const older=await archive(h),target=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,EASYPOST_API_KEY:'synthetic-barrow-310'},networkEdge:()=>{throw Error('Restored tracking must not retrieve carrier data')}});t.after(()=>target.close());await restore(target,older);const restored=await target.api(`/api/barrow/orders/${order.id}/tracking`);assert.equal(restored.packages.length,2);const rp=restored.packages[0];await target.command('tracking.refresh',{orderId:order.id,packageId:rp.id,revision:rp.revision},{status:409});
+ const restoredTrace=await target.api(f.tracePath);
+ assert.deepEqual(restoredTrace.parcels,(await f.trace()).parcels.map(parcel=>({...parcel,restored:true})));
+ assert.deepEqual(restoredTrace.tasks.find(task=>task.id===exception.id),newer);
  dispute=(await view()).tasks.find(t=>t.id===dispute.id);const resolved=await h.command('followup.update',{id:dispute.id,revision:dispute.revision,close:true,resolution:'Supplier verified a replacement handoff with the buyer; this is a human dispute decision, not carrier delivery.'});assert.ok(resolved.resolvedBy&&resolved.resolvedAt);assert.equal((await view()).packages.find(p=>p.id===second.id).deliveredAt,null);
  await h.configure({BARROW_TEST_CLOCK:'2031-01-15T14:00:00.000Z'});set(1,[event('delivered','2031-01-15T13:00:00Z','Carrier verified delivery after buyer review')]);await refresh(1);assert.equal((await view()).tasks.find(t=>t.id==='dispute:'+first.id).status,'closed');assert.match((await view()).tasks.find(t=>t.id==='dispute:'+first.id).resolution,/2031-01-15T13:00/);
  await verifiedRequest(h,'cedar',false);const preview=await h.command('retention.preview',{accountId:'cedar'});assert.equal(preview.classes.find(c=>c.kind==='carrier tracking').count,3);await h.command('retention.erase-account',erasurePayload(preview));assert.equal((await view()).packages.length,0);const retained=await h.api('/api/barrow/orders/'+order.id);assert.deepEqual([retained.currency,retained.lines,retained.totalCents,retained.invoice],[before.currency,before.lines,before.totalCents,before.invoice]);assert.equal((await h.request(`/api/barrow/orders/${order.id}/tracking`,buyer)).status,401);await bind(1,'4',{status:409});

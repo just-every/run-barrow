@@ -7,6 +7,7 @@ import { fail, requirePerson, requireSupplier, text, supplier, type Actor, type 
 import { now } from './clock'
 import { reportZone, calendarDate } from './report-zone'
 import { readTracker, type CarrierObservation } from './tracker-edge'
+import { staffTaskAllowed } from './staff-access'
 import type { FollowupSource } from './followup-sources'
 import type { FollowupTask } from './followups'
 export type TrackingPackage = { id: string; orderId: string; accountId: string; shipmentId: string; sourceOrigin: string; trackerId: string; carrier: string; code: string; link: string | null; estimatedDate: string | null; lines: { itemId: string; sku: string; quantity: string }[]; warehouses: string[]; events: CarrierObservation[]; checkedAt: string | null; restored?: boolean; revision: string }
@@ -57,8 +58,9 @@ function task(env: Bindings, p: TrackingPackage, id: string, kind: 'carrier'|'di
  const value = { id, kind:'tracking', accountId:p.accountId, sourceId:p.orderId, sourcePath:`/api/barrow/orders/${p.orderId}/tracking`, warehouses:p.warehouses, title:`${kind==='dispute'?'Buyer delivery dispute':'Carrier exception'} ${p.carrier} ${p.code}`, reason, priority:1, createdAt:at, ownerId, nextContactDate:date, status:'open', contacts:[] }
  return env.DB.prepare('INSERT OR IGNORE INTO bw_followups VALUES(?,?,?,?)').bind(id,p.accountId,JSON.stringify(value),crypto.randomUUID())
 }
-async function reconcileTasks(env: Bindings, p: TrackingPackage, actor: Actor, at: string) {
- const date=calendarDate(new Date(at),await reportZone(env.DB)), delivered=deliveryEvent(p), status=parcelStatus(packageObservation(p)), statements:D1PreparedStatement[]=[]
+async function reconcileTasks(env: Bindings, p: TrackingPackage, actor: Actor, at: string, previousObservationId: string | undefined) {
+ const observation=packageObservation(p), observationChanged=observation?.id!==previousObservationId
+ const date=calendarDate(new Date(at),await reportZone(env.DB)), delivered=deliveryEvent(p), status=parcelStatus(observation), statements:D1PreparedStatement[]=[]
  const reason=`Carrier reports ${status.replaceAll('_',' ')}; delivery is unverified.`
  const tasks=(await env.DB.prepare("SELECT value_json,revision FROM bw_followups WHERE id IN (?,?)").bind(`carrier:${p.id}`,`dispute:${p.id}`).all<{value_json:string;revision:string}>()).results.map(row=>({...JSON.parse(row.value_json),revision:row.revision}) as FollowupTask)
  for(const before of tasks) {
@@ -68,7 +70,8 @@ async function reconcileTasks(env: Bindings, p: TrackingPackage, actor: Actor, a
   const {revision,...value}=before
   if(resolution) Object.assign(value,{status:'closed',resolution:`Authenticated EasyPost delivery ${resolution.id} at ${resolution.at}.`,resolvedAt:at})
   else if(before.id===`carrier:${p.id}` && before.reason!==reason) value.reason=reason
-  else continue
+  // A review binds to the observed evidence even when the carrier status label stays the same.
+  else if(!observationChanged)continue
   statements.push(env.DB.prepare('UPDATE bw_followups SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(value),crypto.randomUUID(),before.id,revision),changed(env.DB))
  }
  if(!delivered&&(['unknown','pre_transit','failure','error','return_to_sender','cancelled'].includes(status)||p.events.some(e=>e.detail==='delayed'))) statements.push(task(env,p,`carrier:${p.id}`,'carrier',reason,actor.id,at,date))
@@ -86,7 +89,10 @@ export async function trackingView(env: Bindings, actor: Actor, id: string) {
   const warehouses=[...new Set<string>(sourceShipments.flatMap((s:any)=>s.lines.flatMap((l:any)=>(l.reservations??[]).map((r:any)=>state.locations?.find((loc:any)=>loc.id===r.locationId)?.warehouse??'Unknown warehouse'))))];warehouseAuthority(actor,warehouses)
   shipments=sourceShipments.map((s:any)=>({id:s.id,reference:s.reference}))
  }catch(error){if((error as {status?:number})?.status===403)throw error;available=false}
- return {orderId:id,sourceAvailable:available,shipments,canManage:supplier(actor)&&(!actor.staff||['sales-manager','operations'].includes(actor.staff.role)), packages:packages.map(p=>({...p,status:packageStatus(p),deliveredAt:deliveryEvent(p)?.at??null})),tasks:supplier(actor)?tasks:tasks.map(t=>({id:t.id,status:t.status,title:t.title,resolution:t.resolution,owner:'Supplier',reason:t.reason})),note:'Pier confirms dispatch quantities. Carrier observations show the last authenticated status and observation time. Labels and estimated dates do not confirm delivery. Retained observations are historical when either source is unavailable.'}
+ const visibleTasks=supplier(actor)
+  ? tasks.filter(t=>staffTaskAllowed(actor,t))
+  : tasks.map(t=>({id:t.id,status:t.status,title:t.title,resolution:t.resolution,owner:'Supplier',reason:t.reason}))
+ return {orderId:id,sourceAvailable:available,shipments,canManage:supplier(actor)&&(!actor.staff||['sales-manager','operations'].includes(actor.staff.role)), packages:packages.map(p=>({...p,status:packageStatus(p),deliveredAt:deliveryEvent(p)?.at??null})),tasks:visibleTasks,note:'Pier confirms dispatch quantities. Carrier observations show the last authenticated status and observation time. Labels and estimated dates do not confirm delivery. Retained observations are historical when either source is unavailable.'}
 }
 export async function trackingCommand(env: Bindings, actor: Actor, type: string, input: any) {
  requirePerson(actor)
@@ -139,9 +145,10 @@ export async function trackingCommand(env: Bindings, actor: Actor, type: string,
  if(before)await sourceShipment(env,order,p.shipmentId)
  const observation=await readTracker(env,p.trackerId)
  if(observation.carrier!==p.carrier||observation.code!==p.code)fail('TRACKER_SOURCE','Authenticated tracker identity differs from the package.',409)
+ const previousObservationId=packageObservation(p)?.id
  const events=new Map(p.events.map(e=>[e.id,e]));for(const e of observation.events)events.set(e.id,e)
  p={...p,events:[...events.values()].sort((a,b)=>a.at.localeCompare(b.at)||a.id.localeCompare(b.id)),link:observation.link,estimatedDate:observation.estimatedDate,checkedAt:at,revision:crypto.randomUUID()}
- await commit(env.DB,actor,[...admission,orderGuard(env,order),save(env,p,before),changed(env.DB),...await reconcileTasks(env,p,actor,at),audit(env.DB,actor,order.id,'tracking.observed',{accountId:order.accountId,orderId:order.id,revision:p.revision,source:'EasyPost authenticated tracker read',reason:`Package ${p.id}: ${packageStatus(p)}; ${p.events.length} distinct observations retained.`})])
+ await commit(env.DB,actor,[...admission,orderGuard(env,order),save(env,p,before),changed(env.DB),...await reconcileTasks(env,p,actor,at,previousObservationId),audit(env.DB,actor,order.id,'tracking.observed',{accountId:order.accountId,orderId:order.id,revision:p.revision,source:'EasyPost authenticated tracker read',reason:`Package ${p.id}: ${packageStatus(p)}; ${p.events.length} distinct observations retained.`})])
  return trackingView(env,actor,order.id)
 }
 export async function trackingExceptionSources(env: Bindings) {

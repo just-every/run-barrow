@@ -34,6 +34,17 @@ export async function proveShipmentTrackingScreens(t) {
  await expect(save).toBeDisabled();await exception.getByRole('checkbox').check();await save.click();
  await expect(exception).toContainText('Reviewed next action: '+openTask.suggestedDraft);
  assert.equal(h.mail.requests.length,mail);await captureRegionWidths(page,trace,'order-followthrough-parcel-delay');
+ await exception.getByText('Review next action',{exact:true}).click();
+ await expect(save).toBeDisabled();await exception.getByRole('checkbox').check();
+ set(2,[event('in_transit','2031-01-15T11:30:00Z','Carrier confirmed the delay is ongoing','delayed')]);
+ await second.getByRole('button',{name:'Refresh carrier status',exact:true}).click();
+ await expect(second).toContainText('Carrier confirmed the delay is ongoing');
+ await trace.getByRole('button',{name:'Refresh order exceptions',exact:true}).click();
+ await expect(trace).toContainText('Carrier confirmed the delay is ongoing');
+ await exception.getByText('Review next action',{exact:true}).click();
+ await expect(exception.getByLabel('Next-action draft',{exact:true})).toHaveValue(/delayed as of 2031-01-15T11:30:00/);
+ await expect(exception.getByRole('checkbox')).not.toBeChecked();
+ await expect(save).toBeDisabled();
  const bp=await buyerContext.newPage();await bp.goto(h.origin+'/app');let buyerRegion=await open(bp);await expect(buyerRegion.getByRole('button',{name:'Link package',exact:true})).toHaveCount(0);await expect(buyerRegion.getByRole('link',{name:'Open carrier tracking',exact:true})).toHaveCount(2);
  const missing=buyerRegion.getByRole('article',{name:'Package synthetic-barrow-2',exact:true});await missing.getByLabel('Missing-package report',{exact:true}).fill('The second package has not arrived. Please keep this dispute assigned.');await missing.getByRole('button',{name:'Report missing package',exact:true}).click();await expect(buyerRegion).toContainText('Buyer delivery dispute UPS synthetic-barrow-2');await expect(buyerRegion).toContainText('open · supplier follow-up assigned');await expect(buyerRegion.getByRole('article',{name:'Package synthetic-barrow-1',exact:true})).toContainText('Status: delivered');await expect(missing).toContainText('delivered unknown');
  await captureRegionWidths(bp,buyerRegion,'shipment-tracking-buyer-dispute');

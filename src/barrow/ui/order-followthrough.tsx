@@ -11,7 +11,7 @@ const parcelState: Record<string, string> = { unknown: 'Unknown', pre_transit: '
 
 function ExceptionReview({ task, people, busy, update }: { task: Task; people: Record<string, string>; busy: boolean; update: (payload: Record<string, unknown>) => Promise<void> }) {
  const suggestedDraft = 'suggestedDraft' in task ? task.suggestedDraft : undefined
- const [draft, setDraft] = useState(task.nextActionDraft?.body ?? suggestedDraft ?? `Review ${task.title}. ${task.reason}`), [reviewed, setReviewed] = useState(false), [resolution, setResolution] = useState('')
+ const [draft, setDraft] = useState(suggestedDraft ?? task.nextActionDraft?.body ?? `Review ${task.title}. ${task.reason}`), [reviewed, setReviewed] = useState(false), [resolution, setResolution] = useState('')
  const [date, setDate] = useState(task.nextContactDate)
  return <article className="br-card br-stack" aria-label={task.title}>
   <h4>{task.title}</h4><p>Last recorded reason: {task.reason}</p>
@@ -47,7 +47,7 @@ export function OrderFollowthrough({ order, run }: { order: Order; run: RunComma
   <section className="br-stack" aria-label={`Order follow-through ${order.id}`}>
    {error && <Notice error>{error}</Notice>}
    {trace && <>
-    <h3>Delivery and payment trace</h3><p>Job unresolved · {trace.parcels.length ? `${trace.parcels.filter(parcel => parcel.status === 'delivered').length} of ${trace.parcels.length} tracked parcels recorded as delivered` : 'carrier delivery unknown'} · complete settlement unknown.</p>
+    <h3>Delivery and payment trace</h3><p>Job unresolved · {trace.parcels.length ? `${trace.parcels.filter(parcel => parcel.status === 'delivered').length} of ${trace.parcels.length} visible parcels recorded as delivered` : 'carrier delivery unknown'} · complete settlement unknown.</p>
     <p>Requested date: {trace.requestedDate ?? 'Unknown'} · inventory acknowledgment: {trace.acknowledgment ?? 'Not recorded'}</p>
     <p>Reservation identity: {trace.reservationIdentity} · stock release acknowledged: {trace.releaseAcknowledgedAt ?? 'Not recorded'}</p>
     <p>{trace.stock.reason}</p>

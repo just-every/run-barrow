@@ -255,7 +255,7 @@
       "executable": false
     },
     "docs/ORDER-FOLLOWTHROUGH.md": {
-      "sha256": "25399513653f1b99c81241561395e23b66a8b64669003afba4e187bae331d7d0",
+      "sha256": "d455d2c3ef0920de9ad5071985b91f8bf17566c01c98230e128dbd81c7d27917",
       "executable": false
     },
     "docs/ORDER-HISTORY.md": {
@@ -2703,7 +2703,7 @@
       "executable": false
     },
     "src/barrow/shipment-tracking.ts": {
-      "sha256": "d86b19cd5f91fffde46048b6eef8c5e3fe62643acea99619a724526efa215bc5",
+      "sha256": "fee161c37f939853ee88d81de26ac3a08d8f365447df99955e4f61599b6cbd7a",
       "executable": false
     },
     "src/barrow/shipping-rules.ts": {
@@ -3007,7 +3007,7 @@
       "executable": false
     },
     "src/barrow/ui/order-followthrough.tsx": {
-      "sha256": "211a3271bdb9c36b213204990f6e21279b2a987fcfb0c34649b273f3ba3ae2df",
+      "sha256": "b80aa1ff4e3a222282060a551496e74a84c1c200297f4a0bef15b8a5f3fe6385",
       "executable": false
     },
     "src/barrow/ui/order-notices.tsx": {
@@ -6271,7 +6271,7 @@
       "executable": false
     },
     "tests/api/shipment-tracking-proof.mjs": {
-      "sha256": "d8baef81d9cf7c015897fe377178f1007895f7a44d52ba864c0025464246c95c",
+      "sha256": "0a1da81ebb0c46e6ba4ece960260131bbdf49f61e3d7b362bb0a18b8d722eff0",
       "executable": false
     },
     "tests/api/shipping.test.mjs": {
@@ -6527,7 +6527,7 @@
       "executable": false
     },
     "tests/journeys/shipment-tracking-proof.mjs": {
-      "sha256": "97b7f862eedbbaade04e7a85a52f10fdecfa7909285f77fb7f7bd1cff0114ee0",
+      "sha256": "5e40ae22c4f02ad87578fa9c967798e10eb8a8ab38e5b5fe1d73e7171c1c83e2",
       "executable": false
     },
     "tests/journeys/staff.test.mjs": {
