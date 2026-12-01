@@ -15,7 +15,7 @@ export async function seasons(db:D1Database) {
  const row=await db.prepare('SELECT value_json,revision FROM bw_settings WHERE key=?').bind(key).first<{value_json:string;revision:string}>()
  return {seasons:JSON.parse(row?.value_json??'[]') as Season[],revision:row?.revision??null}
 }
-const date=(v:unknown)=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v)fail('INPUT','Use a valid calendar date.',400);return v}
+export const releaseDate=(v:unknown)=>{if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v)fail('INPUT','Use a valid calendar date.',400);return v}
 function configuration(actor:Actor) { requirePerson(actor);if(!['owner','admin'].includes(actor.role)||actor.staff)fail('FORBIDDEN','Only the supplier owner or admin configures prebook seasons.',403) }
 export async function seasonCommand(env:Bindings,actor:Actor,type:string,p:any) {
  configuration(actor)
@@ -33,7 +33,7 @@ export async function seasonCommand(env:Bindings,actor:Actor,type:string,p:any) 
   const opensAt=instant(p.opensAt),closesAt=instant(p.closesAt)
   if(opensAt>=closesAt)fail('INPUT','Season closing must follow opening.',400)
   if(!Array.isArray(p.windows)||p.windows.length<1||p.windows.length>8)fail('INPUT','Publish one to eight ship windows.',400)
-  const windows:Season['windows']=p.windows.map((w:any)=>({id:text(w.id,'Window ID',80),name:text(w.name,'Window name',100),shipDate:date(w.shipDate),cancelAfter:date(w.cancelAfter)}))
+  const windows:Season['windows']=p.windows.map((w:any)=>({id:text(w.id,'Window ID',80),name:text(w.name,'Window name',100),shipDate:releaseDate(w.shipDate),cancelAfter:releaseDate(w.cancelAfter)}))
   if(new Set(windows.map(w=>w.id)).size!==windows.length||windows.some(w=>w.cancelAfter<w.shipDate||w.shipDate<supplierDate(new Date(closesAt))))fail('INPUT','Use distinct windows after season closing with cancel dates on or after shipping.',400)
   value={id,currency:p.currency??'USD',name:text(p.name,'Season name',100),opensAt,closesAt,minimumCents:integer(p.minimumCents,'Season minimum cents'),depositBps:integer(p.depositBps,'Deposit basis points',0,10000),windows,state:'published',revision:crypto.randomUUID()}
  }
@@ -51,10 +51,12 @@ export async function prebookEpoch(db:D1Database) {
  const row=await db.prepare("SELECT revision FROM bw_settings WHERE key='prebook-epoch'").first<{revision:string}>()
  return [db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key='prebook-epoch'),'')=? THEN 1 ELSE 0 END").bind(row?.revision??''),db.prepare("INSERT INTO bw_settings VALUES('prebook-epoch','null',?) ON CONFLICT(key) DO UPDATE SET revision=excluded.revision").bind(crypto.randomUUID())]
 }
-export async function prebookCapacity(env:Bindings,selected:Account,lines:Line[],omitId='') {
- const available=await catalogue(env,selected)
- const peers=(await env.DB.prepare("SELECT value_json FROM bw_orders WHERE id<>? AND (json_extract(value_json,'$.prebook') IS NOT NULL OR json_extract(value_json,'$.prebookRelease') IS NOT NULL) AND json_extract(value_json,'$.status') NOT IN ('draft','superseded','cancelled')").bind(omitId).all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json) as Order)
+export async function prebookCapacity(env:Bindings,selected:Account,lines:Line[],omitId='',options?:{catalogue:Awaited<ReturnType<typeof catalogue>>}) {
+ const available=options?.catalogue??await catalogue(env,selected)
+ const peers=(await env.DB.prepare("SELECT value_json FROM bw_orders WHERE id<>? AND (json_extract(value_json,'$.prebook') IS NOT NULL OR json_extract(value_json,'$.prebookRelease') IS NOT NULL OR json_extract(value_json,'$.split') IS NOT NULL OR json_extract(value_json,'$.splitRelease') IS NOT NULL)").bind(omitId).all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json) as Order)
  const intake=(await env.DB.prepare("SELECT value_json FROM bw_prebooks WHERE json_extract(value_json,'$.state')='committed'").all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json));
+ const active=peers.filter(peer=>!['draft','superseded','cancelled'].includes(peer.status))
+ const later=active.filter(peer=>peer.split&&!peer.split.restored&&peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>peer.split!.windows.filter(window=>window.id==='later'&&!peers.find(row=>row.id===window.releaseId)?.pierOrderId).flatMap(window=>window.lines.map(line=>({...line,requestedDate:window.shipDate}))))
  const supply:Prebook['supply']=[]
  for(const sku of new Set(lines.map(line=>line.sku))) {
   const offer=available.items.find(row=>row.sku===sku)
@@ -62,7 +64,7 @@ export async function prebookCapacity(env:Bindings,selected:Account,lines:Line[]
   const incoming=offer.prebookSupply
   supply.push(...incoming.map(row=>({sku,...row})))
   // Check every dated prefix, so a late PO cannot cover an earlier commitment.
-  const demands=[...intake.filter(row=>row.pierOrigin===env.PIER_ORIGIN).flatMap(row=>row.lines.filter((line:Line)=>line.sku===sku).map((line:Line)=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}))),...lines.filter(line=>line.sku===sku).map(line=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))})),...peers.filter(peer=>peer.prebook&&peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>peer.lines.flatMap((line,index)=>{
+  const demands=[...intake.filter(row=>row.pierOrigin===env.PIER_ORIGIN).flatMap(row=>row.lines.filter((line:Line)=>line.sku===sku).map((line:Line)=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}))),...[...lines,...later].filter(line=>line.sku===sku).map(line=>({date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))})),...active.filter(peer=>peer.prebook&&peer.pierOrigin===env.PIER_ORIGIN).flatMap(peer=>peer.lines.flatMap((line,index)=>{
    const window=peer.prebook!.windows.find(window=>window.lineIndexes.includes(index))
    const release=window?.releaseId?peers.find(row=>row.id===window.releaseId):undefined
    return line.sku===sku&&(!release?.pierOrderId)?[{date:line.requestedDate!,quantity:decimal(line.baseQuantity??String(line.quantity))}]:[]
@@ -116,7 +118,7 @@ export async function prebookWindowCommand(env:Bindings,actor:Actor,type:string,
  if(order.pierOrigin!==await pierOrigin(env))fail('PIER_CHANGED','Reconnect the original inventory authority.')
  const epoch=await prebookEpoch(env.DB)
  if(type==='prebook.delay') {
-  const estimatedDate=date(p.estimatedDate)
+  const estimatedDate=releaseDate(p.estimatedDate)
   if(estimatedDate<terms.shipDate||estimatedDate>terms.cancelAfter||estimatedDate<supplierDate(at))fail('PREBOOK_DATE','A delay must stay inside the agreed cancel window; changing agreed terms needs buyer review.')
   const prior=window.estimatedDate??terms.shipDate
   if(estimatedDate===prior)fail('UNCHANGED','Choose a changed promise estimate.')

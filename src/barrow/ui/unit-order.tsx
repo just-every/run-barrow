@@ -1,3 +1,4 @@
+import { SplitChoice, useSplitChoice } from './order-splits'
 import { priceLine } from '../pricing'
 import { supplierDate } from '../model'
 import { useState } from 'react'
@@ -8,6 +9,7 @@ import { priceLabels } from '../price-display'
 import { money as formatMoney, type Catalogue, type RunCommand, type Order } from './types'
 
 export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrepared}:{catalogue:Catalogue;draft?:Order;initial?:{sku:string;unit?:string;quantity:number;buyerSku?:string}[];run:RunCommand;busy:boolean;error:string;onClose:()=>void;onPrepared:()=>void}) {
+ const splitChoice=useSplitChoice(draft)
  const money=(cents:number)=>formatMoney(cents,catalogue.currency)
  const priceDisplay=catalogue.storefront?.priceDisplay ?? 'wholesale'
  const first=catalogue.items.find(item=>item.units?.length) ?? catalogue.items[0]
@@ -27,7 +29,7 @@ export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrep
  })
  async function prepare() {
   if(problem || !lines.length) return
-  const result=await run('order.prepare',{accountId:catalogue.account.id,...(catalogue.account.buyingProfile?{profileId:catalogue.account.buyingProfile.id}:{}),...(draft?{replaces:draft.id}:{}),reference,deliveryLocation:location,lines:lines.map(line=>({...line,quantity:Number(line.quantity)}))})
+  const result=await run('order.prepare',{accountId:catalogue.account.id,...(catalogue.account.buyingProfile?{profileId:catalogue.account.buyingProfile.id}:{}),...(draft?{replaces:draft.id}:{}),reference,deliveryLocation:location,...splitChoice.payload(lines.map(line=>({...line,quantity:Number(line.quantity)}))),lines:lines.map(line=>({...line,quantity:Number(line.quantity)}))})
   if(result){onClose();onPrepared()}
  }
  return <Dialog title="Order by selling unit" busy={busy} onClose={onClose}>
@@ -50,6 +52,7 @@ export function UnitOrder({catalogue,draft,initial,run,busy,error,onClose,onPrep
   <div className="br-actions"><button type="button" className="br-secondary" disabled={busy || lines.length>=100} onClick={()=>setLines(current=>[...current,nextLine()])}>Add another unit line</button></div>
   <label>Purchase order / reference<input value={reference} maxLength={100} disabled={busy} onChange={event=>setReference(event.target.value)} /></label>
   <label>Delivery location label<input value={location} maxLength={240} disabled={busy} onChange={event=>setLocation(event.target.value)} /></label>
+  <SplitChoice fields={splitChoice.fields} lines={lines.map(line=>({...line,quantity:Number(line.quantity)}))} disabled={busy} />
   <p>Total: <strong>{money(total)}</strong>. Measured line prices round to the nearest cent, half cents up. Case and pallet quantities are whole units.</p>
   {problem && <p role="status">{problem}</p>}
   <div className="br-actions"><button type="button" disabled={busy || Boolean(problem) || !lines.length} onClick={()=>void prepare()}>Prepare unit draft</button><button type="button" className="br-secondary" disabled={busy} onClick={onClose}>Cancel</button></div>

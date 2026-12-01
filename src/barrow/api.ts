@@ -1,3 +1,4 @@
+import { splitView } from './order-splits'
 import { storefrontAppearance, storefrontSettings, storefrontCatalogue, saveStorefrontBranding } from './storefront-branding'
 import {xeroBegin,xeroCallback,xeroDisconnect} from './accounting/xero'
 import {xeroWorkspace,xeroObservation,readReferences as xeroReferences,saveMapping as xeroMapping,startRead as xeroStart,resumeRead as xeroResume,linkInvoice as xeroLink} from './accounting/xero-reconciliation'
@@ -320,6 +321,11 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   // RPT-001 drill-down: one order as its reader may see it.
   const one=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(one && one[1]!=='history' && request.method==='GET') return json((await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])]))[0])
+  const split=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/releases$/.exec(path)
+  if(split&&request.method==='GET'){
+   if(actor.agent)fail('FORBIDDEN','A person must review delivery releases.',403)
+   return json({releases:await splitView(env.DB,await readOrder(env.DB,actor,split[1]))})
+  }
   const tracking=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/tracking$/.exec(path)
   if(tracking && request.method==='GET') return json(await trackingView(env,actor,tracking[1]))
   const returnClaims=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/return-claims$/.exec(path)
@@ -398,7 +404,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(['prebook.season','prebook.prepare','prebook.commit'].includes(body.type))return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(body.type==='prebook.close'&&typeof body.payload?.id==='string'&&typeof body.payload?.revision==='string'&&await env.DB.prepare('SELECT 1 FROM bw_prebook_seasons WHERE id=? AND revision=?').bind(body.payload.id,body.payload.revision).first())return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(['prebook.publish','prebook.close'].includes(body.type))return json({result:await seasonCommand(env,actor,body.type,body.payload)})
-   if(['prebook.release','prebook.delay'].includes(body.type))return json({result:await orderCommand(env,actor,body.type,body.payload)})
+   if(['prebook.release','prebook.delay','split.release','split.cancel'].includes(body.type))return json({result:await orderCommand(env,actor,body.type,body.payload)})
    if(body.type==='promotion.save')return json({result:await savePromotions(env,actor,body.payload)})
    if(body.type==='promotion.preview')return json({result:await promotionPreview(env,actor,body.payload)})
    if(['stock.sync','stock.sync-settings','stock.sync-resolve','stock.sync-reset','stock.window'].includes(body.type))return json({result:await stockSyncCommand(env,actor,body.type,body.payload)})

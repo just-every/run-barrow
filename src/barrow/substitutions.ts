@@ -25,6 +25,7 @@ async function store(env:Bindings,actor:Actor,order:Order,offers:Substitution[],
 export async function substitutionCommand(env:Bindings,actor:Actor,type:string,p:any,context?:{proposal:AgentProposal;statements?:D1PreparedStatement[]}) {
  requirePerson(actor)
  const order=await readOrder(env.DB,actor,text(p.orderId,'Original order'))
+ if(order.split||order.splitRelease)fail('SPLIT_IMMUTABLE','Manage the agreed quantities through the delivery plan and its linked fulfillment orders.')
  const offers=order.substitutions??[],latest=offers.at(-1)
  if(type==='substitution.preview'||type==='substitution.propose') {
   requireSupplier(actor)

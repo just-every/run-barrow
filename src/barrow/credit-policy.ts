@@ -22,7 +22,7 @@ export const creditSignature=(policy:CreditPolicy|null)=>policy?JSON.stringify([
 export async function assertCreditSignature(db:D1Database,order:Order) {
  if((order.creditPolicySnapshot??'unconfigured')!==creditSignature(await creditPolicy(db,order.accountId)))fail('CREDIT_CHANGED','Finance credit policy changed. Prepare a fresh draft and obtain fresh company approvals.')
 }
-const commercial=(order:Order)=>JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery])
+const commercial=(order:Order)=>JSON.stringify([order.id,order.currency,order.totalCents,order.termsDays,order.lines,order.delivery,...(order.split?[order.split.windows]:[])])
 export async function creditExposure(db:D1Database,accountId:string,currency:string,excludeOrderId='') {
  const financial=await creditRecords(db)
  const rows=await db.prepare('SELECT value_json,revision FROM bw_orders WHERE account_id=? ORDER BY id').bind(accountId).all<{value_json:string;revision:string}>()
@@ -30,7 +30,9 @@ export async function creditExposure(db:D1Database,accountId:string,currency:str
   const invoiced=!!order.invoice
   if(!invoiced&&!['awaiting-company-approval','submitted','reserving','shortfall','approved','releasing'].includes(order.status))return []
   // Linked releases carry their own debt; retain only the unreleased commitment here.
-  const committedCents=order.prebook?order.prebook.windows.filter(window=>!window.releaseId).reduce((sum,window)=>sum+window.lineIndexes.reduce((amount,index)=>amount+(order.lines[index].lineCents??order.lines[index].unitCents*order.lines[index].quantity),0),0):order.totalCents
+  let committedCents=order.totalCents
+  if(order.prebook)committedCents=order.prebook.windows.filter(window=>!window.releaseId).reduce((sum,window)=>sum+window.lineIndexes.reduce((amount,index)=>amount+(order.lines[index].lineCents??order.lines[index].unitCents*order.lines[index].quantity),0),0)
+  if(order.split)committedCents=order.split.windows.filter(window=>!window.releaseId).reduce((sum,window)=>sum+window.lines.reduce((amount,line)=>amount+line.lineCents!,0)+(window.id==='now'?order.delivery?.totalCents??0:0),0)
   const amountCents=invoiced?invoiceOutstanding(order.id,order.totalCents,financial):committedCents
   return [{orderId:order.id,revision:order.revision,kind:invoiced?'invoice':'open-order',amountCents,path:`/api/barrow/orders/${order.id}`}]
  })

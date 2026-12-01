@@ -35,7 +35,7 @@ export async function purchaseRelease(db: D1Database, actor: Actor, order: Order
  const others = rows.results.map(row => JSON.parse(row.value_json) as Order), submitted = others.filter(other => other.status !== 'draft' && other.status !== 'superseded')
  const guard = db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN COUNT(*)=? THEN 1 ELSE 0 END FROM bw_orders WHERE account_id=? AND id<>? AND json_extract(value_json,'$.status') NOT IN ('draft','superseded')`).bind(submitted.length, order.accountId, order.id)
  const key = order.reference ? poKey(order.reference) : ''
- const same = key ? submitted.filter(other => poKey(other.reference) === key) : []
+ const same = key ? submitted.filter(other => !other.splitRelease && poKey(other.reference) === key) : []
  const earlier = same.filter(other => live.includes(other.status))
  if (!earlier.length) return { guard }
  if (authorize !== true) fail('DUPLICATE_PO', `PO ${order.reference} is already on order ${earlier[0].id}. Confirm a numbered release to submit it again.`)

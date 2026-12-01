@@ -5,7 +5,7 @@ import type { SellerIdentity } from './seller-identity'
 // Orders snapshot their currency (USD since it was recorded); records written before carry AUD.
 const cell=(value:unknown)=>'"'+String(value).replace(/^[=+@\-\t\r]/,"'$&").replaceAll('"','""')+'"'
 export function requireInvoice(order:Order,financialHistory=false) {
- if((order.status!=='approved'&&!(financialHistory&&order.status==='cancelled'&&order.release?.confirmedAt))||!order.invoice) fail('NOT_RESERVED','Every line must be reserved in Pier before an invoice can be exported.')
+ if((order.status!=='approved'&&!(financialHistory&&order.status==='cancelled'&&order.release?.confirmedAt))||!order.invoice) fail('NOT_RESERVED',order.splitRelease?'Pier must confirm dispatch of this release before its invoice can be exported.':'Every line must be reserved in Pier before an invoice can be exported.')
  return order.invoice
 }
 export const invoiceStatus=(order:Order)=>order.status==='cancelled'?'withdrawn; original preserved with linked credit':'issued'

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Notice } from './primitives'
-import { orderNumber, when, type Account } from './types'
+import { day, orderNumber, when, type Account } from './types'
 import type { fulfillmentReport } from '../fulfillment'
 type Report = Awaited<ReturnType<typeof fulfillmentReport>>
 
@@ -33,6 +33,12 @@ export function FulfillmentReport({ accounts }: { accounts: Account[] }) {
   {!report && !error && <p role="status">Reading Pier…</p>}
   {report && <><p>Report days: {report.timeZone} · Pier observed {when(report.checkedAt)} · {report.status === 'read' ? 'Source answered' : 'Unavailable'}</p><p className="br-quiet-text">{report.note}</p>
    {report.prebooks.filter(()=>!warehouse||warehouse==='Unassigned backorder').map(row=><article className="br-card br-stack" key={`${row.orderId}:${row.windowId}:${row.sku}`}><h3>{row.season} · {row.orderId} · {row.sku}</h3><p>{row.window}: committed {row.committed} · released {row.released} · outstanding {row.outstanding} {row.unit}</p><p>Agreed {row.shipDate} to {row.cancelAfter} · estimated {row.estimatedDate}{row.backordered?' · backordered':''}{row.releaseId?` · release ${row.releaseId}`:''}</p>{row.history.map((entry,index)=><p key={index}>{entry.at}: {entry.from} → {entry.to} · {entry.reason}</p>)}</article>)}
+   {report.releases.filter(row=>(!warehouse||warehouse==='Unassigned backorder'&&row.backordered!=='0')&&(!late||row.shipDate<report.today&&row.outstanding!=='0')).map(row=><article className="br-card br-stack" key={row.id}>
+    <h3>{orderNumber(row.orderId)} · {row.windowId==='now'?'First':'Later'} release</h3>
+    <p>Agreed ship date {day(row.shipDate)}{row.releaseId?` · fulfillment order ${row.releaseId}`:''}</p>
+    <p>Last recorded quantities: shipped {row.shipped} · allocated {row.allocated} · backordered {row.backordered} · cancelled {row.cancelled} · outstanding {row.outstanding} base units</p>
+    {row.history.map(change=><p key={change.revision}>{when(change.at)} · Cancelled {change.quantity} selling units · {change.reason}</p>)}
+   </article>)}
    {channelLines?.map(line=><article className="br-card br-stack" key={`${line.brand}:${line.orderId}:${line.lineId}`}><h3>Faire · {line.orderId} · {line.sku}</h3><p>Ordered {line.ordered} · shipped {line.shipped} · warehouse {line.warehouse}</p><p>Delivery {line.delivery} · settlement owned by {line.settlementOwner}</p>{line.reviewRequired&&<Notice>Source changed. Owner review required.</Notice>}</article>)}
    {report.status === 'unavailable' && <Notice>Fulfillment unknown. Reconnect Pier and refresh.</Notice>}
    {report.status === 'read' && lines?.length === 0 && <p>No matching {late ? 'late ' : ''}lines.</p>}

@@ -10,13 +10,13 @@ import { StorefrontPrice } from './storefront-price'
 /** A draft line whose agreed price moved after the draft was written. */
 export interface PriceChange { from: number; to: number; currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP' }
 
-export function cellProblem(item: CatalogueItem, value: string | undefined) {
+export function cellProblem(item: CatalogueItem, value: string | undefined, checkStock = true) {
   if (!value) return ''
   const quantity = Number(value)
   if (!Number.isSafeInteger(quantity) || quantity < 0) return 'Enter a whole number.'
   const rule = quantity > 0 ? quantityProblem(String(quantity), item) : null
   if (rule) return `${rule.reason[0].toUpperCase()}${rule.reason.slice(1)}: choose ${[rule.below, rule.above].filter(Boolean).join(' or ')}.`
-  if (quantity > Number(item.available)) return `Only ${item.available} available.`
+  if (checkStock && quantity > Number(item.available)) return `Only ${item.available} available.`
   return ''
 }
 
@@ -25,6 +25,7 @@ export const quantityId = (prefix: string, sku: string) => `${prefix}-quantity-$
 interface Props {
   priceDisplay: PriceDisplay
   prefix: string
+  checkStock?: boolean
   orderQuantityProblem?: { sku: string; message: string }
   rows: StyleRow[]; columns: string[]; quantities: Record<string, string>; busy: boolean; selected: string; customer: string
   pricingReasons?:Record<string,string>; lineCents?:Record<string,number>; changes: Record<string, PriceChange>; kept: Set<string>; writtenAt?: string; cells: RefObject<Map<string, HTMLInputElement>>
@@ -32,7 +33,7 @@ interface Props {
 }
 
 // Styles down, sizes across, then Units and Line $. A price that moved since the draft is settled inside its own row.
-export function StyleMatrix({ priceDisplay, prefix, orderQuantityProblem, rows, columns, quantities, busy, selected, customer, changes, kept, writtenAt, cells, lineCents, pricingReasons, onQuantity, onSelect, onKeep, onRemove }: Props) {
+export function StyleMatrix({ priceDisplay, prefix, orderQuantityProblem, checkStock=true, rows, columns, quantities, busy, selected, customer, changes, kept, writtenAt, cells, lineCents, pricingReasons, onQuantity, onSelect, onKeep, onRemove }: Props) {
   const money=(cents:number,code:'USD'|'AUD'|'CAD'|'EUR'|'GBP'=rows[0]?.currency??'USD')=>formatMoney(cents,code)
   return <div className="br-matrix-wrap"><table className="br-matrix" style={{ ['--br-sizes' as string]: columns.length }}>
     <caption className="br-sr-only">Order quantities by style and size</caption>
@@ -54,7 +55,7 @@ export function StyleMatrix({ priceDisplay, prefix, orderQuantityProblem, rows, 
           {columns.map(size => {
             const item = row.cells[size]
             if (!item) return <td key={size} className="br-col-size"><span className="br-cell br-cell-none" title={`${size} is not offered`}>–</span></td>
-            const value = quantities[item.sku] ?? '', problem = cellProblem(item, value) || (orderQuantityProblem?.sku === item.sku ? orderQuantityProblem.message : '')
+            const value = quantities[item.sku] ?? '', problem = cellProblem(item, value, checkStock) || (orderQuantityProblem?.sku === item.sku ? orderQuantityProblem.message : '')
             return <td key={size} className="br-col-size"><input id={quantityId(prefix, item.sku)} ref={element => { if (element) cells.current?.set(item.sku, element); else cells.current?.delete(item.sku) }}
               className={`br-cell${quantityOf(value) > 0 ? ' br-cell-filled' : ''}`} type="number" inputMode="numeric" min="0" step="1" placeholder="–" value={value} readOnly={busy}
               aria-label={`${size} quantity for ${row.name}`} aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${quantityId(prefix, item.sku)}-error` : undefined} title={problem || `${item.sku} · ${item.available} available${item.awaitingRelease ? ` · ${item.awaitingRelease} held until Pier confirms a cancelled order’s release` : ''}`}
