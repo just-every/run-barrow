@@ -30,6 +30,7 @@ export async function publishShowAssortment(env: Bindings, actor: Actor, p: any)
  }))
  if (new Set(prices.map(offer => offer.sku)).size !== prices.length) fail('INPUT', 'Each show SKU can appear only once.', 400)
  const state = await pierState(env)
+ if (!Array.isArray(state.items)) fail('PIER_RESPONSE', 'Pier stock response is incomplete.', 502)
  const names = new Map<string, string>(state.items.filter((item: any) => !item.archived).map((item: any) => [item.sku, item.name]))
  const revision = crypto.randomUUID()
  const show: ShowAssortment = { revision, name, offers: prices.map(offer => ({ ...offer, name: names.get(offer.sku) ?? fail('SKU', `${offer.sku} is not an active Pier item.`, 400) })) }
@@ -46,11 +47,12 @@ export async function showProspect(db: D1Database, actor: Actor, p: any): Promis
  const show = await showAssortment(db, actor, text(p.showRevision, 'Show assortment revision', 40))
  if (!show) fail('SHOW_ASSORTMENT', 'Load a published show assortment before capturing a prospect.')
  if (!Array.isArray(p.lines) || p.lines.length < 1 || p.lines.length > 20) fail('INPUT', 'Choose between one and twenty show basket lines.', 400)
- const lines = p.lines.map((line: any) => {
+ const lines: ShowProspect['lines'] = p.lines.map((line: any) => {
   const offer = show.offers.find(offer => offer.sku === line?.sku)
   if (!offer) fail('SHOW_ASSORTMENT', 'Each basket item must come from this show assortment.', 400)
   return { ...offer, quantity: integer(line.quantity, `${offer.sku} quantity`, offer.minQty, 1000000) }
  })
  if (new Set(lines.map(line => line.sku)).size !== lines.length) fail('INPUT', 'Each basket SKU can appear only once.', 400)
+ if (!Number.isSafeInteger(lines.reduce((total, line) => total + line.unitCents * line.quantity, 0))) fail('MONEY', 'The basket total is outside the supported exact-cent range.', 400)
  return { name: show.name, capturedBy: actor.id, lines }
 }

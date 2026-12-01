@@ -1,5 +1,5 @@
 import type { Bindings } from '../auth.server'
-import { operatorMail } from '../mail.server.mjs'
+import { sendApplicationMail } from './application-mail'
 import { digest } from './access'
 import { applicationRow } from './application-records'
 import { fail } from './model'
@@ -40,11 +40,12 @@ export async function sendApplicationCode(env:Bindings,id:string,email:string) {
  await env.DB.prepare('INSERT INTO bw_application_codes VALUES(?,?,?,0) ON CONFLICT(application_id) DO UPDATE SET code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0').bind(id,hash,Date.now()+600000).run()
  let status='uncertain',providerMessageId:string|null=null
  try {
-  const result=await operatorMail(env)?.send({deliveryId:crypto.randomUUID(),from:env.MAIL_FROM!,to:[email],subject:'Verify your trade application',html:'<p>Use the one-use code in the plain-text message to verify your trade application.</p>',text:`Your one-use application code is ${code}. It expires in 10 minutes. Open ${env.AUTH_ORIGIN}/apply?application=${id} to verify or check your application.`,headers:{}})
+  const result=await sendApplicationMail(env, {deliveryId:crypto.randomUUID(),from:env.MAIL_FROM!,to:[email],subject:'Verify your trade application',html:'<p>Use the one-use code in the plain-text message to verify your trade application.</p>',text:`Your one-use application code is ${code}. It expires in 10 minutes. Open ${env.AUTH_ORIGIN}/apply?application=${id} to verify or check your application.`,headers:{}})
   status=result?.status??'not configured';providerMessageId=result?.providerMessageId??null
  }catch{status='failed'}
- await env.DB.prepare('INSERT INTO bw_audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'application','application.code-send-result',new Date().toISOString(),JSON.stringify({revision:id,source:'application.code',reason:`Code send result: ${env.MAIL_PROVIDER==='development'?'development, not delivered':status}; provider ID ${providerMessageId??'not recorded'}.`})).run()
- return {status:env.MAIL_PROVIDER==='development'?'development, not delivered':status}
+ const label = status === 'development' ? 'development, not delivered' : status
+ await env.DB.prepare('INSERT INTO bw_audit VALUES(?,?,?,?,?,?)').bind(crypto.randomUUID(),id,'application','application.code-send-result',new Date().toISOString(),JSON.stringify({revision:id,source:'application.code',reason:`Code send result: ${label}; provider ID ${providerMessageId??'not recorded'}.`})).run()
+ return {status:label}
 }
 export async function applicant(request:Request,env:Bindings,id?:string) {
  const token=request.headers.get('cookie')?.match(/(?:^|;\s*)barrow_application=([^;]+)/)?.[1]

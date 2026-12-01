@@ -271,7 +271,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const noticeSource=/^\/api\/barrow\/order-notices\/([-a-zA-Z0-9_]+)\/source$/.exec(path)
   if(noticeSource&&request.method==='GET')return json(await orderNoticeSource(env,actor,noticeSource[1]))
   if(path==='/api/barrow/approval-notices' && request.method==='GET') return json(await readApprovalNotices(env.DB,actor))
-  if(path==='/api/barrow/show-assortment' && request.method==='GET') return json(await showAssortment(env.DB,actor) ?? {})
+  if(path==='/api/barrow/show-assortment' && request.method==='GET') return json({show:await showAssortment(env.DB,actor)})
   if(path==='/api/barrow/visits' && request.method==='GET') return json(await readVisits(env,actor,url.searchParams))
   if(path==='/api/barrow/webhooks.json' && request.method==='GET')return new Response(JSON.stringify(await webhookHistory(env,actor)),{headers:{'content-type':'application/json','content-disposition':'attachment; filename="barrow-webhooks.json"','cache-control':'no-store','x-content-type-options':'nosniff'}})
   if(path==='/api/barrow/webhooks' && request.method==='GET')return json(await readWebhooks(env,actor))

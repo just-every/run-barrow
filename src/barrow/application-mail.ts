@@ -4,6 +4,15 @@
 // never sent, and the send result (never the message) is audited.
 import type { Bindings } from '../auth.server'
 import { operatorMail } from '../mail.server.mjs'
+import { createD1DevelopmentOutbox } from '../modules/mail/src/development/index.mjs'
+
+export async function sendApplicationMail(env: Bindings, message: Parameters<NonNullable<ReturnType<typeof operatorMail>>['send']>[0]) {
+ const result = await operatorMail(env)?.send(message)
+ // Application proof can be inspected by the local installation operator. Keep native sign-in links and shared demos out of this outbox.
+ if (result?.status === 'development' && env.AUTH_LOCAL === 'true' && env.MAIL_PROVIDER === 'development' && env.RER_DEMO !== '1')
+  await createD1DevelopmentOutbox({db: env.DB}).put(message)
+ return result
+}
 
 export type ApplicationMailState = 'information requested' | 'approved' | 'declined'
 export const applicationStatusSubject = 'Your trade application status changed'
@@ -12,7 +21,7 @@ export async function sendApplicationStatus(env: Bindings, application: { id: st
  const link = `${env.AUTH_ORIGIN}/apply?application=${encodeURIComponent(application.id)}`, safe = link.replaceAll('&', '&amp;').replaceAll('"', '&quot;')
  let status = 'uncertain', providerMessageId: string | null = null
  try {
-  const result = await operatorMail(env)?.send({ deliveryId: crypto.randomUUID(), from: env.MAIL_FROM!, to: [application.email], subject: applicationStatusSubject, headers: {},
+  const result = await sendApplicationMail(env, { deliveryId: crypto.randomUUID(), from: env.MAIL_FROM!, to: [application.email], subject: applicationStatusSubject, headers: {},
    text: `Your trade application status is now: ${state}. Open ${link} and request a fresh code to read the details.`,
    html: `<p>Your trade application status is now: <strong>${state}</strong>.</p><p><a href="${safe}">Open your application</a> and request a fresh code to read the details.</p>` })
   status = result?.status ?? 'not configured'; providerMessageId = result?.providerMessageId ?? null
