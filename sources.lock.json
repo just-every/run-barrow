@@ -5947,7 +5947,7 @@
       "executable": false
     },
     "tests/agent-door/credit-resolution.test.mjs": {
-      "sha256": "8cfee4e03ef7a2927e1b9587d9f8f823a6ce29d87786b720ffc8bb3c4e9a6b64",
+      "sha256": "b739b2fcf3ea4205266deeb5f498ada11d62ad91ab4e87c0ad1e9ac96605f9db",
       "executable": false
     },
     "tests/agent-door/custody.mjs": {

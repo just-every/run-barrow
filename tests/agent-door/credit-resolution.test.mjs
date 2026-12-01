@@ -102,11 +102,16 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  await release(review,pending,{...other.who,status:404});
  edge.intents.get(payment.providerPaymentId).status='requires_capture';
  payment=await h.command('card.capture',{paymentId:payment.id,reason:'Collect previously authorized invoice principal.'});
+ const unallocated=await draft({runId:'verified-unallocated-review',reportedCostCents:0});
+ assert.equal(unallocated.basis.exposureCents,13000);
+ assert.equal(unallocated.basis.payments[0].verifiedCapturedAt,payment.capturedAt);
+ assert.deepEqual(unallocated.basis.payments[0].allocations,[]);
+ assert.equal((await read(finance.who)).reviewDraft.status,'ready');
  const allocation=await h.command('card.allocate',{paymentId:payment.id,orderId:invoiceId,amountCents:5000,reason:'Apply fifty dollars to the source invoice.'},finance.who);
  review=await read(finance.who);
  assert.equal(review.exposureCents,8000);
  assert.equal(review.reviewDraft.status,'stale');
- assert.equal((await release(review,pending,{...finance.who,status:409})).error.code,'CREDIT_DRAFT_STALE');
+ assert.equal((await release(review,unallocated,{...finance.who,status:409})).error.code,'CREDIT_DRAFT_STALE');
  const fresh=await draft({runId:'verified-review-run',reportedCostCents:4});
  assert.equal(fresh.basis.openInvoices[0].amountCents,8000);
  assert.equal(fresh.basis.payments[0].verifiedCapturedAt,payment.capturedAt);
