@@ -285,6 +285,40 @@ NuORDER retailer-network orders stop arriving at cutover. Companies and buyers
 remain MOVE-009's. Missing source exports and provider rights remain labeled boundaries; this adapter makes no provider-access, legal-adequacy or malware claim. Broader media delivery, catalog delegation, manifests, erasure and scanning remain with their named receiving clauses.
 
 
+## Brandboom customer workbooks
+
+In Brandboom, sign in with access to the relevant customer list. From the
+Visitor’s Page, open **Customers → Download Customers**. In Barrow, sign in as
+owner and open **Move in → Brandboom customers**. Enter a consistent name or ID
+for the Brandboom account, upload its customer `.xls` file (up to 1 MiB and
+500 rows) and preview. Enter each customer's exact Pier customer ID. If a
+customer has multiple emails, choose the account email. If its email is blank,
+enter the verified email. Preview again, review the mappings and row messages,
+then enter an approval reason and apply. [Brandboom's export instructions](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk)
+
+Barrow groups cards by **Customer Code 1** and uses **Customer Code 2** for
+separate locations. **Type** `B` creates a bill-to, `S` creates a ship-to and
+a blank type creates both. Use text cells for codes and ZIPs with leading zeros.
+The preview compares source cards and bill-to and ship-to entries with the
+Barrow accounts and locations planned for creation. It reports repeated cards,
+incomplete and non-US addresses, alternate emails and columns kept in the
+original workbook only, including populated cells without a header. Conflicting
+cards and account identity collisions block apply. The owner can retrieve the
+original workbook and its report at `/api/barrow/export/sourceimports.csv`.
+
+Accounts arrive on hold with empty price lists. Set terms and prices in
+**Accounts**. **Send invitation** invites the selected email as a purchaser
+with a zero per-order limit. Use **Company users** to review other rights,
+limits or additional buyers. Reapplying
+the same workbook and mappings returns the existing import reference. Use
+**Accounts** and **Locations** for changes to an already imported customer.
+Erasure retires shared workbook custody. Later workbooks for the same Brandboom
+source account can import customers outside the retired batches.
+
+This export supplies customer cards. Importing products, prices and terms,
+orders and financial history requires separate sources. Lookbook layouts and
+images are also outside the customer workbook.
+
 ## NuORDER Company and Buyer workbooks
 
 In **Move in**, choose **NuORDER companies and buyers**. Upload a JSON manifest

@@ -260,6 +260,9 @@ export async function eraseCompanyUser(env: Bindings, actor: Actor, p: any) {
   // Unmapped workbook fields may also mention this buyer.
   env.DB.prepare("UPDATE bw_platform_imports SET source_json='{}',report_json='{}' WHERE system='pepperi' AND EXISTS(SELECT 1 FROM json_each(scope_json) WHERE value=?)").bind(member.accountId),
   ...campaignErasureStatements('recipient_id',member.userId).map(row=>env.DB.prepare(row.sql).bind(...row.params)),
+  // Unmapped workbook cells can also contain personal data from these companies.
+  env.DB.prepare(`UPDATE bw_platform_imports SET source_json='{}',report_json='{}' WHERE system='brandboom-customers'
+   AND EXISTS(SELECT 1 FROM json_each(scope_json) WHERE value IN (SELECT account_id FROM bw_company_members WHERE user_id=?))`).bind(member.userId),
   env.DB.prepare('DELETE FROM bw_usage_acceptances WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_profile_approvals WHERE user_id=?').bind(member.userId),
   env.DB.prepare('DELETE FROM bw_approval_notices WHERE recipient_id=? OR delegated_from=?').bind(member.userId, member.userId),
   env.DB.prepare('DELETE FROM bw_order_notice_reads WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_order_notice_preferences WHERE user_id=?').bind(member.userId),

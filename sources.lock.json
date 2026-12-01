@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "8218d24f682a2c80b557f0069a8f8875eb6a58c10960c4de7f0e51014652bdcb",
+      "sha256": "67a603060a65e2fcdf09c77e5a15942f141e98206316159e2788034dfba7eeb8",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "292ffcd27784a9cb705b326cf0610cee444f4b5faaa34fb9e64a58221aef9a6f",
+      "sha256": "142ad49f5954b9906738518657e87fa6ecf9117db3957414dd82555a725d4b89",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "fc4f32ef9b4392be305dcba077f5984a8b9f2d0b624d1452e59c33501e45e437",
+      "sha256": "07ad7ebc8b152f3c1d5868ca505e16a2f9a6ffa4e424177f1ee2ebb129f88bea",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "6779a8048001c09c758074ce27c571ab2fca4b285e5c009a99ee873c4518a28c",
+      "sha256": "0144a546c3f9db2cd8546b1676471bbe19322c0ad87200da66a27b46afc936e2",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1855,7 +1855,7 @@
       "executable": false
     },
     "src/barrow/accounts.ts": {
-      "sha256": "11d583946df07127d5c045acbb597da970f45b8ae661f866f7a4b40e45245f01",
+      "sha256": "f6095a69be4c5fa2ba853b2eb7591911a03be8263e3c4d474ba2635ffcd2a97e",
       "executable": false
     },
     "src/barrow/agent-door/business.ts": {
@@ -1911,7 +1911,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "a876ff074935427b44d96f11aac736566fa4ccbf1fed9ce9e86dae343484781d",
+      "sha256": "26623dcd3212b43bc7184ff6980e46196d1c7494f9f4a0406fb0b091daa82541",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2111,7 +2111,7 @@
       "executable": false
     },
     "src/barrow/company-members.ts": {
-      "sha256": "4eb90591e45772413b7ca61c8f642ee8dfe96b26be37aa02395d261f92520ec2",
+      "sha256": "b080f0bd34bd9493e261f2eacc492f182dc81288ba85db66ddff4a209b605e30",
       "executable": false
     },
     "src/barrow/company-policy.ts": {
@@ -2284,6 +2284,14 @@
     },
     "src/barrow/image-archive.ts": {
       "sha256": "87f60729aa9536d41415e48af4bfaaace1e69184b1f6e7876f264aded182ab7a",
+      "executable": false
+    },
+    "src/barrow/imports/brandboom-customers.ts": {
+      "sha256": "4b18a37972e3d16e238574646e5a84bcf43915bae4b4b4e63c9c8be0772d31dd",
+      "executable": false
+    },
+    "src/barrow/imports/brandboom.ts": {
+      "sha256": "8bc6dc9a654fc098c5da18a9b081186a88dcebbc34c19d04e0861c91b40b1ed1",
       "executable": false
     },
     "src/barrow/imports/context.ts": {
@@ -2819,7 +2827,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "59830c6cb7e3a18a47cfc0180bc2d7d91df195163eb2dfb5555bbdf1506dd542",
+      "sha256": "11f9c28206557ce3fe286e411cba035e0aa4fe7520c61c8623bcfd23f829e898",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -2848,6 +2856,10 @@
     },
     "src/barrow/ui/approval-notices.tsx": {
       "sha256": "608000849189a8cc7353c0857218c47da54514d16c1d72572001d2d36b18a118",
+      "executable": false
+    },
+    "src/barrow/ui/brandboom-move-in.tsx": {
+      "sha256": "bb6bbe3b03c5e6a9e41527895ad52a98795ac862c31f6a8aac7170c54923cec0",
       "executable": false
     },
     "src/barrow/ui/bulk-confirmations.tsx": {
@@ -6146,6 +6158,10 @@
       "sha256": "606a329b5ce1b45233f711e18d5becddd1187fd6e27791806227a9c7d407d9c4",
       "executable": false
     },
+    "tests/api/move-brandboom.test.mjs": {
+      "sha256": "b013fd8519ee658c5228b552398b1db8b105f13ca458a9f2802ced0cdc86adc9",
+      "executable": false
+    },
     "tests/api/move-nuorder-companies.test.mjs": {
       "sha256": "13c8a16bdcbe359eb627c933b68269cf66e41ddf7da3a17c8db98d466d6a40fd",
       "executable": false
@@ -6376,6 +6392,10 @@
     },
     "tests/eastern-day.mjs": {
       "sha256": "3f0e9af06293856d3a0372e190576fd9d8e3ae1b14d70aff250f6f2fe9684522",
+      "executable": false
+    },
+    "tests/fixtures/brandboom/Customers.xls": {
+      "sha256": "bbd622d1b587444c930d9ef72876297ef9034c4f3f961eca0664ddd903ba8385",
       "executable": false
     },
     "tests/fixtures/catalog-search.mjs": {

@@ -42,6 +42,7 @@ import { SalesTerms } from './sales-terms'
 import { Orders } from './orders'
 import { MoveIn } from './move-in'
 import { WizCommerceMoveIn } from './wizcommerce'
+import { BrandboomMoveIn } from './brandboom-move-in'
 import { CutoverReview } from './cutover'
 import { CommercialAudit } from './commercial-audit'
 import { DataTools } from './data'
@@ -255,6 +256,7 @@ export function BarrowApp() {
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && companyAdmin && state.accounts.length > 0 && <Locations accounts={state.accounts} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && !supplier && finance && <ExportLinks supplier={false} />}
+          {activeTab === 'Move in' && supplier && state.actor.role === 'owner' && <BrandboomMoveIn reload={reload} />}
           {activeTab === 'Move in' && supplier && <>{state.actor.role==='owner'&&<><WizCommerceMoveIn reload={reload} /><CutoverReview /><DeltaCutoverReview /></>}<MoveIn reload={reload} />{legacySupplier&&<CatalogMaintenance />}</>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <StorefrontSettings value={branding} onSaved={reload}/>}
           {activeTab === 'Settings' && state.actor.role==='owner' && <><QboSettings accounts={state.accounts}/><XeroSettings accounts={state.accounts}/></>}
