@@ -215,6 +215,10 @@ export function BarrowApp() {
           {activeTab !== pad && <div className="br-page-title"><div><p className="br-eyebrow">{supplier ? 'Supplier workspace' : selected?.value.name ?? 'Your trade account'}</p><h1>{activeTab}</h1>{!supplier&&<CurrentRep reps={state.currentReps?.[accountId]}/>}</div>
             <span className={`br-chip br-connection${state.connection.configured ? ' br-connected' : ''}`}>{state.connection.configured ? 'Pier connected' : 'Pier connection required'}</span>
           </div>}
+          {activeTab === pad && !!state.settings.setupOffers?.length && <section className="br-card br-stack">
+            <h2>Offer notes from setup</h2>
+            <ul>{state.settings.setupOffers.map(name => <li key={name}>{name}</li>)}</ul>
+          </section>}
           {activeTab === pad && selected && <CreditBalance accountId={selected.id} version={state}/>}
           {activeTab === pad && !supplier && <CurrentRep reps={state.currentReps?.[accountId]}/>}
           {activeTab === pad && (selected

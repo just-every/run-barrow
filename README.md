@@ -18,6 +18,10 @@ Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -
 
 For a real owner installation, run `npx -y @runeditrun/rer install just-every/run-barrow`, then `rer setup --owner-email you@example.com` and `rer dev` from the checkout. Local review uses the private automatic sign-in link.
 
+An agent can also run `rer setup --answers FILE` with `OWNER_EMAIL` and the shared `company` object in a private JSON file. Use customer-facing text for `company.about` and an HTTPS wholesale website for `company.website`. After the owner claim, signed-out visitors land at `/apply` and can sign in or request a trade account when verification mail is configured. The supplier's Order pad shows the supplied `offers` names as staff notes. Staff review verified applications in Accounts. Supply commercial prices through approved accounts and inventory through Pier.
+
+The first run records the welcome and offer notes once in the installation's database and records an installer event in Audit. The setup fields and first content are written into the checkout for the installed app, so keep private catalogue data, credentials and personal details out of the company object.
+
 ## Public site and guides
 
 The separate run site is built with `rer build --site` into `dist/site`. It introduces Barrow at `/`, provides the install-and-run instructions at `/run`, and renders the [owner guides](docs/README.md) from repository Markdown at `/docs`. An installed checkout keeps the Lobby at `/`. Site publishing is disabled until the run-site gate sets `RUN_SITE_DEPLOY=true`.

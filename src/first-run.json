@@ -1,0 +1,7 @@
+{
+  "opens": "the trade application at /apply for visitors and the supplier workspace for signed-in staff",
+  "takes": {
+    "about": { "label": "public wholesale introduction" },
+    "offers": { "label": "staff offer notes (names only)" }
+  }
+}

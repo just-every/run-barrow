@@ -10,6 +10,9 @@ import { purgeUnverified } from './barrow/application-records'
 import { dispatchReports } from './barrow/report-delivery'
 import { dispatchQuoteMail } from './barrow/quote-mail'
 import { escalateApprovals } from './barrow/approval-escalation'
+import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/first-run'
+import firstRun from './first-run.json'
+import { applyFirstRun, tradeHome } from './barrow/first-run'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import { rejectedResponse } from './base/rejected-response'
@@ -36,7 +39,7 @@ function noTransform(response: Response): Response {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
-export default withDemo({
+const worker = {
   async scheduled(_event, env, execution) { execution.waitUntil((async()=>{await reconcileErasureJournal(runtimeBindings(env));await expireReplayCalls({options:{db:env.DB},now:Date.now});await purgeUnverified(runtimeBindings(env));await dispatchQuoteMail(runtimeBindings(env));await dispatchReports(runtimeBindings(env));await dispatchCampaigns(runtimeBindings(env));await escalateApprovals(runtimeBindings(env));await reconcilePaymentPromises(runtimeBindings(env));await dispatchWebhooks(runtimeBindings(env));await runStockSync(runtimeBindings(env))})()) },
   async fetch(request, env, execution) {
     const bindings = runtimeBindings(env)
@@ -55,8 +58,15 @@ export default withDemo({
     // Local dev serves the saved origin's data at its own port (RER_DEV_ORIGIN).
     const state = await setupStateResponse(request, runtimeBindings(env))
     if (state) return state
-    const lobby = await lobbyResponse(request, runtimeBindings(env), identity)
+    const home = await tradeHome(request, bindings)
+    if (home) return home
+    const lobby = await lobbyResponse(request, bindings, identity)
     if (lobby) return lobby
     return rejectedResponse(request, await dispatch(request, () => api.fetch(request, env, execution), async () => noTransform(await start.fetch(request))))
   },
-} satisfies ExportedHandler<Bindings>, { seed: seedDemo })
+} satisfies ExportedHandler<Bindings>
+
+export default withDemo(withFirstRun(worker, {
+  content: (firstRun as { content?: FirstRunContent }).content,
+  apply: applyFirstRun,
+}), { seed: seedDemo })

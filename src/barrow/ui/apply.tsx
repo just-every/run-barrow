@@ -1,3 +1,4 @@
+import branding from '../../branding.json'
 import { useEffect, useState, type FormEvent } from 'react'
 import { request, errorMessage } from './api'
 import { applicationFile } from './application-files'
@@ -21,7 +22,11 @@ export function TradeApplication() {
  }
  async function verify(){await act(async()=>{await request('/api/barrow/applications/verify',{id,code});setApplication(await request('/api/barrow/applications/mine'));setCode('')})}
  async function respond(action:string){await act(async()=>{setApplication(await request('/api/barrow/applications/respond',{action,revision:application.revision,...(file?{document:await applicationFile(file)}:{})}));setFile(null)})}
- return <div className="barrow"><header className="br-top"><a className="br-brand" href="/">Barrow</a><a href="/signin">Buyer sign in</a></header><main className="br-main br-stack"><div className="br-page-title"><div><p className="br-eyebrow">Trade relationships</p><h1>Trade application</h1></div></div>
+ const welcome = config?.welcome
+ return <div className="barrow"><header className="br-top"><a className="br-brand" href="/">{welcome?.name ?? branding.name}</a><a href="/signin?returnTo=%2Fapp">Buyer sign in</a></header><main className="br-main br-stack"><div className="br-page-title"><div><p className="br-eyebrow">Trade relationships</p><h1>Trade application</h1>
+  {welcome?.about && <p>{welcome.about}</p>}
+  {welcome?.website && <p><a href={welcome.website} rel="noreferrer">Wholesale website</a></p>}
+ </div></div>
   {error&&<Notice error>{error}</Notice>}{message&&<Notice>{message}</Notice>}
   {application?<section className="br-card br-stack" aria-label="Your application"><h2>{application.value.name}</h2><p><strong>Status: {application.state}</strong></p><p>Application {application.id} · Updated {application.updatedAt}</p>
    {application.state==='approved'&&<p>Invitation requested to {application.value.email}. Use the invitation email to sign in; this application session gives no price access.</p>}
@@ -39,7 +44,7 @@ export function TradeApplication() {
     <fieldset className="br-stack"><legend>Requested locations</legend><p>Format checked (state code, ZIP format and range); not verified with USPS or a carrier.</p>{locations.map((location,index)=><div key={index} className="br-stack"><h3>Location {index+1}</h3>{Object.entries(location).map(([key,value])=><label key={key}>{({name:'Location name',line1:'Address line 1',city:'City',state:'US state',zip:'ZIP code'} as any)[key]}<input required value={value} onChange={e=>setLocations(rows=>rows.map((v,i)=>i===index?{...v,[key]:e.target.value}:v))}/></label>)}{locations.length>1&&<button type="button" className="br-secondary" onClick={()=>setLocations(rows=>rows.filter((_,i)=>i!==index))}>Remove location {index+1}</button>}</div>)}<button type="button" className="br-secondary" disabled={locations.length>=20} onClick={()=>setLocations(rows=>[...rows,emptyLocation()])}>Add requested location</button></fieldset>
     <label>Resale certificates (up to 5 PDF, PNG or JPEG files, each at most 1 MB)<input type="file" name="documents" multiple accept="application/pdf,image/png,image/jpeg" aria-describedby="application-document-quarantine"/></label><p id="application-document-quarantine">{config.documents.reason}</p>
     <div hidden aria-hidden="true"><label>Leave this empty<input name="website" tabIndex={-1} autoComplete="off"/></label></div><label><input type="checkbox" name="consent" required/>Your details and documents go only to the supplier to review this trade application and contact you about it.</label><p>Spam checks apply.</p>{config.captchaSiteKey&&<div className="cf-turnstile" data-sitekey={config.captchaSiteKey}/>}<button disabled={busy}>Submit and request verification code</button>
-   </form>:<Notice>Applications are closed: verification mail is not configured.</Notice>}
+   </form>:config && <Notice>Applications are closed: verification mail is not configured.</Notice>}
   </>}
  </main></div>
 }

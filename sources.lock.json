@@ -703,7 +703,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "4606f53640a23704f85ae9eede9eec657470bf87ff551dc34c018e5131ff74a4",
+      "sha256": "45b7f5fa72f3017c046d7cbea54e0bf496d7db68e3a671136a010f2af6a061cd",
       "executable": false
     },
     "packaging.json": {
@@ -711,7 +711,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "34136ef9ddc975210867b0cbece9379358f676db753dd2fdeb6f62d29e277a5d",
+      "sha256": "e6ff7c173fc03362adbb811aeec66fdb8f70acf9a5ca741b9832d2a2ae5539b8",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -967,7 +967,7 @@
       "executable": false
     },
     "README.md": {
-      "sha256": "0d6b31311f116bb94a7bb6fd6a511c1451c5e4b6eb60493b619467937bebcba8",
+      "sha256": "6f5860df6c93082bfd68369d6b3b8cef3ae3ebb0fc848ab7eb62722a84fee708",
       "executable": false
     },
     "release-history/0.1.0.json": {
@@ -1743,7 +1743,7 @@
       "executable": false
     },
     "scripts/installer/local.mjs": {
-      "sha256": "6f1e98936b9a4d8613aa19e9340fa293f866d6c1a6039cba0c2d6fe35a64f06b",
+      "sha256": "1a72ced0508d6f1365d4b38bf7d54a077a3238bcb527b21ddefa8861f045d502",
       "executable": false
     },
     "scripts/installer/seed.mjs": {
@@ -1903,7 +1903,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "65fb39963c5b4b7d1d1d62cb76512fc41e57e0e636f01694d714776501881963",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -1951,7 +1951,7 @@
       "executable": false
     },
     "src/barrow/applications.ts": {
-      "sha256": "ad7ae5876711689307c22c81180ec25fa8e12e744b826c494f4fdb31f7adf72f",
+      "sha256": "707adae9b7534ef7f4e2b31eacfd1030296e5f51eae513c56620071973555817",
       "executable": false
     },
     "src/barrow/approval-escalation.ts": {
@@ -2254,6 +2254,10 @@
       "sha256": "ea500989feab63a435ddb4f9a76be9ae321d617cfaf6d176a473abd3bc2b6a42",
       "executable": false
     },
+    "src/barrow/first-run.ts": {
+      "sha256": "bd04576359900da3c70101494773dfa6671bac4e883f374f4bc0322ded9ee786",
+      "executable": false
+    },
     "src/barrow/followup-sources.ts": {
       "sha256": "856fdeee8173d35e270703a75b65f99dafba45415c0a39bc64a7e24c337e5a25",
       "executable": false
@@ -2515,7 +2519,7 @@
       "executable": false
     },
     "src/barrow/portability-policy.mjs": {
-      "sha256": "2e2737fd08416c30326aa03e5d22cf1d9bdbe5e9a4ca4cc2930687379a600ce5",
+      "sha256": "3a99720acd234c11e896fbfe5faf4d0c73466ecbff44e244f358ef7dd0cc7697",
       "executable": false
     },
     "src/barrow/prebook-intake.ts": {
@@ -2803,7 +2807,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "10b0a5f8c54ae0863054aad84490bbc66628078e32a638f45e0d4a1461d8e312",
+      "sha256": "5091ae3725d9dc028f6f6918c856c31be4a9fa9dcd74d6d176314d738d87d56a",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -2827,7 +2831,7 @@
       "executable": false
     },
     "src/barrow/ui/apply.tsx": {
-      "sha256": "1e362f5469d5ffbc52bd45a5ef94df53cd9899c7bf4ef9b2e3935202d92a6613",
+      "sha256": "19e1ea78359dd6aa4a7a1566780e0dcff5d941a6479f8743c61362f4bcfca5c4",
       "executable": false
     },
     "src/barrow/ui/approval-notices.tsx": {
@@ -3187,7 +3191,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "aa9b55e5c4c9b0c3eb04300e548ae56475fb96423afa9c3442e177e82c8d4f93",
+      "sha256": "dca04e8d833211acfd49930c2539ce7d482b8abeaf234cf67f84615dd9e08b8c",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -3400,6 +3404,10 @@
     },
     "src/family/wholesale/README.md": {
       "sha256": "84abac66e4a87409fe44223296a73279af8284cc6921e072ad751f1b8927e4c8",
+      "executable": false
+    },
+    "src/first-run.json": {
+      "sha256": "2cbaa1eb10070244946cacf814e71e07ab282066b0c0d737bd0a64f5e15c2470",
       "executable": false
     },
     "src/foundation/runtime/actor.ts": {
@@ -5791,7 +5799,7 @@
       "executable": false
     },
     "src/routes/apply.tsx": {
-      "sha256": "01bb93b6a9a6a95c73ed589b153af2a3fa45a1533911bd9fe8418fbcb513d8bc",
+      "sha256": "0dd9b8bd390fba302ecdfa578dc0349c46d26cf7b35c09bf61c5c34c2f5f96cf",
       "executable": false
     },
     "src/routeTree.gen.ts": {
@@ -5803,7 +5811,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "149949fdbbc70094148126d0e8b5471e49fdf423fc71b3dec0a96116f22a16d2",
+      "sha256": "fdf2e2eb069e15600f6db204646c83a004891f2aedb90d93e1c8f090ebe9db43",
       "executable": false
     },
     "src/site/docs/content.ts": {
