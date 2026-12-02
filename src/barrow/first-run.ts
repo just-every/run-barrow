@@ -41,8 +41,8 @@ async function tradeWelcome(db: D1Database): Promise<TradeWelcome | null> {
 export async function publicTradeWelcome(db: D1Database) {
  const welcome = await tradeWelcome(db)
  if (!welcome || !await baseOwnerClaim(db)) return undefined
- const storefront = await storefrontBranding(db)
- return { name: storefront.displayName, about: welcome.about, website: storefront.supportUrl || welcome.website }
+ const { displayName } = await storefrontBranding(db)
+ return { name: displayName, about: welcome.about, website: welcome.website }
 }
 
 export async function firstOfferNames(db: D1Database) {
