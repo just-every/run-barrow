@@ -6903,7 +6903,7 @@
       "executable": false
     },
     "tests/journeys/storefront-branding.test.mjs": {
-      "sha256": "919a48fc9c1fce3ead1ad372e336ceb155bb4ae484298e8e95e63d8052fdcd8f",
+      "sha256": "b944fe97b9b665e7d51981755f065b0cbc3a454b2c9569ebd5cb3c9631196e2f",
       "executable": false
     },
     "tests/journeys/territories.test.mjs": {

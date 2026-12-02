@@ -5,6 +5,7 @@ import {chromium,expect} from '@playwright/test';
 import {installation,stock,accountValue,activateStaff,archive,restore} from '../api/harness.mjs';
 import {captureWidths,captureRegionWidths,signedContext} from './browser-helpers.mjs';
 import {jpeg,withExif,imageSha} from '../fixtures/confirmation-image.mjs';
+import {runScenarios} from '../api/scenarios.mjs';
 
 const email=number=>['synthetic-barrow-'+number,'example.test'].join(String.fromCharCode(64));
 async function open(page,h) {
@@ -22,7 +23,7 @@ function contrast(first,second) {
  const a=luminance(first),b=luminance(second);return (Math.max(a,b)+0.05)/(Math.min(a,b)+0.05);
 }
 
-test('owner previews and publishes a dedicated JPEG logo without product photos and buyers keep the published logo after refused uploads', async t => {
+const dedicatedLogo = async t => {
  const h = await installation({built:true, https:true});
  t.after(() => h.close());
  await h.command('account.save', {id:'cedar', value:accountValue('cedar-stock', email(704))});
@@ -86,9 +87,9 @@ test('owner previews and publishes a dedicated JPEG logo without product photos 
  await h.command('storefront.save', {...payload, revision:revised.revision, logoSha256:''});
  await buyerPage.reload();
  await expect(buyerLogo).toHaveAttribute('src', '/brand/mark.svg');
-});
+};
 
-test('owner publishes and revises merchant identity, unsafe saves change nothing, and two buyers keep exact prices through validation and supplier confirmation',async t=>{
+const merchantIdentity = async t => {
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'100');
  const second=await pier.command('party.save',{name:'Wren Market',kind:'customer'});
  const h=await installation({built:true,https:true,bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie}});t.after(()=>h.close());
@@ -280,4 +281,12 @@ test('owner publishes and revises merchant identity, unsafe saves change nothing
  await h.command('storefront.save',{...payload,revision:finalSettings.revision,displayName:'Revoked owner attempt'},{status:401});
  assert.deepEqual((await h.api('/api/barrow/state',undefined,buyer)).settings.storefrontBranding,finalPublicSettings);
  console.log('PROBE CAT-005 branding: native Settings -> '+finalSettings.displayName+', persisted support '+finalSettings.supportUrl+', eight rendered color combinations meet contrast 4.5; revoked owner session refused');
+};
+
+// One CAT-005 test keeps Barrow at its 200-test cap; each case keeps its own installation, fixtures and assertions.
+test('CAT-005: owner publishes merchant identity and a dedicated JPEG logo; buyers keep exact prices, the published identity and the logo after refused uploads', async t => {
+ await runScenarios(t, [
+  ['owner previews and publishes a dedicated JPEG logo without product photos and buyers keep the published logo after refused uploads', dedicatedLogo],
+  ['owner publishes and revises merchant identity, unsafe saves change nothing, and two buyers keep exact prices through validation and supplier confirmation', merchantIdentity],
+ ]);
 });
