@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, stock, accountValue } from './harness.mjs';
@@ -125,7 +126,7 @@ test('unsafe active or embedded documents are refused; public application docume
  for(const content of [...dangers,'%PDF-1.4 synthetic-barrow-216'])assert.equal(evidence.includes(content),false);
 });
 
-test('all Barrow API doors enforce an atomic per-IP fixed-window limit without retaining addresses or request bodies', async t=>{
+async function verifyApiRateLimit(t) {
  const h=await installation({https:true});t.after(()=>h.close());const ip='192.0.2.44';
  const first=await h.request('/api/barrow/state',{headers:{'CF-Connecting-IP':ip}});assert.equal(first.status,200);
  // Represent the preceding requests in this same fixed window, then exercise the boundary concurrently through unrelated public doors.
@@ -157,9 +158,9 @@ test('all Barrow API doors enforce an atomic per-IP fixed-window limit without r
  assert.equal((await firstPage.reload()).status(),429);
  assert.equal((await secondPage.reload()).status(),200);
  assert.equal((await h.request('/api/barrow/state',{headers:{'CF-Connecting-IP':ip}})).status,200);
-});
+}
 
-test('the five-per-hour trade application limit holds when one address submits many applications at once', async t=>{
+async function verifyApplicationRateLimit(t) {
  const h=await installation();t.after(()=>h.close());const ip='192.0.2.46';
  const form=await h.api('/api/barrow/applications/form',undefined,{as:''});await new Promise(resolve=>setTimeout(resolve,3050));
  const input={name:'Synthetic applicant',noEin:true,contactName:'Synthetic buyer',email:'synthetic-barrow-230@example.test',phone:'803 555 0101',annualVolumeUsd:1000,locations:[{name:'Store',line1:'101 Main Street',city:'Columbia',state:'SC',zip:'29201'}],consent:true,formToken:form.formToken};
@@ -170,4 +171,11 @@ test('the five-per-hour trade application limit holds when one address submits m
  assert.equal(h.mail.requests.filter(row=>row.message.subject==='Verify your trade application').length,5);
  const refused=await submit();assert.equal(refused.status,429);assert.equal((await refused.json()).error.code,'SPAM_CHECK');
  assert.equal((await h.request('/api/barrow/applications',{method:'POST',as:'',headers:{'CF-Connecting-IP':'192.0.2.47'},body:input})).status,200);
-});
+}
+
+test("API and trade application limits remain atomic without retaining private request data", async t => {
+ await runScenarios(t, [
+  ["all Barrow API doors enforce an atomic per-IP fixed-window limit without retaining addresses or request bodies", verifyApiRateLimit],
+  ["the five-per-hour trade application limit holds when one address submits many applications at once", verifyApplicationRateLimit],
+ ])
+})

@@ -18,7 +18,8 @@ function GrantHistory({ grant, busy, revoke }: { grant: Grant; busy: boolean; re
       <div><dt style={{whiteSpace:'normal'}}>Contacts used / limit</dt><dd>{grant.spentContacts} / {grant.contactLimit}</dd></div>
       <div><dt style={{whiteSpace:'normal'}}>Expires</dt><dd>{expires(grant.expiresAt)}</dd></div>
     </dl>
-    <p>Allowed replacements: {grant.allowedSubstitutes.map(scope => `${scope.fromSku} → ${scope.skus.join(', ')}`).join('; ')}.</p>
+    {!!grant.allowedSubstitutes.length && <p>Allowed replacements: {grant.allowedSubstitutes.map(scope => `${scope.fromSku} → ${scope.skus.join(', ')}`).join(' · ')}.</p>}
+    {grant.creditReview && <p>Permits credit-hold review drafts.</p>}
     <details className="br-details"><summary>Grant history</summary>
       <p>ID: {grant.id} · revision: {grant.revision} · account revision: {grant.accountRevision}</p>
       <p>Authorized by: {grant.authorizerId} · authority version {grant.authorizerVersion}.</p>
@@ -38,17 +39,20 @@ function GrantHistory({ grant, busy, revoke }: { grant: Grant; busy: boolean; re
 export function ProposalGrant({ accountId }: { accountId: string }) {
   const [cost, setCost] = useState(''), [contacts, setContacts] = useState('')
   const [fromSku, setFromSku] = useState(''), [substitutes, setSubstitutes] = useState(''), [reason, setReason] = useState('')
+  const [creditReview, setCreditReview] = useState(false)
   const [consent, setConsent] = useState(false), [credential, setCredential] = useState<Credential | null>(null)
   const [grants, setGrants] = useState<Grant[] | null>(null), [reload, setReload] = useState(0)
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('')
   const lock = useRef(false), selectedAccount = useRef(accountId)
   selectedAccount.current = accountId
   const skus = [...new Set(substitutes.split(',').map(sku => sku.trim()).filter(Boolean))]
-  const valid = Boolean(accountId && fromSku.trim() && skus.length && wholeNonnegative(cost) && wholeNonnegative(contacts) && reason.trim() && consent)
+  const hasReplacements = !!fromSku.trim() && skus.length > 0
+  const validReplacements = hasReplacements || (!fromSku.trim() && !skus.length && creditReview)
+  const valid = Boolean(accountId && validReplacements && wholeNonnegative(cost) && wholeNonnegative(contacts) && reason.trim() && consent)
 
-  useEffect(() => { setConsent(false) }, [accountId, cost, contacts, fromSku, substitutes])
+  useEffect(() => { setConsent(false) }, [accountId, cost, contacts, fromSku, substitutes, creditReview])
   useEffect(() => {
-    setCredential(null); setNotice(''); setError(''); setCost(''); setContacts(''); setFromSku(''); setSubstitutes(''); setReason('')
+    setCredential(null); setNotice(''); setError(''); setCost(''); setContacts(''); setFromSku(''); setSubstitutes(''); setReason(''); setCreditReview(false)
   }, [accountId])
   useEffect(() => {
     let current = true
@@ -69,7 +73,7 @@ export function ProposalGrant({ accountId }: { accountId: string }) {
     try {
       const result = await request<Credential>('/api/barrow/proposal-grants', {
         accountId: target, costLimitCents: Number(cost), contactLimit: Number(contacts),
-        approvedSubstitutes: [{ fromSku: fromSku.trim(), skus }], consent: true, reason: reason.trim(),
+        approvedSubstitutes: hasReplacements ? [{ fromSku: fromSku.trim(), skus }] : [], creditReview, consent: true, reason: reason.trim(),
       })
       if (selectedAccount.current === target) { setCredential(result); setConsent(false); setReload(value => value + 1) }
     } catch (cause) { if (selectedAccount.current === target) setError(errorMessage(cause)) }
@@ -88,8 +92,7 @@ export function ProposalGrant({ accountId }: { accountId: string }) {
   }
 
   return <section className="br-card br-stack" aria-label="External agent proposal grants">
-    <h3>Let an external agent propose replacements</h3>
-    <p>Choose one account and its allowed substitute SKUs. This credential permits proposal submission only. A signed-in manager reviews each exact basket before offering it; buyer acceptance and separate human execution are required.</p>
+    <p>Choose one account and authorize replacement proposals, finance review drafts, or both. People review and decide on each proposal.</p>
     <p className="br-quiet-text">Barrow makes no model calls and spends zero on model inference. External agents report their own costs. The reported-cost cap controls proposal admission in Barrow; it cannot control inference purchased independently by an external agent. Three contact allowances are reserved before an offer, including its potential confirmation emails; unused allowances are not refunded.</p>
     {!accountId && <p>Choose a trade account to review or create its proposal grants.</p>}
     {error && <Notice error>{error}</Notice>}{notice && <Notice>{notice}</Notice>}
@@ -98,13 +101,14 @@ export function ProposalGrant({ accountId }: { accountId: string }) {
         <legend>Account-scoped proposal permission</legend>
         <p style={{ overflowWrap: 'anywhere' }}>Account: {accountId || 'none selected'}</p>
         <div className="br-form-grid">
-          <label>Original SKU<input required maxLength={160} value={fromSku} onChange={event => setFromSku(event.target.value)} /></label>
-          <label>Allowed replacement SKUs, separated by commas<input required value={substitutes} onChange={event => setSubstitutes(event.target.value)} /></label>
+          <label>Original SKU<input required={!creditReview || !!skus.length} maxLength={160} value={fromSku} onChange={event => setFromSku(event.target.value)} /></label>
+          <label>Allowed replacement SKUs, separated by commas<input required={!creditReview || !!fromSku.trim()} value={substitutes} onChange={event => setSubstitutes(event.target.value)} /></label>
           <label>Reported external cost limit (USD cents)<input required type="number" min="0" step="1" inputMode="numeric" value={cost} onChange={event => setCost(event.target.value)} /></label>
           <label>Buyer contact limit<input required type="number" min="0" step="1" inputMode="numeric" value={contacts} onChange={event => setContacts(event.target.value)} /></label>
         </div>
+        <label><input type="checkbox" checked={creditReview} onChange={event => setCreditReview(event.target.checked)} />Allow the agent to read this account’s credit evidence and draft finance reviews</label>
         <label>Owner’s reason for granting this permission<textarea required maxLength={1000} value={reason} onChange={event => setReason(event.target.value)} /></label>
-        <label><input type="checkbox" style={{width:20,minHeight:20,verticalAlign:"middle",marginRight:8}} checked={consent} onChange={event => setConsent(event.target.checked)} />I authorize external proposal submission for account {accountId || '(choose an account)'}, only {fromSku.trim() || '(original SKU)'} → {skus.join(', ') || '(replacement SKUs)'}, with a reported external cost cap of {wholeNonnegative(cost) ? money(Number(cost)) : '(set a cap)'} and {wholeNonnegative(contacts) ? contacts : '(set a limit)'} buyer contacts. Offers and execution remain separately reviewed human actions.</label>
+        <label><input type="checkbox" style={{width:20,minHeight:20,verticalAlign:"middle",marginRight:8}} checked={consent} onChange={event => setConsent(event.target.checked)} />I authorize external proposal submission for account {accountId || '(choose an account)'}{hasReplacements ? `, replacements ${fromSku.trim()} → ${skus.join(', ')}` : ''}{creditReview ? ', credit-hold review drafts' : ''}, with a reported external cost cap of {wholeNonnegative(cost) ? money(Number(cost)) : '(set a cap)'} and {wholeNonnegative(contacts) ? contacts : '(set a limit)'} buyer contacts. People approve offers, execution and credit releases.</label>
         <div className="br-actions"><button disabled={!valid || busy}>Create private proposal credential</button></div>
       </fieldset>
     </form>

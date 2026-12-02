@@ -14,12 +14,13 @@ export default async function({request,origin,email,claim,token,fixtures,reviewe
   return response.json()
  }
  await command('account.save',{id:'juniper',value:{name:'Juniper Market',email:'synthetic-buyer@example.com',pierCustomerId:'juniper',termsDays:30,minimumCents:0,currency:'USD',prices:[{sku:'LINEN',unitCents:2400,minQty:1,units:[{code:'case',baseQuantity:'6',unitCents:13900,packContents:'Six runners'}]},{sku:'HEMP',unitCents:2500,minQty:1}]}})
+ await command('credit-policy.save',{accountId:'juniper',revision:null,currency:'USD',limitCents:4800,termsDays:30,reason:'Review exposure above the first wholesale invoice.'})
  await command('list.save',{accountId:'juniper',name:'Replenishment',shared:true,lines:[{sku:'LINEN',quantity:'2'}]})
  const prepared=await command('order.prepare',{accountId:'juniper',lines:[{sku:'LINEN',quantity:2}]})
  const original=prepared.result??prepared
  await command('order.submit',{orderId:original.id})
  await command('order.approve',{orderId:original.id})
- const grant=await request(origin+'/api/barrow/proposal-grants',{method:'POST',headers,body:JSON.stringify({accountId:'juniper',costLimitCents:0,contactLimit:3,approvedSubstitutes:[{fromSku:'LINEN',skus:['HEMP']}],consent:true,reason:'Owner authorized draft alternatives; no automatic stock or contact effects.'})})
+ const grant=await request(origin+'/api/barrow/proposal-grants',{method:'POST',headers,body:JSON.stringify({accountId:'juniper',costLimitCents:0,contactLimit:3,approvedSubstitutes:[{fromSku:'LINEN',skus:['HEMP']}],creditReview:true,consent:true,reason:'Owner authorized draft alternatives and finance reviews.'})})
  if(!grant.ok)throw new Error('Native proposal scope setup failed')
  await grant.body?.cancel()
  return bootstrap

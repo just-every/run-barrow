@@ -21,7 +21,7 @@ export function staffTaskAllowed(actor:Actor,task:{accountId:string;kind:string;
  if(!staffAccountAllowed(grant,task.accountId))return false
  if(task.kind==='fulfillment'&&grant.warehouses!=='all')return false
  if(task.kind==='tracking'&&grant.warehouses!=='all'&&(!task.warehouses?.length||task.warehouses.some(w=>!grant.warehouses.includes(w))))return false
- if(task.kind==='payment-promise')return grant.role==='finance'
+ if(task.kind==='payment-promise'||task.kind==='invoice-reminder')return grant.role==='finance'
  return selling.includes(grant.role)||grant.role==='operations'&&['fulfillment','tracking','delivery','return','approval'].includes(task.kind)||grant.role==='finance'&&['payment','card-payment','reconciliation','credit','refund'].includes(task.kind)
 }
 async function denied(env:Bindings,actor:Actor,source:string):Promise<never> {
@@ -33,6 +33,8 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  if(!actor.staff)return
  const relative=path.slice('/api/barrow/'.length),role=actor.staff.role
  if(relative==='commands')return
+ if(relative==='rep-offline/check'&&method==='POST')return // The leaf binds the receipt to the current person, including after a role change.
+ if(role==='rep'&&relative==='rep-offline'&&method==='GET')return
  if(relative==='catalog-media'||relative.startsWith('catalog-media/'))return // Leaf admission checks explicit catalog entitlement and audits refusals.
  if (relative === 'applications' || relative.startsWith('applications/')) {
   if (method === 'GET' && applicationAccess(actor) && (relative === 'applications' || /^applications\/[^/]+\/documents\/[^/]+$/.test(relative))) return
@@ -48,24 +50,32 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
  if(method==='GET'&&/^reports\/(sales|finance|quotes|fulfillment|commissions|rep-performance)(\.csv)?$/.test(relative))return // report computes whole-filter entitlement before reading
  if(method==='GET'&&relative==='commissions'&&role==='sales-manager'&&actor.staff.accounts==='all')return
  if(method==='GET'&&relative==='price-book.csv'&&role==='sales-manager')return
+ if(relative==='orders/style-impact') {
+  if(method==='GET'&&role==='sales-manager'&&actor.staff.warehouses==='all')return
+  return denied(env,actor,path)
+ }
  if(method==='GET'&&/^orders\/[-a-zA-Z0-9_]+\/agent-proposals$/.test(relative)&&role==='sales-manager')return
  if(method==='GET'&&(relative.startsWith('qbo/observations/')||relative.startsWith('xero/observations/'))&&role==='finance')return
- if(method==='GET'&&relative==='payment-promises'&&role==='finance')return
+ if(method==='GET'&&['payment-promises','invoice-reminder-contacts'].includes(relative)&&role==='finance')return
  if(method==='GET'&&(relative==='order-notice-preferences'||relative==='order-notices'||/^order-notices\/[-a-zA-Z0-9_]+\/source$/.test(relative))&&role!=='analyst')return
  if(role==='analyst')return denied(env,actor,path)
  if(method==='GET'&&(['accounts','orders/history','orders/search','followups'].includes(relative)||/^accounts\/by-id\/[^/]+$/.test(relative)))return
+ if(method==='GET'&&/^order-release-groups\/[a-f0-9]{64}$/.test(relative))return
  if(method==='GET'&&/^orders\/[-A-Za-z0-9_]+(?:\/(tracking|followthrough|timeline|document|terms-signature|confirmations(?:\/[1-9]\d*\.(csv|pdf))?))?$/.test(relative))return
+ if(method==='GET'&&/^orders\/[-A-Za-z0-9_]+\/return-claims$/.test(relative)&&role==='finance')return
  if(method==='POST'&&['confirmations/selection','confirmations/export.csv'].includes(relative))return
  if(method==='GET'&&/^payments(?:\/[-a-zA-Z0-9_]+)?$/.test(relative)&&(role==='finance'||selling.includes(role)))return
  if(method==='GET'&&/^(?:credits|refunds)(?:\/[-a-zA-Z0-9_]+)?$/.test(relative)&&role==='finance')return
  if(method==='GET'&&relative==='account-credit'&&(role==='finance'||selling.includes(role)))return
  if(method==='GET'&&relative==='saved-cards'&&role==='finance')return
  if(method==='GET'&&relative==='locations')return
+ if(method==='GET'&&relative==='show-assortment'&&selling.includes(role))return
  if(method==='GET'&&relative==='visits'&&(selling.includes(role)||role==='operations'))return // REP-005: scoped per account by the read itself
  if(method==='GET'&&relative==='sales-terms')return
  if(selling.includes(role)&&method==='GET'&&/^statements\/[-a-zA-Z0-9._:]+?(?:\.(csv|pdf))?$/.test(relative))return // REP-001: balances of accounts held today; account() scopes the read
  if(method==='GET'&&/^sales-terms\/[^/]+\/[1-9]\d*\/document$/.test(relative))return
  if(method==='GET'&&(/^(invoices|statements)\//.test(relative)||/^export(?:\.json|\/[^/]+\.csv)$/.test(relative))&&(role==='finance'||selling.includes(role)&&relative==='export/followups.csv'))return
+ if(selling.includes(role)&&['GET','HEAD'].includes(method)&&/^line-sheets\/[a-f0-9-]+\/media\/\d{1,2}\/(image|video)$/.test(relative))return
  if(selling.includes(role)&&method==='GET'&&(relative==='campaigns'||/^campaigns\/[a-f0-9-]+$/.test(relative)||relative==='line-sheets'||/^line-sheets\/[a-f0-9-]+(\.(pdf|csv))?$/.test(relative)||relative==='catalogue'||relative==='buying-profiles'||relative==='lists'||relative==='rep-assignments'||/^quotes(?:\/|$)/.test(relative)||relative==='shipping/options'||relative==='confirmation-layouts'||relative==='accounts/duplicates'))return
  return denied(env,actor,path)
 }
@@ -73,23 +83,25 @@ export async function staffRequestGate(env:Bindings,actor:Actor,path:string,meth
 const commandRoles:Record<string,string[]>={
  'order-notice.preferences':['sales-manager','rep','operations','finance'],'order-notice.read':['sales-manager','rep','operations','finance'],
  'promise.record':['finance'],'promise.revise':['finance'],'promise.withdraw':['finance'],'promise.resolve':['finance'],'promise.pause':['finance'],'promise.refresh':['finance'],
+ 'invoice-reminder.schedule':['finance'],
  'segment.save':selling,'campaign.save':selling,'campaign.test':selling,'campaign.schedule':selling,'campaign.send':selling,
  'credit-policy.request':selling,'credit-policy.save':['finance'],'credit-policy.hold':['finance'],'credit-policy.release':['finance'],
  'credit.issue':['finance'],'credit.apply':['finance'],'card.allocate':['finance'],'refund.request':['finance'],'refund.refresh':['finance'],
+ 'invoice.send':['finance'],
  'proposal.offer':['sales-manager'],'proposal.execute':['sales-manager'],'proposal.withdraw':['sales-manager'],
  'price-book.import':['sales-manager'],'sheet.publish':['sales-manager'],'sheet.revoke':['sales-manager'],
  'account.save':['sales-manager'], 'terms.assign':['sales-manager'], 'terms.publish':['sales-manager'], 'commission.settings':['sales-manager'],
  'order.sellthrough-contact':selling,
- 'order.prepare':selling,'order.reorder':selling,'order.reorder-preview':selling,'order.submit':selling,'order.attach':selling,
+ 'order.prepare':selling,'order.sync-draft':selling,'order.reorder':selling,'order.reorder-preview':selling,'order.submit':selling,'order.attach':selling,
  'sheet.view':selling,'sheet.preview':selling,
  'cart.preview':selling,'cart.form':selling,'list.save':selling,'list.duplicate':selling,'list.delete':selling,
  'quote.request':selling,'quote.propose':selling,'quote.approve':['sales-manager'],'quote.message':selling,'quote.read':selling,
  'shipping.select':selling,'shipping.quote':['sales-manager'],
- 'prebook.release':operating,'prebook.delay':operating,'tracking.bind':operating,'tracking.refresh':operating,'tracking.dispute':['sales-manager','rep','operations'],'order.approve':operating,'order.refresh':operating,'order.cancel':operating,'order.stock-exception':['sales-manager'],
+ 'prebook.release':operating,'prebook.delay':operating,'tracking.bind':operating,'tracking.refresh':operating,'tracking.dispute':['sales-manager','rep','operations'],'order.approve':operating,'order.refresh':operating,'order.cancel':operating,'order.cancel-decide':operating,'order.stock-exception':['sales-manager'],
  'substitution.preview':['sales-manager'],'substitution.propose':['sales-manager'],'substitution.execute':operating,
  'location.save':['sales-manager'],'location.archive':['sales-manager'],
  'rep.assign':['sales-manager'],'rep.cover':['sales-manager'],'rep.end':['sales-manager'],'rep.transfer':['sales-manager'],
- 'visit.schedule':selling,'visit.record':selling,'visit.samples':selling,'visit.basket':selling,'visit.handoff':operating,
+ 'visit.prospect':selling,'visit.schedule':selling,'visit.record':selling,'visit.samples':selling,'visit.basket':selling,'visit.handoff':operating,
  'followup.plan':selling,'followup.decide':selling,'followup.send':selling,
  'followup.refresh':['sales-manager','rep','operations','finance'],'followup.update':['sales-manager','rep','operations','finance'],
  'report.remove-recipient':['sales-manager','rep','operations','finance','analyst'],
@@ -98,13 +110,17 @@ const commandRoles:Record<string,string[]>={
 export async function staffCommandGate(env:Bindings,actor:Actor,type:string,p:any) {
  if(!actor.staff)return
  const grant=actor.staff
+ if(type==='order.release-approve') {
+  if(commandRoles['order.approve'].includes(grant.role)&&grant.warehouses==='all')return
+  return denied(env,actor,type)
+ }
  if(type.startsWith('application.')) {
   if(applicationAccess(actor)==='review' && ['application.request-information','application.approve','application.decline'].includes(type)) return
   return denied(env,actor,type)
  }
  if(!commandRoles[type]?.includes(grant.role))return denied(env,actor,type)
  if(['terms.publish','commission.settings','rep.assign','rep.cover','rep.end','rep.transfer'].includes(type)&&grant.accounts!=='all')return denied(env,actor,type)
- if(['prebook.release','prebook.delay','order.approve','order.refresh','order.cancel','substitution.execute','visit.handoff'].includes(type)&&grant.warehouses!=='all')return denied(env,actor,type) // current Pier door may allocate across warehouses
+ if(['prebook.release','prebook.delay','order.approve','order.refresh','order.cancel','order.cancel-decide','substitution.execute','visit.handoff'].includes(type)&&grant.warehouses!=='all')return denied(env,actor,type) // current Pier door may allocate across warehouses
  let accountId=typeof p.accountId==='string'?p.accountId:undefined
  for(const [key,table] of [['orderId','bw_orders'],['creditId','bw_credit_notes'],['refundId','bw_credit_refunds'],['paymentId','bw_card_payments'],['quoteId','bw_quotes'],['listId','bw_lists'],['sheetId','bw_line_sheets'],['id','bw_followups']] as const){
   if(typeof p[key]!=='string'||key==='id'&&!type.startsWith('followup.'))continue

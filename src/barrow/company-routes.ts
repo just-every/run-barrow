@@ -64,9 +64,11 @@ export function selectRule(policy: RoutePolicy, shipToId: string | undefined, to
   .sort((a, b) => b.aboveCents - a.aboveCents || Number(Array.isArray(b.locations)) - Number(Array.isArray(a.locations)) || (a.id < b.id ? -1 : 1))[0]
 }
 /** The route a company-approval request starts with, frozen on the order; null keeps ACC-002's single approver. */
-export async function startRoute(db: D1Database, order: Pick<Order, 'accountId' | 'totalCents' | 'shipTo'>, at: string): Promise<OrderRoute | null> {
+export async function startRoute(db: D1Database, order: Pick<Order, 'accountId' | 'totalCents' | 'shipTo'>, at: string) {
  const { policy, revision } = await currentPolicy(db, order.accountId), rule = selectRule(policy, order.shipTo?.id, order.totalCents)
- return rule ? { policyRevision: revision!, ruleId: rule.id, name: rule.name, steps: rule.steps, decided: [], stepRequestedAt: at } : null
+ const route: OrderRoute | null = rule ? { policyRevision: revision!, ruleId: rule.id, name: rule.name, steps: rule.steps, decided: [], stepRequestedAt: at } : null
+ const guard = db.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_company_routes WHERE account_id=?),'')=? THEN 1 ELSE 0 END").bind(order.accountId, revision ?? '')
+ return { route, guard }
 }
 
 export async function readCompanyRoutes(db: D1Database, actor: Actor, accountId: string) {

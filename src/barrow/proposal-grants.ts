@@ -13,6 +13,7 @@ export type ProposalGrant = {
  accountId: string
  accountRevision: string
  allowedSubstitutes: ApprovedSubstitutes[]
+ creditReview: boolean
  state: 'active' | 'revoked'
  revision: string
  expiresAt: number
@@ -30,6 +31,7 @@ type CreateProposalGrant = {
  costLimitCents: number
  contactLimit: number
  approvedSubstitutes: ApprovedSubstitutes[]
+ creditReview?: boolean
  consent: true
  reason: string
 }
@@ -50,7 +52,7 @@ export async function readProposalGrant(db: D1Database, grantId: string): Promis
  if (!row) return null
  return {
   id: row.id, tokenId: row.token_id, authorizerId: row.authorizer_id, authorizerVersion: row.authorizer_version,
-  accountId: row.account_id, accountRevision: row.account_revision, allowedSubstitutes: JSON.parse(row.allowed_substitutes),
+  accountId: row.account_id, accountRevision: row.account_revision, allowedSubstitutes: JSON.parse(row.allowed_substitutes), creditReview: row.credit_review === 1,
   state: row.state, revision: row.revision, expiresAt: row.expires_at,
   costLimitCents: row.cost_limit_cents, spentCostCents: row.spent_cost_cents,
   contactLimit: row.contact_limit, spentContacts: row.spent_contacts,
@@ -75,10 +77,12 @@ function approvedMap(input: unknown): ApprovedSubstitutes[] {
 /** A new credential grants proposal preparation only; people retain all effects. */
 export async function createProposalGrant(env: Bindings, actor: Actor, p: CreateProposalGrant): Promise<{ grant: ProposalGrant; token: string; expiresAt: number }> {
  owner(actor)
- const fields = ['accountId', 'costLimitCents', 'contactLimit', 'approvedSubstitutes', 'consent', 'reason']
- if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).some(key => !fields.includes(key)) || p.consent !== true) fail('CONSENT', 'Explicitly consent to one account, an approved substitution map and cost/contact caps. This grants no automatic stock or outbound rights.', 400)
+ const fields = ['accountId', 'costLimitCents', 'contactLimit', 'approvedSubstitutes', 'creditReview', 'consent', 'reason']
+ if (!p || typeof p !== 'object' || Array.isArray(p) || Object.keys(p).some(key => !fields.includes(key)) || p.consent !== true || (p.creditReview !== undefined && typeof p.creditReview !== 'boolean')) fail('CONSENT', 'Explicitly consent to one account, its proposed work and cost/contact caps. This grants no automatic stock or outbound rights.', 400)
  const accountId = exact(p.accountId, 'Account ID'), costLimitCents = counter(p.costLimitCents, 'Self-reported external run cost limit'), contactLimit = counter(p.contactLimit, 'Contact limit')
- const allowedSubstitutes = approvedMap(p.approvedSubstitutes), reason = text(p.reason, 'Consent reason', 1000)
+ const creditReview = p.creditReview === true
+ const allowedSubstitutes = creditReview && Array.isArray(p.approvedSubstitutes) && p.approvedSubstitutes.length === 0 ? [] : approvedMap(p.approvedSubstitutes)
+ const reason = text(p.reason, 'Consent reason', 1000)
  const selected = await account(env.DB, actor, accountId)
  requireActiveAccount(selected)
  const assortment = new Set(selected.value.prices.map(price => price.sku))
@@ -86,12 +90,12 @@ export async function createProposalGrant(env: Bindings, actor: Actor, p: Create
  const at = Date.now(), expiresAt = at + week, id = crypto.randomUUID(), revision = crypto.randomUUID()
  const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), value => value.toString(16).padStart(2, '0')).join('')
  const grant: ProposalGrant = { id, tokenId: id, authorizerId: actor.id, authorizerVersion: actor.version, accountId, accountRevision: selected.revision,
-  allowedSubstitutes, state: 'active', revision, expiresAt, costLimitCents, spentCostCents: 0, contactLimit, spentContacts: 0,
+  allowedSubstitutes, creditReview, state: 'active', revision, expiresAt, costLimitCents, spentCostCents: 0, contactLimit, spentContacts: 0,
   reason, createdAt: new Date(at).toISOString(), revokedAt: null, revocationReason: null }
  await commit(env.DB, actor, [activeAccountGuard(env.DB, selected),
   env.DB.prepare("INSERT INTO bw_agent_tokens(id,digest,actor_id,actor_version,expires_at,scope_kind) VALUES(?,?,?,?,?,'proposal')").bind(id, await digest(token), actor.id, actor.version, expiresAt),
-  env.DB.prepare(`INSERT INTO bw_agent_proposal_grants(id,token_id,authorizer_id,authorizer_version,account_id,account_revision,allowed_substitutes,state,revision,cost_limit_cents,contact_limit,consent_reason,created_at,expires_at)
-   VALUES(?,?,?,?,?,?,?,'active',?,?,?,?,?,?)`).bind(id, id, actor.id, actor.version, accountId, selected.revision, JSON.stringify(allowedSubstitutes), revision, costLimitCents, contactLimit, reason, at, expiresAt),
+  env.DB.prepare(`INSERT INTO bw_agent_proposal_grants(id,token_id,authorizer_id,authorizer_version,account_id,account_revision,allowed_substitutes,state,revision,cost_limit_cents,contact_limit,consent_reason,created_at,expires_at,credit_review)
+   VALUES(?,?,?,?,?,?,?,'active',?,?,?,?,?,?,?)`).bind(id, id, actor.id, actor.version, accountId, selected.revision, JSON.stringify(allowedSubstitutes), revision, costLimitCents, contactLimit, reason, at, expiresAt, Number(creditReview)),
   audit(env.DB, actor, id, 'agent.proposal-granted', { accountId, revision, source: 'agent-proposal.grant', reason: `${reason} Cost cap reserves self-reported external run costs; Barrow model-call cost is zero. No automatic stock or outbound rights.` }),
  ])
  return { grant, token, expiresAt }

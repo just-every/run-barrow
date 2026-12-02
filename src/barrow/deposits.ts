@@ -9,7 +9,7 @@ import { creditRecords,financialGuard,invoiceOutstanding } from './credit-ledger
 import type { PaymentAllocation } from './credit-model'
 import { provider } from './card-provider'
 import { cardInstallation } from './card-installation'
-import { fail,integer,text,type Actor,type Order } from './model'
+import { fail,integer,supplierDate,text,type Actor,type Order } from './model'
 
 type Records=Awaited<ReturnType<typeof creditRecords>>
 /** Reserved and returned principal never becomes new allocatable cash. Surcharges are excluded. */
@@ -18,6 +18,28 @@ export function unappliedPrincipal(payment:CardPayment,records:Records) {
  const reserved=records.refunds.filter(row=>row.paymentId===payment.id&&!['failed','cancelled'].includes(row.status)).reduce((sum,row)=>sum+row.amountCents,0)
  // Refunds consume previously allocated paid principal; never subtract those cents twice.
  return Math.max(0,payment.amountCents-Math.max(allocated,reserved))
+}
+/** The caller authorizes the commitment through the same door as the order. */
+export async function prebookPaymentSchedule(env:Bindings,order:Order) {
+ const prebook=order.prebook
+ if(!prebook?.paymentSchedule)fail('NOT_FOUND','Payment schedule not found.',404)
+ const releaseIds=prebook.windows.flatMap(window=>window.releaseId?[window.releaseId]:[])
+ const applied=releaseIds.length?await env.DB.prepare(`
+  SELECT order_id,SUM(json_extract(value_json,'$.amountCents')) AS appliedCents
+  FROM bw_card_allocations
+  WHERE account_id=? AND json_extract(value_json,'$.currency')=?
+    AND order_id IN (${releaseIds.map(()=>'?').join(',')})
+  GROUP BY order_id
+ `).bind(order.accountId,prebook.currency,...releaseIds).all<{order_id:string;appliedCents:number}>():null
+ const asOf=supplierDate(await now())
+ const windows=prebook.paymentSchedule.map(row=>{
+  const releaseId=prebook.windows.find(window=>window.id===row.windowId)?.releaseId
+  const appliedCents=applied?.results.find(allocation=>allocation.order_id===releaseId)?.appliedCents??0
+  const remainingCents=row.totalCents-appliedCents
+  const status=remainingCents===0?'settled':order.status==='approved'&&row.dueOn<=asOf?'due':'scheduled'
+  return {...row,appliedCents,remainingCents,status}
+ })
+ return {currency:prebook.currency,depositCents:prebook.depositCents,asOf,windows}
 }
 const seller=(order:Order)=>JSON.stringify([order.buyingProfile?.brandId??null,order.buyingProfile?.seller??null])
 async function sourceOrder(env:Bindings,order:Order) {

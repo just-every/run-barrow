@@ -7,14 +7,16 @@ import type { orderFollowthrough } from '../order-followthrough'
 type Trace = Awaited<ReturnType<typeof orderFollowthrough>>
 type Task = Trace['tasks'][number]
 const cardState: Record<string, string> = { prepared: 'Prepared', requires_action: 'Awaiting cardholder verification', authorized: 'Authorized', captured: 'Captured', declined: 'Declined', cancelled: 'Cancelled' }
+const parcelState: Record<string, string> = { unknown: 'Unknown', pre_transit: 'Label created', in_transit: 'In transit', out_for_delivery: 'Out for delivery', available_for_pickup: 'Available for pickup', delivered: 'Delivered', delayed: 'Delayed', return_to_sender: 'Returning to sender', failure: 'Delivery failed', cancelled: 'Cancelled', error: 'Carrier error' }
 
 function ExceptionReview({ task, people, busy, update }: { task: Task; people: Record<string, string>; busy: boolean; update: (payload: Record<string, unknown>) => Promise<void> }) {
- const [draft, setDraft] = useState(task.nextActionDraft?.body ?? `Review ${task.title}. ${task.reason}`), [reviewed, setReviewed] = useState(false), [resolution, setResolution] = useState('')
+ const suggestedDraft = 'suggestedDraft' in task ? task.suggestedDraft : undefined
+ const [draft, setDraft] = useState(suggestedDraft ?? task.nextActionDraft?.body ?? `Review ${task.title}. ${task.reason}`), [reviewed, setReviewed] = useState(false), [resolution, setResolution] = useState('')
  const [date, setDate] = useState(task.nextContactDate)
  return <article className="br-card br-stack" aria-label={task.title}>
   <h4>{task.title}</h4><p>Last recorded reason: {task.reason}</p>
   <p>{task.status} · owner {people[task.ownerId] ?? 'Former staff member'} · next contact {task.nextContactDate}</p>
-  <a href={task.sourcePath}>Inspect exception source</a>
+  {'parcelId' in task ? <a href={`#parcel-${task.parcelId}`}>Inspect parcel observation</a> : <a href={task.sourcePath}>Inspect exception source</a>}
   {task.nextActionDraft && <p>Reviewed next action: {task.nextActionDraft.body} · {people[task.nextActionDraft.reviewedBy] ?? 'Former staff member'} · {task.nextActionDraft.reviewedAt}</p>}
   {task.status === 'closed' ? <p>Resolution: {task.resolution}{task.resolvedBy ? ` · ${people[task.resolvedBy] ?? 'Former staff member'} · ${task.resolvedAt}` : ' · source verified'}</p> : <>
    <label>Next contact date<input type="date" value={date} onChange={event => setDate(event.target.value)} /></label>
@@ -45,13 +47,18 @@ export function OrderFollowthrough({ order, run }: { order: Order; run: RunComma
   <section className="br-stack" aria-label={`Order follow-through ${order.id}`}>
    {error && <Notice error>{error}</Notice>}
    {trace && <>
-    <h3>Delivery and payment trace</h3><p>Job unresolved · carrier delivery unknown · complete settlement unknown.</p>
+    <h3>Delivery and payment trace</h3><p>Job unresolved · {trace.parcels.length ? `${trace.parcels.filter(parcel => parcel.status === 'delivered').length} of ${trace.parcels.length} visible parcels recorded as delivered` : 'carrier delivery unknown'} · complete settlement unknown.</p>
     <p>Requested date: {trace.requestedDate ?? 'Unknown'} · inventory acknowledgment: {trace.acknowledgment ?? 'Not recorded'}</p>
     <p>Reservation identity: {trace.reservationIdentity} · stock release acknowledged: {trace.releaseAcknowledgedAt ?? 'Not recorded'}</p>
     <p>{trace.stock.reason}</p>
     {trace.stock.lines.map(line => <div className="br-card" key={line.sku}><p><strong>{line.sku}</strong> · ordered {line.ordered} {line.unit} · dispatched {line.shipped} · allocated {line.allocated} · backordered {line.backordered} · cancelled {line.cancelled}</p><p>Pier promise: {line.promisedDate ?? 'Unknown'} · warehouses: {line.warehouses.map(row => `${row.warehouse}: ${row.allocated} allocated, ${row.shipped} dispatched`).join('; ') || 'Unknown'} · unassigned backorder {line.unassignedBackorder}</p></div>)}
     {trace.windows.map(window => <p key={window.id}>{window.name} · current promised date {window.promisedDate ?? 'Unknown'} · release {window.releaseId ?? 'Not released'}</p>)}
     {trace.linked.length > 0 && <><h4>Linked commitment and releases</h4><ul>{trace.linked.map(item => <li key={item.id}><a href={item.path}>{item.id}</a> · {item.status} · {item.label} · acknowledgment {item.acknowledgment ?? 'Unknown'} · requested {item.requestedDate ?? 'Unknown'} · invoice {item.invoice?.number ?? 'Not issued'}</li>)}</ul></>}
+    {trace.parcels.length > 0 && <><h4>Recorded carrier status</h4><ul>{trace.parcels.map(parcel => <li key={parcel.id} id={`parcel-${parcel.id}`}>
+     <strong>{parcel.carrier} {parcel.code}</strong> · {parcelState[parcel.status] ?? parcel.status}
+     {parcel.observation && <> · {parcel.observation.at} · {parcel.observation.message}</>}
+     {parcel.restored && <> · Restored tracking history</>}
+    </li>)}</ul></>}
     <p>Invoice: {trace.invoice ? `${trace.invoice.number} · ${money(trace.invoice.amountCents, trace.invoice.currency)} · issued ${trace.invoice.issuedAt} · due ${trace.invoice.dueAt}` : 'Not issued'}</p>
     <h4>Recorded card events</h4>{!trace.payments.length && <p>No permitted card records. Absence is not settlement evidence.</p>}
     {trace.payments.map(payment => <article className="br-card br-stack" key={payment.id}><a href={payment.path}>Card record {payment.id}</a><p>{cardState[payment.state] ?? payment.state} · principal {money(payment.amountCents, payment.currency as 'USD')} · surcharge {money(payment.surchargeCents, payment.currency as 'USD')}</p><ul>{payment.events.map(event => <li key={event.id}>{cardState[event.state] ?? event.state} · verified {event.verifiedAt} · source {event.id}</li>)}</ul></article>)}

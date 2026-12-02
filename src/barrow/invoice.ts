@@ -8,6 +8,7 @@ export function requireInvoice(order:Order,financialHistory=false) {
  if((order.status!=='approved'&&!(financialHistory&&order.status==='cancelled'&&order.release?.confirmedAt))||!order.invoice) fail('NOT_RESERVED','Every line must be reserved in Pier before an invoice can be exported.')
  return order.invoice
 }
+export const invoicePath = (orderId:string,format:'pdf'|'csv') => `/api/barrow/invoices/${encodeURIComponent(orderId)}.${format}`
 export const invoiceStatus=(order:Order)=>order.status==='cancelled'?'withdrawn; original preserved with linked credit':'issued'
 export const invoiceAddress=(value:Order['billTo'])=>value?[value.name,value.line1,value.line2,value.city,value.state,value.zip].filter(Boolean).join(', '):''
 export function invoiceCsv(order:Order,financialHistory=false,retainedSeller?:SellerIdentity|null) {

@@ -18,7 +18,7 @@ npx -y @runeditrun/rer dev just-every/run-barrow
 
 If the installer prints a line that puts `rer` on your PATH, run that line too. To start it again later, run the same line from the same folder, or `cd run-barrow && rer dev`. Allow several minutes for the first start. The command installs the locked dependencies, selects Node 22.20.0, applies the local database migrations and prepares a local owner. Open the private `RER_OPEN` link it prints, confirm the first-run owner and open `/app` in that installation.
 
-Keep `RER_OPEN` and sign-in links private. The local development outbox sends no external email. Stop this checkout's server with `rer dev --stop`.
+Keep `RER_OPEN` and sign-in links private. Local development sends no external email. Stop this checkout's server with `rer dev --stop`.
 
 For an installation with your real owner identity, run `npx -y @runeditrun/rer install just-every/run-barrow`, then from the checkout:
 
@@ -28,6 +28,8 @@ rer dev
 ```
 
 The installed root is the Lobby. Its action opens sign-in, or first-run setup until the owner is confirmed. These public guides and the Run page belong to the separate run site.
+
+You can configure [storefront branding, account tags and account rules](ADAPT-BARROW.md) on the installed app before connecting inventory. Connect Pier before exercising live stock and reservations.
 
 ## Connect Pier
 
@@ -50,4 +52,4 @@ Use Pier's actual port. Hosted Pier requires HTTPS. The helper checks the Pier r
 
 In Accounts, choose **Add trade account**. Use the exact Pier customer ID, agreed SKU prices, minimums and terms. Then choose **Send invitation**. Follow the [accounts guide](ACCOUNTS.md), then [take the first order](ORDERS.md).
 
-To exercise invitations locally, first sign the supplier in through the ordinary email flow: start with `rer dev --login`, open `/signin` in the installation and read the newest message from the private outbox printed by `rer outbox`. Open the customer's invitation in a separate browser profile. Invitations sent from the automatic development identity also need the local key gate in the recipient profile; the ordinary email session exercises the usual flow. Hosted invitations use the configured mail provider.
+To review the buyer portal locally, create a test trade account with `member@dev.localhost` as its customer email. Stop the owner session's server with `rer dev --stop`, run `rer dev --as member`, and open its private `RER_OPEN` in a separate browser profile. Use a configured mail provider for delivery testing. Barrow's pinned CLI has retired `rer outbox`.

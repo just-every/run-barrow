@@ -1,5 +1,5 @@
 import { eraseAccountAgentArtifacts, checkAccountAgentArtifacts } from './agent-door/erasure.ts'
-import { eraseReturnAudit, eraseReturnNarrative } from './return-claim-custody'
+import { eraseReturnAudit, eraseReturnNarrative, eraseServiceSnapshot } from './return-claim-custody'
 import { creditFinancialTables,creditFinancialDates,creditHistoryItems } from './credit-retention'
 import { deltaErasure } from './imports/delta-custody'
 /** ct scope-review-56 §E: account erasure keeps the commercial account and
@@ -19,9 +19,9 @@ export type Sql = {sql:string;params?:any[]}
 type Exclusion={id:string;reason:string}
 type PersonalValue={value:string;replacement:string}
 export type ErasureOperation={version:1;sourceIdentity:string;id:string;accountId:string;actorId:string;at:string;reason:string;mode:'erase'|'revoke';exclusions:Exclusion[];deleteOrderIds:string[];people:{id:string;email:string;name:string;subjects:string[]}[];accountEmail:string;personal?:PersonalValue[];xeroContacts?:{tenant:string;source_id:string;kind:string}[];qboCustomers?:{realm:string;source_id:string;kind:string}[];receipt:any}
-type Item={id:string;kind:string;action:string;reason:string;floorUntil:string|null}
+type Item={id:string;kind:string;action:string;reason:string;floorUntil:string|null;required?:true}
 const sql=(sql:string,...params:any[]):Sql=>({sql,params})
-const tables=['bw_order_notices','bw_order_notice_accounts','bw_order_notice_reads','bw_order_notice_preferences','bw_xero_maps','bw_xero_links','bw_xero_erased','bw_qbo_maps','bw_qbo_links','bw_qbo_erased','bw_agent_erased_accounts','agent_door_replay_aliases','agent_door_agents','agent_door_audit','agent_door_calls','agent_door_approvals','agent_door_reviews','agent_door_events','agent_door_usage','bw_prebooks','bw_return_claims','bw_tracking_packages',...creditFinancialTables,'bw_refund_events','bw_card_customers','bw_saved_cards','bw_card_payments','bw_card_events','bw_brands','bw_buying_profiles','bw_profile_approvals','bw_delta_feed_runs','bw_delta_cutovers','bw_delta_sources','bw_cutover_imports','bw_agent_proposals','bw_agent_proposal_attempts','bw_agent_proposal_grants','bw_integration_grants','bw_campaign_deliveries','bw_campaigns','bw_campaign_segments','bw_line_sheets','bw_sheet_events','bw_accounts','bw_orders','bw_order_documents','bw_quotes','bw_quote_entries','bw_quote_notices','bw_quote_mail','rer_mail_event_receipts','rer_mail_event_states','bw_locations','bw_lists','bw_followups','bw_audit','oa_operators','oa_external_identities','oa_auth_audit','bw_company_members','bw_company_invites','bw_retention_requests','bw_settings','bw_applications','bw_application_documents','bw_application_history','bw_confirmations','bw_order_commissions','bw_visits','bw_account_erasure_journal','rer_mail_development_outbox','oa_oidc_transactions','bw_terms_signatures','bw_webhook_subscriptions','bw_webhook_deliveries','bw_company_route_versions','bw_company_delegations']
+const tables=['bw_invoice_reminders','bw_invoice_reminder_consent','bw_order_notices','bw_order_notice_accounts','bw_order_notice_reads','bw_order_notice_preferences','bw_xero_maps','bw_xero_links','bw_xero_erased','bw_qbo_maps','bw_qbo_links','bw_qbo_erased','bw_agent_erased_accounts','agent_door_replay_aliases','agent_door_agents','agent_door_audit','agent_door_calls','agent_door_approvals','agent_door_reviews','agent_door_events','agent_door_usage','bw_prebooks','bw_return_claims','bw_tracking_packages',...creditFinancialTables,'bw_refund_events','bw_card_customers','bw_saved_cards','bw_card_payments','bw_card_events','bw_brands','bw_buying_profiles','bw_profile_approvals','bw_delta_feed_runs','bw_delta_cutovers','bw_delta_sources','bw_cutover_imports','bw_agent_proposals','bw_agent_proposal_attempts','bw_agent_proposal_grants','bw_integration_grants','bw_campaign_deliveries','bw_campaigns','bw_campaign_segments','bw_line_sheets','bw_sheet_events','bw_accounts','bw_orders','bw_order_documents','bw_quotes','bw_quote_entries','bw_quote_notices','bw_quote_mail','rer_mail_event_receipts','rer_mail_event_states','bw_locations','bw_resale_certificates','bw_lists','bw_followups','bw_audit','oa_operators','oa_external_identities','oa_auth_audit','bw_company_members','bw_company_invites','bw_retention_requests','bw_settings','bw_applications','bw_application_documents','bw_application_history','bw_confirmations','bw_order_commissions','bw_visits','bw_account_erasure_journal','rer_mail_development_outbox','oa_oidc_transactions','bw_terms_signatures','bw_webhook_subscriptions','bw_webhook_deliveries','bw_company_route_versions','bw_company_delegations']
 function owner(actor:Actor){if(actor.agent||actor.role!=='owner')fail('FORBIDDEN','Only the signed-in owner may review account erasure.',403)}
 async function snapshot(env:Bindings) {
  await checkAccountAgentArtifacts(env.DB)
@@ -86,9 +86,28 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  const people=[...op.people];for(const person of state.people)if(!people.some(p=>p.id===person.id))people.push(person)
  const userIds=people.map(person=>person.id),emails=[...new Set([op.accountEmail,state.value.email,...people.map(row=>row.email)].filter(email=>!email.endsWith('@erased.invalid')))]
  const marker=placeholder('account-'+accountId),personal=[...op.personal??[],...state.personal]
+ const claims=r.bw_return_claims.filter(row=>row.account_id===accountId)
+ const claimIds=new Set(claims.map(row=>row.id))
+ const serviceOrderIds=new Set(claims.map(row=>row.order_id))
+ const orders=r.bw_orders.filter(row=>row.account_id===accountId).map(row=>({...row,value:JSON.parse(row.value_json)}))
+ const orderIds=new Set(orders.map(row=>row.id))
+ const confirmations=r.bw_confirmations.filter(row=>orderIds.has(row.order_id))
+ const serviceItems=new Set([...claims.flatMap(row=>['return:'+row.id,'followup:return:'+row.id,'followup:return-dispute:'+row.id]),
+  ...[...serviceOrderIds].flatMap(id=>['order:'+id,'po:'+id,'signature:'+id])])
+ const serviceNames=new Set<string>()
+ const collectServiceName=(value:any)=>{
+  const name=value.termsAcceptance?.printedName
+  if(typeof name==='string'&&name.trim()&&name!=='[Erased personal details]')serviceNames.add(name)
+ }
+ for(const row of orders.filter(row=>serviceOrderIds.has(row.id)))collectServiceName(row.value)
+ for(const row of confirmations.filter(row=>serviceOrderIds.has(row.order_id)))collectServiceName(JSON.parse(row.value_json))
+ const servicePersonal=[...personal,...[...serviceNames].map(value=>({value,replacement:'[Erased personal details]'}))]
+ const redactService=(value:unknown)=>redactSnapshot(eraseServiceSnapshot(value,name=>replaceText(name,people,op.accountEmail,servicePersonal)),people,op.accountEmail,'',servicePersonal)
  function add(kind:string,id:string,action:string,reason:string,operations:Sql[]=[],floorUntil:string|null=null) {
-  const item={kind,id,action,reason,floorUntil};items.push(item)
+  const required=serviceItems.has(id)
+  const item:Item={kind,id,action,reason,floorUntil,...(required?{required:true}:{})};items.push(item)
   if(op.mode==='revoke'&&kind!=='access'){item.action='keep (access-only request)';item.reason='Access revocation does not redact held data';return}
+  if(!restoring&&required&&excluded.has(id))fail('EXCLUSION','A service case and its original order must be redacted together.')
   if(excluded.has(id)){item.action='keep by owner exclusion';item.reason=excluded.get(id)!;return}
   statements.push(...operations)
  }
@@ -105,6 +124,8 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
    ...['oa_sessions','oa_tokens','oa_credentials','oa_step_up_challenges','oa_external_identities','oa_owner_signins'].map(table=>sql(`DELETE FROM ${table} WHERE operator_id=?`,uid)),
    sql('DELETE FROM bw_agent_tokens WHERE actor_id=?',uid),
    sql('DELETE FROM bw_order_notice_reads WHERE user_id=?',uid),sql('DELETE FROM bw_order_notice_preferences WHERE user_id=?',uid),
+   sql('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?',accountId,uid),
+   sql('UPDATE bw_invoice_reminders SET contact_id=NULL WHERE account_id=? AND contact_id=?',accountId,uid),
    sql('DELETE FROM bw_profile_approvals WHERE user_id=?',uid),
    ...['bw_stock_watches','bw_stock_notices'].map(table=>sql(`DELETE FROM ${table} WHERE user_id=?`,uid)),
    sql("UPDATE oa_operators SET status='inactive' WHERE id=? AND role='member'",uid),
@@ -137,11 +158,15 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
   sql('DELETE FROM bw_company_invites WHERE account_id=?',accountId),
  ])
  add('notice summaries','order-notices:'+accountId,'remove and fence','Erase in-app facts and personal preferences; retained source records cannot recreate notices after erasure',[sql('DELETE FROM bw_order_notice_reads WHERE notice_id IN (SELECT id FROM bw_order_notices WHERE account_id=?)',accountId),sql('DELETE FROM bw_order_notices WHERE account_id=?',accountId),sql('DELETE FROM bw_order_notice_preferences WHERE account_id=?',accountId),sql('INSERT INTO bw_order_notice_accounts(account_id,active) VALUES(?,0) ON CONFLICT(account_id) DO UPDATE SET active=0',accountId)])
+ add('invoice reminders','invoice-reminders:'+accountId,'remove','Erase reminder decisions and billing preferences for the closed company',[
+  sql('DELETE FROM bw_invoice_reminders WHERE account_id=?',accountId),sql('DELETE FROM bw_invoice_reminder_consent WHERE account_id=?',accountId),
+ ])
  for(const row of r.bw_campaign_deliveries.filter(row=>row.account_id===accountId))add('campaign recipients','campaign:'+row.id,'remove','Campaign recipient activity is outside the financial floor',[sql('DELETE FROM bw_campaign_deliveries WHERE id=?',row.id)])
  for(const table of ['bw_campaigns','bw_campaign_segments'])for(const row of r[table]){const value=JSON.stringify(redactSnapshot(JSON.parse(row.value_json),people,op.accountEmail,'',op.personal));if(value!==row.value_json)add('campaign personal details',table+':'+row.id,'redact','Remove identifying contact text while retaining opaque commercial attribution',[sql(`UPDATE ${table} SET value_json=? WHERE id=?`,value,row.id)])}
  for(const [table,kind] of [['bw_tracking_packages','carrier tracking'],['bw_line_sheets','line-sheet shares'],['bw_sheet_events','line-sheet engagement'],['bw_locations','contacts and addresses'],['bw_lists','saved lists'],['bw_followups','follow-up tasks'],['bw_visits','contact visit records']] as const)
   for(const row of r[table].filter(row=>row.account_id===accountId))add(kind,({bw_tracking_packages:'tracking',bw_line_sheets:'sheet',bw_sheet_events:'sheet-event',bw_locations:'location',bw_lists:'list',bw_followups:'followup',bw_visits:'visit'} as Record<string,string>)[table]+':'+row.id,'remove','Live and archived account contact data are outside the financial floor',[sql(`DELETE FROM ${table} WHERE id=?`,row.id)])
- const orders=r.bw_orders.filter(row=>row.account_id===accountId).map(row=>({...row,value:JSON.parse(row.value_json)})),orderFloors=new Map(orders.map(row=>{
+ for(const row of r.bw_resale_certificates.filter(row=>row.account_id===accountId))add('resale certificates','resale-certificate:'+row.id,'remove','Live certificate references and review notes are eligible for erasure',[sql('DELETE FROM bw_resale_certificates WHERE id=?',row.id)])
+ const orderFloors=new Map(orders.map(row=>{
   const linked=new Set(creditHistoryItems(r,accountId).filter(item=>item.row.order_id===row.id).map(item=>JSON.parse(item.row.value_json).paymentId).filter(Boolean))
   const current=financialFloor(row.value,r.bw_card_payments.filter(payment=>payment.order_id===row.id||linked.has(payment.id)),r.bw_card_events,creditFinancialDates(row.id,creditHistoryItems(r,accountId).map(item=>item.row),r.bw_refund_events,accountId))
   // An older archive may predate the latest financial event. Its replay cannot
@@ -149,9 +174,14 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
   const reviewed=restoring?op.receipt?.items?.find((item:Item)=>item.id==='order:'+row.id)?.floorUntil:null
   return [row.id,[current,reviewed].filter((floor):floor is string=>typeof floor==='string').sort().at(-1)??null]
  }))
- for(const row of r.bw_return_claims.filter(row=>row.account_id===accountId)) {
+ const serviceRetentionUntil=[...serviceOrderIds].map(id=>orderFloors.get(id)).filter((floor):floor is string=>!!floor&&at<floor).sort().at(-1)??null
+ if(restoring&&op.mode==='erase'&&serviceRetentionUntil&&op.receipt?.items?.some((item:Item)=>item.required))fail('RETENTION','Restored service records conflict with the reviewed retention floor.')
+ for(const row of claims) {
   const clean=eraseReturnNarrative(JSON.parse(row.value_json))
-  add('return claims','return:'+row.id,'remove personal narrative; preserve opaque commercial and receipt linkage','Return narrative is outside the financial floor; no restored authority',[sql('UPDATE bw_return_claims SET value_json=?,revision=? WHERE id=?',JSON.stringify(clean),op.id,row.id)])
+  const floor=orderFloors.get(row.order_id)??null
+  // Older journals already authorized narrative erasure under the previous policy.
+  const keep=Boolean(floor&&at<floor)&&!restoring
+  add('return claims','return:'+row.id,keep?'keep unchanged':'redact personal snapshot details','Keep quantities, commercial attribution and receipt linkage. Redaction follows the original order’s retention floor.',keep?[]:[sql('UPDATE bw_return_claims SET value_json=?,revision=? WHERE id=?',JSON.stringify(clean),op.id,row.id)],floor)
  }
  for(const {table,row} of creditHistoryItems(r,accountId)) {
   const floor=orderFloors.get(row.order_id)??(['bw_qbo_invoices','bw_xero_invoices'].includes(table)?financialFloor({status:'draft'},[],[],[JSON.parse(row.value_json).latestFinancialAt]):null)
@@ -183,23 +213,34 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  const converted=new Map(r.bw_quotes.filter(row=>row.account_id===accountId).map(row=>{const value=JSON.parse(row.value_json);return [row.id,value.accepted?.orderId] as [string,string|undefined]}))
  for(const row of r.bw_quote_entries.filter(row=>row.account_id===accountId)) {
   const person=people.find(person=>person.id===row.author_id)
+  const oid=converted.get(row.quote_id),serviced=oid!==undefined&&serviceOrderIds.has(oid)
+  if(serviced) {
+   serviceItems.add('message:'+row.id)
+   serviceItems.add('attachment:'+row.id)
+  }
   add('messages','message:'+row.id,'replace text','Entry, quote, kind, side, author ID, time and revision stay',[
-   sql('UPDATE bw_quote_entries SET body=?,author_email=? WHERE id=?','[Erased message]',person?placeholder(person.id):row.author_email,row.id)
+   sql('UPDATE bw_quote_entries SET body=?,author_email=? WHERE id=?','[Erased message]',person||serviced&&row.side==='buyer'?placeholder(row.author_id):row.author_email,row.id)
   ])
   if(row.attachment_sha256) {
-   const oid=converted.get(row.quote_id),floor=oid?orderFloors.get(oid)??null:null,keep=Boolean(floor&&at<floor)
+   const floor=oid?orderFloors.get(oid)??null:null,keep=Boolean(floor&&at<floor)
    add('attachments','attachment:'+row.id,keep?'keep under financial floor':'remove bytes and name',keep?'Attachment on a quote converted to a submitted order':'Keep only type, size and SHA-256',keep?[]:[sql('UPDATE bw_quote_entries SET attachment_name=NULL,attachment_base64=NULL WHERE id=?',row.id)],floor)
   }
  }
  for(const row of r.bw_order_commissions.filter(row=>orders.some(order=>order.id===row.order_id)))add('commissions and confirmations','commission:'+row.order_id,'keep financial attribution','Order commission values and opaque attribution remain; an explicitly deleted post-floor order records its totals',[],orderFloors.get(row.order_id)??null)
- for(const row of r.bw_confirmations.filter(row=>orders.some(order=>order.id===row.order_id)))add('commissions and confirmations','confirmation:'+row.order_id+':'+row.number,'keep within floor; redact personal details afterward','Confirmation numbers, amounts and opaque attribution stay with the order',[],orderFloors.get(row.order_id)??null)
+ for(const row of confirmations) {
+  const id='confirmation:'+row.order_id+':'+row.number
+  if(serviceOrderIds.has(row.order_id))serviceItems.add(id)
+  add('commissions and confirmations',id,'keep within floor; redact personal details afterward','Confirmation numbers, amounts and opaque attribution stay with the order',[],orderFloors.get(row.order_id)??null)
+ }
  for(const row of orders) {
   const floor=orderFloors.get(row.id)??null,keep=retainedOrder(row.id),remove=op.deleteOrderIds.includes(row.id)
   if(remove&&keep)fail('RETENTION','A selected order is still inside its seven-year financial floor.')
-  const value=redactSnapshot(row.value,people,op.accountEmail,'',personal)
+  if(remove&&serviceOrderIds.has(row.id)&&!restoring)fail('RETENTION','Keep the original order linked to its service case.')
+  const serviced=serviceOrderIds.has(row.id)
+  const redactOrder=(value:unknown)=>serviced?redactService(value):redactSnapshot(value,people,op.accountEmail,'',personal)
   add('commercial history','order:'+row.id,keep?'keep unchanged':remove?'delete order; retain reconcilable receipt':'redact personal snapshot details',keep?'Seven calendar years from the latest recorded financial event':'Default after the floor is personal redaction; deletion needs a separate explicit choice',keep?[]:remove?[
    ...['bw_order_documents','bw_terms_signatures','bw_order_commissions','bw_confirmations'].map(table=>sql(`DELETE FROM ${table} WHERE order_id=?`,row.id)),sql('DELETE FROM bw_orders WHERE id=?',row.id),
-  ]:[sql('UPDATE bw_orders SET value_json=?,revision=? WHERE id=?',JSON.stringify(value),op.id,row.id),...r.bw_confirmations.filter(c=>c.order_id===row.id).map(c=>sql('UPDATE bw_confirmations SET value_json=? WHERE order_id=? AND number=?',JSON.stringify(redactSnapshot(JSON.parse(c.value_json),people,op.accountEmail,'',personal)),row.id,c.number))],floor)
+  ]:[sql('UPDATE bw_orders SET value_json=?,revision=? WHERE id=?',JSON.stringify(redactOrder(row.value)),op.id,row.id),...confirmations.filter(c=>c.order_id===row.id).map(c=>sql('UPDATE bw_confirmations SET value_json=? WHERE order_id=? AND number=?',JSON.stringify(redactOrder(JSON.parse(c.value_json))),row.id,c.number))],floor)
   const signature=r.bw_terms_signatures.find(signature=>signature.order_id===row.id)
   if(signature)add('sales-terms signatures','signature:'+row.id,keep?'keep under financial floor':'remove personal image','Keep opaque acceptance IDs, times and content hash; submitted evidence remains until its floor',keep?[]:[sql('DELETE FROM bw_terms_signatures WHERE order_id=?',row.id)],floor)
   if(row.value.document)add('PO files','po:'+row.id,keep?'keep under financial floor':'remove bytes and name',keep?'Submitted-order evidence stays until the latest financial-event floor':'Keep only document type, size and SHA-256 in the snapshot',keep?[]:[sql('DELETE FROM bw_order_documents WHERE order_id=?',row.id),sql("UPDATE bw_orders SET value_json=json_remove(value_json,'$.document.name') WHERE id=?",row.id)],floor)
@@ -210,7 +251,9 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  }
  for(const row of r.bw_quotes.filter(row=>row.account_id===accountId)) {
   const oid=converted.get(row.id),floor=oid?orderFloors.get(oid)??null:null,keep=Boolean(floor&&at<floor)
-  add('quotes and acceptance','quote:'+row.id,keep?'keep unchanged':'redact personal snapshot details',keep?'Quote revisions and acceptance linked to a retained order':'Keep quote IDs, revisions, numbers and money',keep?[]:[sql('UPDATE bw_quotes SET value_json=?,revision=? WHERE id=?',JSON.stringify(redactSnapshot(JSON.parse(row.value_json),people,op.accountEmail,'',personal)),op.id,row.id)],floor)
+  const serviced=oid!==undefined&&serviceOrderIds.has(oid),value=JSON.parse(row.value_json)
+  if(serviced)serviceItems.add('quote:'+row.id)
+  add('quotes and acceptance','quote:'+row.id,keep?'keep unchanged':'redact personal snapshot details',keep?'Quote revisions and acceptance linked to a retained order':'Keep quote IDs, revisions, numbers and money',keep?[]:[sql('UPDATE bw_quotes SET value_json=?,revision=? WHERE id=?',JSON.stringify(serviced?redactService(value):redactSnapshot(value,people,op.accountEmail,'',personal)),op.id,row.id)],floor)
  }
  for(const row of r.bw_applications.filter(row=>row.account_id===accountId)) {
   add('application records','application:'+row.id,'deidentify personal fields','Commercial application documents follow their submitted-order floor',[sql('UPDATE bw_applications SET value_json=?,revision=? WHERE id=?',JSON.stringify({...redactSnapshot(JSON.parse(row.value_json),people,op.accountEmail,'',personal),email:marker,contactName:'Erased buyer',phone:'',locations:[]}),op.id,row.id),...['bw_application_codes','bw_application_sessions'].map(table=>sql(`DELETE FROM ${table} WHERE application_id=?`,row.id))])
@@ -233,7 +276,9 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  for(const row of r.bw_audit) {
   if(!row.context_json)continue
   const context=JSON.parse(row.context_json),clean=context.accountId===accountId?eraseReturnAudit(context,row.action):context
-  const reason=typeof clean.reason==='string'?replaceText(clean.reason,people,op.accountEmail,personal):clean.reason
+  const serviced=context.accountId===accountId&&(serviceOrderIds.has(context.orderId)||claimIds.has(row.subject_id))
+  const reason=typeof clean.reason==='string'?replaceText(clean.reason,people,op.accountEmail,serviced?servicePersonal:personal):clean.reason
+  if(serviced&&reason!==context.reason)serviceItems.add('audit:'+row.id)
   if(reason!==context.reason)add('commercial audit','audit:'+row.id,'replace exact personal values in free text','Preserve ID, subject, actor, action, time and revision',[sql("UPDATE bw_audit SET context_json=json_set(context_json,'$.reason',?) WHERE id=?",reason,row.id)])
  }
  for(const [table,match] of [['bw_application_history',(row:any)=>r.bw_applications.some(app=>app.id===row.application_id&&app.account_id===accountId)],['bw_company_route_versions',(row:any)=>row.account_id===accountId],['bw_company_delegations',(row:any)=>row.account_id===accountId]] as const)for(const row of r[table].filter(match)){const reason=replaceText(row.reason,people,op.accountEmail,personal);if(reason!==row.reason)add('commercial audit','history:'+table+':'+row.id,'replace exact personal values in free text','Keep the attributed history row and revision',[sql(`UPDATE ${table} SET reason=? WHERE id=?`,reason,row.id)])}
@@ -244,7 +289,7 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  // Pending invites may exist without a Native operator yet.
  add('access','account-invites:'+accountId,'revoke and remove','No pending account invitation survives',[sql('DELETE FROM bw_company_invites WHERE account_id=?',accountId)])
  // Commercial approval routing cannot retain operational authority for a closed account.
- if(op.mode==='erase')statements.push(sql('DELETE FROM bw_approval_notices WHERE account_id=?',accountId),sql("UPDATE bw_accounts SET value_json=json_set(value_json,'$.lifecycle','closed') WHERE id=?",accountId))
+ if(op.mode==='erase')statements.push(sql('DELETE FROM bw_approval_notices WHERE account_id=?',accountId),sql("UPDATE bw_accounts SET value_json=json_set(value_json,'$.lifecycle','closed'),revision=? WHERE id=?",op.id,accountId))
  statements.push(sql("UPDATE bw_company_delegations SET state='ended' WHERE account_id=?",accountId))
  for(const exclusion of op.exclusions){if(!restoring&&!items.some(item=>item.id===exclusion.id))fail('EXCLUSION','An excluded item is no longer in the current review.');if(items.some(item=>item.id===exclusion.id&&item.kind==='access'))fail('EXCLUSION','Access revocation cannot be excluded.')}
  for(const id of op.deleteOrderIds)if(!restoring&&!orders.some(row=>row.id===id))fail('INPUT','Choose a reviewed order for explicit deletion.',400)
@@ -252,13 +297,13 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  const processors=r.bw_webhook_subscriptions.map(row=>`${new URL(row.endpoint).hostname} (${row.state})`),acknowledged=r.bw_webhook_deliveries.filter(row=>row.acknowledged_at).length
  const stripe=await env.DB.prepare('SELECT 1 FROM bw_card_connection LIMIT 1').first()
  const custody={tracking:'EasyPost retains its separate tracker and carrier observations. Native package observations are removed only by reviewed account erasure; no carrier deletion is claimed.',...((stripe||r.bw_card_payments.some(row=>row.account_id===accountId))?{stripe:stripeCustody}:{}),agents:'External agents can retain account data read under explicit owner scope; their inference processors have separate custody. Model and run identifiers are self-reported in proposal history. Barrow makes no model-provider call, exposes no PO bytes to the scoped credential and cannot recall external copies.',webhooks:`Owner-configured webhook processors: ${processors.join(', ')||'none'}. ${acknowledged} installation-wide handoffs have acknowledged external acceptance. Envelopes contain opaque event IDs, controlled type, time and local revision only; no account identifiers, personal details or documents. External copies cannot be recalled; Barrow sends no deletion. Restored delivery history never sends; new owner consent enables only future events.`,identity:'Local buyer sign-in identity is deidentified; the buyer sign-in provider has separate custody.',inventory:'Pier retains customer records and order commands; Barrow sends no deletion.',accounting:'Accounting and payment systems once connected retain their own copies; no deletion is claimed. QuickBooks retains its separate company, customer, invoice and accounting copies. Barrow stores only opaque source IDs, exact amounts and dates, removes account mapping authority on reviewed erasure and preserves financial observations under the latest-event floor. OAuth credentials are excluded from archives. No QuickBooks deletion is sent or claimed. Xero retains separate tenant, contact and financial copies. No Xero deletion is sent or claimed. Owner-reviewed erasure removes Xero mapping authority and independently fences restored source reads.',mail:'Provider message IDs remain in the custody ledger. Delivered mail and mailboxes cannot be recalled.',exports:'In-progress transfers are invalidated; later exports use placeholders. Already-downloaded files remain with their holders.',archives:'The independent later journal is required for restore; erased data is re-applied before serving. Incomplete journals refuse service. Restored mail never re-sends.',backups:'D1 Time Travel is always on: 30 days paid or 7 days free, destructive restore, no early purge. Keep the private R2 journal outside D1 and re-apply it before serving.',journal:'The private R2 replay journal retains only the identifiers and instructions needed to prevent resurrection; never delete it while an older copy can be restored. No legal adequacy is asserted.'}
- return {statements,items,classes:classes.map(kind=>({kind,count:items.filter(item=>item.kind===kind).length,action:kind==='product media'?'Supplier product images hold no buyer data and stay; images named by retained orders stay with them':kind==='import originals'?'retire matching import custody':kind==='exports'?'invalidate in-progress transfers':kind==='replay records'?'keep invitation-cancellation and logout replay rows':kind==='commissions and confirmations'?'preserve unchanged within floor':kind==='platform backups'?'disclose window; replay outside-D1 journal':kind==='external copies'?'disclose; no provider erasure':kind==='archives'?'replay journal or refuse restore':([...new Set(items.filter(item=>item.kind===kind).map(item=>item.action))].join('; ')||'no current records')})),custody,marker:excluded.has('account:'+accountId)?state.value.email:marker,emails,people,orders}
+ return {statements,items,serviceRetentionUntil,classes:classes.map(kind=>({kind,count:items.filter(item=>item.kind===kind).length,action:kind==='product media'?'Supplier product images hold no buyer data and stay; images named by retained orders stay with them':kind==='import originals'?'retire matching import custody':kind==='exports'?'invalidate in-progress transfers':kind==='replay records'?'keep invitation-cancellation and logout replay rows':kind==='commissions and confirmations'?'preserve unchanged within floor':kind==='platform backups'?'disclose window; replay outside-D1 journal':kind==='external copies'?'disclose; no provider erasure':kind==='archives'?'replay journal or refuse restore':([...new Set(items.filter(item=>item.kind===kind).map(item=>item.action))].join('; ')||'no current records')})),custody,marker:excluded.has('account:'+accountId)?state.value.email:marker,emails,people,orders}
 }
 export async function previewAccountErasure(env:Bindings,actor:Actor,p:any) {
  owner(actor);const state=await facts(env,text(p.accountId,'Account ID'))
  const op:ErasureOperation={version:1,sourceIdentity:await journalSource(env),id:'preview',accountId:state.account.id,actorId:actor.id,at:new Date().toISOString(),reason:'Preview only',mode:'erase',exclusions:[],deleteOrderIds:[],people:state.people,accountEmail:state.value.email,personal:state.personal,qboCustomers:state.rows.bw_qbo_maps.filter(row=>row.kind==='Customer'&&row.native_id===state.account.id).map(row=>({realm:row.realm,source_id:row.source_id,kind:row.kind})),xeroContacts:state.rows.bw_xero_maps.filter(row=>row.kind==='Contact'&&row.native_id===state.account.id).map(row=>({tenant:row.tenant,source_id:row.source_id,kind:row.kind})),receipt:null}
  const result=await plan(env,op,state)
- return {accountId:state.account.id,accountRevision:state.account.revision,requestRevision:state.request?.revision??null,policyRevision:state.policy?.revision??null,reviewHash:await digest(JSON.stringify([state.reviewHash,result.items])),held:state.held,request:state.request??null,items:result.items,classes:result.classes,custody:result.custody,platformBackupWindows:{paidUntil:new Date(Date.now()+30*86400000).toISOString(),freeUntil:new Date(Date.now()+7*86400000).toISOString()},outsideJournal:!!env.ERASURE_JOURNAL}
+ return {accountId:state.account.id,accountRevision:state.account.revision,requestRevision:state.request?.revision??null,policyRevision:state.policy?.revision??null,reviewHash:await digest(JSON.stringify([state.reviewHash,result.items])),held:state.held,serviceRetentionUntil:result.serviceRetentionUntil,request:state.request??null,items:result.items,classes:result.classes,custody:result.custody,platformBackupWindows:{paidUntil:new Date(Date.now()+30*86400000).toISOString(),freeUntil:new Date(Date.now()+7*86400000).toISOString()},outsideJournal:!!env.ERASURE_JOURNAL}
 }
 export async function applyAccountErasure(env:Bindings,operation:ErasureOperation,fingerprint:string,actor?:Actor,state?:Awaited<ReturnType<typeof facts>>) {
  state??=await facts(env,operation.accountId,operation.accountEmail)
@@ -284,7 +329,6 @@ export async function executeAccountErasure(env:Bindings,actor:Actor,p:any,mode:
  if(p.confirm!=='ERASE')fail('CONFIRM','Type ERASE to authorize this reviewed action.',400)
  const reason=text(p.reason,'Erasure reason',1000),state=await facts(env,text(p.accountId,'Account ID'))
  if(!state.request)fail('REQUEST','Record and verify a current erasure request before execution.')
- if(state.value.email.endsWith('@erased.invalid')&&mode==='erase')fail('ERASED','This account is already erased.')
  if(p.accountRevision!==state.account.revision||p.requestRevision!==state.request.revision||p.policyRevision!==(state.policy?.revision??null))fail('CHANGED','Refresh the preview, request, account and retention policy before execution.')
  if(mode==='erase'&&state.held)fail('LEGAL_HOLD','A legal hold blocks redaction. Access may still be revoked.')
  const exclusions=p.exclusions??[],deleteOrderIds=p.deleteOrderIds??[]
@@ -292,6 +336,13 @@ export async function executeAccountErasure(env:Bindings,actor:Actor,p:any,mode:
  if(!Array.isArray(deleteOrderIds)||deleteOrderIds.some(id=>typeof id!=='string')||new Set(deleteOrderIds).size!==deleteOrderIds.length)fail('INPUT','Supply unique reviewed order IDs for explicit deletion.',400)
  const operation:ErasureOperation={version:1,sourceIdentity:await journalSource(env),id:crypto.randomUUID(),accountId:state.account.id,actorId:actor.id,at:new Date().toISOString(),reason,mode,exclusions,deleteOrderIds,people:state.people,accountEmail:state.value.email,personal:state.personal,qboCustomers:state.rows.bw_qbo_maps.filter(row=>row.kind==='Customer'&&row.native_id===state.account.id).map(row=>({realm:row.realm,source_id:row.source_id,kind:row.kind})),xeroContacts:state.rows.bw_xero_maps.filter(row=>row.kind==='Contact'&&row.native_id===state.account.id).map(row=>({tenant:row.tenant,source_id:row.source_id,kind:row.kind})),receipt:null}
  const reviewPlan=await plan(env,{...operation,mode:'erase',exclusions:[],deleteOrderIds:[]},state)
+ if(mode==='erase'&&state.value.email.endsWith('@erased.invalid')) {
+  const priorItems=state.rows.bw_account_erasure_journal.filter(row=>row.account_id===operation.accountId)
+   .map(row=>JSON.parse(row.receipt_json)).filter(receipt=>receipt.mode==='erase').flatMap(receipt=>receipt.items??[]) as Item[]
+  const priorServiceOrders=new Set(priorItems.filter(item=>item.required&&item.id.startsWith('order:')).map(item=>item.id))
+  if(!priorItems.length||!reviewPlan.items.some(item=>item.required&&item.id.startsWith('order:')&&!priorServiceOrders.has(item.id)))fail('ERASED','This account is already erased.')
+ }
+ if(mode==='erase'&&reviewPlan.serviceRetentionUntil)fail('RETENTION',`A service case’s original order is retained until ${reviewPlan.serviceRetentionUntil}.`)
  if(p.reviewHash!==await digest(JSON.stringify([state.reviewHash,reviewPlan.items])))fail('CHANGED','Refresh the erasure preview; its data or financial-floor decisions changed.')
  const result=await plan(env,operation,state)
  operation.receipt={id:operation.id,accountId:operation.accountId,actorId:actor.id,at:operation.at,reason,mode,request:{requester:state.request.requester,channel:state.request.channel,verificationNote:state.request.verification_note,revision:state.request.revision},policyRevision:state.policy?.revision??null,classes:result.classes,items:result.items,exclusions,custody:result.custody,backupWindows:{paidUntil:new Date(Date.parse(operation.at)+30*86400000).toISOString(),freeUntil:new Date(Date.parse(operation.at)+7*86400000).toISOString()},deletedOrders:result.orders.filter(row=>deleteOrderIds.includes(row.id)).map(row=>({id:row.id,currency:row.value.currency??'AUD',totalCents:row.value.totalCents,invoiceNumber:row.value.invoice?.number??null})),commercialHistory:'Preserved unchanged within the seven-year floor; no provider erasure or legal adequacy claimed'}

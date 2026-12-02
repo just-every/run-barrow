@@ -1,4 +1,5 @@
 // Built Worker, native synthetic sessions, real pinned Pier. Screenshots stay outside the public tree.
+import { runScenarios } from '../api/scenarios.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, writeFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import {sheetFixture,csvRows} from '../api/line-sheet-fixture.mjs';
 import {withExif} from '../fixtures/confirmation-image.mjs';
 import {captureRegionWidths,signedContext} from './browser-helpers.mjs';
 import {invoiceDocumentsJourney} from './invoice-documents.mjs';
+import {invoiceDeliveryFixture} from '../api/invoice-delivery-fixture.mjs';
 async function app(page,h) {
  await page.goto(h.origin+'/app');
  if(new URL(page.url()).pathname==='/setup'){
@@ -16,7 +18,83 @@ async function app(page,h) {
 }
 const shot=(page,region,name)=>captureRegionWidths(page,region,name);
 
-test('owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone',async t=>{
+async function verifyInvoiceDelivery(t) {
+ const {h,order,account} = await invoiceDeliveryFixture(t,{built:true});
+ const browser = await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
+ t.after(()=>browser.close());
+ const owner = await signedContext(browser,h);
+ t.after(()=>owner.close());
+ const page = await owner.newPage();
+ await app(page,h);
+ await h.configure({MAIL_PROVIDER:'none'});
+ async function openDelivery() {
+  await page.getByRole('button',{name:'Orders',exact:true}).click();
+  const card = page.getByRole('article').filter({hasText:order.reference});
+  const panel = card.locator('details').filter({has:page.getByText('Invoice delivery',{exact:true})});
+  await panel.getByText('Invoice delivery',{exact:true}).click();
+  return panel;
+ }
+ let panel = await openDelivery();
+ await expect(panel.getByText('Invoice email is unavailable. An outbound mail sender must be configured.')).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Send invoice email'})).toHaveCount(0);
+ await h.configure({MAIL_PROVIDER:'resend'});
+ await page.reload();
+ panel = await openDelivery();
+ await expect(panel.getByRole('status')).toContainText('No invoice email attempts recorded');
+ await panel.getByLabel('Buyer finance contact').selectOption({label:`Trade buyer · ${account.value.email}`});
+ const button = panel.getByRole('button',{name:'Send invoice email'});
+ await button.click();
+ await expect(panel.getByRole('status')).toContainText('Accepted by mail provider');
+ await expect(button).toHaveCount(0);
+ await page.reload();
+ panel = await openDelivery();
+ await expect(panel.getByRole('status')).toContainText('Trade buyer');
+ await expect(panel.getByRole('status')).toContainText('Accepted by mail provider');
+ await page.setViewportSize({width:390,height:844});
+ await expect(panel.getByRole('status')).toBeVisible();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+ assert.equal(h.mail.requests.filter(row=>row.message.subject==='Your Barrow invoice is ready').length,1);
+}
+
+async function verifyFixedDeposit(t) {
+ const {paymentScheduleFixture}=await import('../api/prebook-fixture.mjs');
+ const {h,buyer,publication}=await paymentScheduleFixture(t,{built:true});
+ const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});
+ t.after(()=>browser.close());
+ const owner=await signedContext(browser,h),customer=await signedContext(browser,h,buyer.as);
+ t.after(()=>owner.close());t.after(()=>customer.close());
+ const page=await owner.newPage(),buy=await customer.newPage();
+ await app(page,h);
+ await page.getByRole('button',{name:'Data',exact:true}).click();
+ await page.getByText('Settings: seasonal prebooks',{exact:true}).click();
+ const settings=page.getByRole('region',{name:'Seasonal prebook settings',exact:true});
+ await settings.getByLabel('Deposit type',{exact:true}).selectOption('depositCents');
+ for(const [label,value] of [['Season ID',publication.id],['Season name',publication.name],['Opens at with timezone',publication.opensAt],['Closes at with timezone',publication.closesAt],['Fixed deposit in minor units','10001'],['Season decision reason',publication.reason]])await settings.getByLabel(label,{exact:true}).fill(value);
+ for(const [index,window] of publication.windows.entries()){
+  const group=settings.getByRole('group',{name:`Ship window ${index+1}`,exact:true});
+  for(const [label,key] of [['Window ID','id'],['Window name','name'],['Ship date','shipDate'],['Cancel after','cancelAfter']])await group.getByLabel(label,{exact:true}).fill(window[key]);
+ }
+ await settings.getByRole('button',{name:'Publish season',exact:true}).click();
+ await expect(settings).toContainText('deposit USD 100.01');
+ await app(buy,h);
+ const order=buy.getByRole('region',{name:'Seasonal prebook order',exact:true});
+ await order.getByLabel('Buying season',{exact:true}).selectOption(publication.id);
+ for(const [sku,quantity,window] of [['OAT-1','8','first'],['RYE-1','6','second']]){
+  await order.getByLabel(`${sku} prebook quantity`,{exact:true}).fill(quantity);
+  await order.getByLabel(`${sku} ship window`,{exact:true}).selectOption(window);
+ }
+ await order.getByRole('button',{name:'Prepare seasonal prebook',exact:true}).click();
+ const schedule=buy.getByRole('region',{name:'Payment schedule',exact:true});
+ await expect(buy.getByText('Deposit requirement: USD 100.01.',{exact:true})).toBeVisible();
+ await expect(schedule).toContainText('Scheduled balance USD 445.71 due Fri Mar 5, 2027');
+ await expect(schedule).toContainText('Scheduled balance USD 154.28 due Wed Mar 10, 2027');
+ await shot(buy,schedule,'fixed-prebook-payment-schedule');
+ const card=buy.locator('article.br-order').filter({has:schedule});
+ await card.getByRole('button',{name:'Submit for supplier review',exact:true}).click();
+ await expect(card.getByText('submitted',{exact:true})).toBeVisible();
+}
+
+async function verifySeasonalMatrix(t) {
  const f=await sheetFixture(t,{built:true,https:true}),{h,buyers,sheet,skus}=f,year=new Date().getUTCFullYear()+1,season=`Spring ${year}`;
  const browser=await chromium.launch({headless:true,args:['--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
  const owner=await signedContext(browser,h);t.after(()=>owner.close());const page=await owner.newPage();await app(page,h);
@@ -41,6 +119,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  await shot(buyerPage,card,'confirmation-buyer-revision');
  await card.getByRole('button',{name:'Save revised quantities',exact:true}).click();
  await expect.poll(async()=>(await h.api(`/api/barrow/orders/${order.id}/confirmations`,undefined,buyers.cedar)).confirmations.map(row=>row.stage)).toEqual(['submitted','revised']);
+ await expect(card.getByRole('table').getByRole('cell',{name:'9',exact:true})).toBeVisible();
  await card.getByText('Order confirmations',{exact:true}).click();
  await expect(card).toContainText(`Revises C1: line 2 ${skus[1]} 6 → 3`);await card.getByRole('link',{name:'Download confirmation 2 PDF',exact:true}).waitFor();
  await expect(card).toContainText('Email to the account contact: accepted');
@@ -51,6 +130,7 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  for(const reference of ['synthetic-barrow-season-2','synthetic-barrow-season-3']){const o=await h.command('order.prepare',{accountId:'cedar',lineSheetId:sheet.id,lineSheetRevision:sheet.revision,reference,lines:[{sku:skus[0],quantity:1}]},buyers.cedar);await h.command('order.submit',{orderId:o.id},buyers.cedar)}
  // The owner loads that season by filter and downloads production totals from the Orders screen.
  await page.getByRole('button',{name:'Orders',exact:true}).click();
+ await expect(page.locator('article.br-order')).toHaveCount(3);
  const bulk=page.locator('details.br-card').filter({has:page.getByText('Bulk confirmation CSV',{exact:true})});
  await bulk.getByText('Bulk confirmation CSV',{exact:true}).click();
  await bulk.getByLabel('Season (optional, exactly as published on the line sheet)',{exact:true}).fill(season);
@@ -74,9 +154,9 @@ test('owner records seller and variant details, a buyer revises a two-window sea
  const matrix=csvRows(await readFile(await matrixFile.path(),'utf8'));
  assert.equal(matrix.rows.reduce((sum,row)=>sum+['S','M','3XL'].reduce((qty,size)=>qty+Number(row[size]||0),0),0),11);
  await shot(page,bulk,'confirmation-matrix-layout');
-});
+}
 
-test('buyer books a spring season with a deposit and two windows; supplier closes intake, releases once and records a delayed style visible to buyer and operations',async t=>{
+async function verifySeasonalCommitment(t) {
  const {prebookFixture}=await import('../api/prebook-fixture.mjs');
  const f=await prebookFixture(t,{built:true}),{h,pier,product,po,buyer,publication}=f;
  const browser=await chromium.launch({headless:true,...(process.env.BARROW_CHROMIUM_PATH?{executablePath:process.env.BARROW_CHROMIUM_PATH}:{}),args:['--no-sandbox','--use-mock-keychain','--password-store=basic']});t.after(()=>browser.close());
@@ -98,6 +178,9 @@ test('buyer books a spring season with a deposit and two windows; supplier close
  await orderForm.getByRole('button',{name:'Prepare seasonal prebook',exact:true}).click();await buy.getByRole('heading',{name:'Your orders',exact:true}).waitFor();
  let order=(await h.api('/api/barrow/orders/history',undefined,buyer)).orders.find(row=>row.prebook);assert.ok(order);
  const buyerCommitment=buy.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true});await expect(buyerCommitment).toContainText('USD 210.00');await expect(buyerCommitment).toContainText('Committed 8 · released 0 · outstanding 8');
+ const schedule=buyerCommitment.getByRole('region',{name:'Payment schedule',exact:true});
+ await expect(schedule).toContainText('Scheduled balance USD 364.00 due Fri Mar 5, 2027');
+ await expect(schedule).toContainText('Scheduled balance USD 126.00 due Wed Mar 10, 2027');
  await buy.locator('article.br-order').filter({has:buyerCommitment}).getByRole('button',{name:'Submit for supplier review',exact:true}).click();await expect(buy.locator('article.br-order').filter({has:buyerCommitment}).getByText('submitted',{exact:true})).toBeVisible();
  await page.getByRole('button',{name:'Orders',exact:true}).click();
  const parent=page.locator('article.br-order').filter({has:page.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true})});
@@ -109,10 +192,20 @@ test('buyer books a spring season with a deposit and two windows; supplier close
  const commitment=page.getByRole('region',{name:`Seasonal commitment ${order.id}`,exact:true});await commitment.getByLabel('Commitment window',{exact:true}).selectOption('first');await commitment.getByLabel('Release or delay reason',{exact:true}).fill('First window stock is ready.');await commitment.getByRole('button',{name:'Release selected window',exact:true}).click();await expect(commitment).toContainText('Committed 8 · released 8 · outstanding 0');
  const releaseOrder=page.locator('article.br-order').filter({hasText:`Release of seasonal commitment ${order.id}`});await releaseOrder.getByRole('button',{name:'Approve & reserve stock',exact:true}).click();await expect(releaseOrder.getByText('approved',{exact:true})).toBeVisible();
  await commitment.getByLabel('Commitment window',{exact:true}).selectOption('second');await commitment.getByLabel('Release or delay reason',{exact:true}).fill('Source supplier delayed the rye style.');await commitment.getByLabel('New estimated ship date',{exact:true}).fill('2027-03-15');await commitment.getByRole('button',{name:'Record delayed style',exact:true}).click();await expect(commitment).toContainText('2027-03-15 · backordered');await expect(commitment).toContainText('Committed 6 · released 0 · outstanding 6');await captureRegionWidths(page,parent,'prebook-supplier-commitment');
+ await expect(commitment.getByRole('region',{name:'Payment schedule',exact:true})).toContainText('Scheduled balance USD 126.00 due Wed Mar 10, 2027');
  await parent.getByText('Order follow-through',{exact:true}).click();const orderTrace=parent.getByRole('region',{name:'Order follow-through '+order.id,exact:true});await expect(orderTrace).toContainText('Late spring shipment · current promised date 2027-03-15');await expect(orderTrace).toContainText('Linked commitment and releases');await expect(orderTrace).toContainText('BAR-'+order.id+'-W1');await expect(orderTrace).toContainText('Captured');await expect(orderTrace).toContainText('Job unresolved');await captureRegionWidths(page,orderTrace,'order-followthrough-prebook');
  await buy.reload();await buy.getByRole('button',{name:'Orders',exact:true}).click();await expect(buyerCommitment).toContainText('2027-03-15 · backordered');await expect(buyerCommitment).toContainText('Committed 8 · released 8 · outstanding 0');await captureRegionWidths(buy,buy.locator('article.br-order').filter({has:buyerCommitment}),'prebook-buyer-commitment');
  await page.getByRole('button',{name:'Data',exact:true}).click();const report=page.locator('.br-card').filter({has:page.getByRole('heading',{name:'Fulfillment & backorders',exact:true})}).first();await report.getByRole('button',{name:'Refresh fulfillment',exact:true}).click();await expect(report).toContainText('First spring shipment: committed 8 · released 8 · outstanding 0');await expect(report).toContainText('Late spring shipment: committed 6 · released 0 · outstanding 6');await expect(report).toContainText('2027-03-15 · backordered');await captureRegionWidths(page,report,'prebook-fulfillment');
  for(const region of [report])assert.equal(await region.locator('button,a,[role=button]').evaluateAll(elements=>elements.filter(element=>element.getBoundingClientRect().width>0&&!/[A-Za-z0-9]/.test(element.textContent??'')&&!element.getAttribute('aria-describedby')).length),0);
  const sales=await h.api('/api/barrow/reports/sales?from=2027-01-01&to=2027-12-31');assert.equal(sales.totals[0].bookedCents,70000);assert.equal(sales.rows.filter(row=>row.bookingType==='prebook').length,2);assert.equal(sales.rows.filter(row=>row.bookingType==='prebook-release').length,1);
  await invoiceDocumentsJourney(t);
+}
+
+test('Seasonal commitments and invoice delivery in Orders', async t => {
+ await runScenarios(t, [
+  ['supplier sends an issued invoice from Orders and sees its send status after reload', verifyInvoiceDelivery],
+  ['buyer books a spring season with a deposit and two windows; supplier closes intake, releases once and records a delayed style visible to buyer and operations', verifySeasonalCommitment],
+  ['owner records seller and variant details, a buyer revises a two-window seasonal order before acceptance, and the owner exports that season as style, color and size totals at desktop and phone', verifySeasonalMatrix],
+  ['supplier publishes a fixed deposit and buyer reviews both dated balances before submitting a prebook', verifyFixedDeposit],
+ ]);
 });

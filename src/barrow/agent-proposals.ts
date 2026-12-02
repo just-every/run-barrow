@@ -28,7 +28,7 @@ export async function listAgentProposals(env: Bindings, actor: Actor, orderId: s
 async function submit(env: Bindings, actor: Actor, p: any) {
  if (!actor.agent || !actor.grantId) fail('PROPOSAL_AGENT','Use an explicit account-scoped proposal credential.',403)
  const input=proposalInput(p),grant=await readProposalGrant(env.DB,actor.grantId)
- if (!grant) fail('PROPOSAL_AGENT','This draft credential has no account-scoped proposal authority.',403)
+ if (!grant?.allowedSubstitutes.length) fail('PROPOSAL_AGENT','This draft credential has no account-scoped substitution authority.',403)
  const order=await readOrder(env.DB,actor,text(p.orderId,'Order'))
  if (order.accountId!==grant.accountId) fail('NOT_FOUND','Order not found.',404)
  if (order.lines.some(line=>line.quote)||order.termsAcceptance) fail('PROPOSAL_TERMS','Quoted and signed sales-term orders need a separately reviewed quote or terms revision; this proposal door cannot replace their acceptance.')

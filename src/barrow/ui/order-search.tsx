@@ -1,16 +1,17 @@
 import { useState } from 'react'
+import type { MatchingParcel } from '../order-search'
 import { errorMessage, request } from './api'
 import { day, money, when, type Order } from './types'
 
-type SearchFilters = { company: string; po: string; externalId: string; sku: string; sort: string }
+type SearchFilters = { company: string; po: string; externalId: string; sku: string; trackingNumber: string; sort: string }
 type SearchRow = {
   id: string; revision: string; accountId: string; company: string; po: string
   externalId: string | null; shipWindow: string | null; preparedAt: string
   status: Order['status']; currency: 'USD' | 'AUD'; totalCents: number; orderPath: string
+  matchingParcels: MatchingParcel[]
 }
 type SearchPage = {
   rows: SearchRow[]; page: number; pageSize: 25; hasNext: boolean
-  tracking: 'not recorded: no connected carrier source'
 }
 
 function SearchOrderDetail({ row }: { row: SearchRow }) {
@@ -43,7 +44,7 @@ function SearchOrderDetail({ row }: { row: SearchRow }) {
 }
 
 export function OrderSearch() {
-  const [filters, setFilters] = useState<SearchFilters>({ company: '', po: '', externalId: '', sku: '', sort: 'newest' })
+  const [filters, setFilters] = useState<SearchFilters>({ company: '', po: '', externalId: '', sku: '', trackingNumber: '', sort: 'newest' })
   const [applied, setApplied] = useState<SearchFilters | null>(null)
   const [result, setResult] = useState<SearchPage | null>(null)
   const [loading, setLoading] = useState(false), [error, setError] = useState('')
@@ -61,14 +62,13 @@ export function OrderSearch() {
       if (!loading) void search({ ...filters }, 1)
     }}>
       <div className="br-form-grid">
-        {([['company', 'Company'], ['po', 'PO reference'], ['externalId', 'External order ID'], ['sku', 'SKU']] as const).map(([key, label]) => <label key={key}>{label}<input disabled={loading} value={filters[key]} onChange={event => setFilters(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+        {([['company', 'Company'], ['po', 'PO reference'], ['externalId', 'External order ID'], ['sku', 'SKU'], ['trackingNumber', 'Tracking number']] as const).map(([key, label]) => <label key={key}>{label}<input disabled={loading} maxLength={160} value={filters[key]} onChange={event => setFilters(current => ({ ...current, [key]: event.target.value }))} /></label>)}
         <label>Sort orders<select disabled={loading} value={filters.sort} onChange={event => setFilters(current => ({ ...current, sort: event.target.value }))}>
           <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="ship-asc">Ship window: earliest first</option><option value="ship-desc">Ship window: latest first</option>
         </select></label>
       </div>
       <div className="br-actions"><button type="submit" disabled={loading}>Search</button></div>
     </form>
-    <p className="br-quiet-text">Tracking is not recorded: no connected carrier source.</p>
     {loading && <p role="status">Searching orders…</p>}
     {error && <p role="alert">{error}</p>}
     {result && <div className="br-stack">
@@ -84,6 +84,12 @@ export function OrderSearch() {
           <div><dt>Ship window</dt><dd>{row.shipWindow ? day(row.shipWindow) : 'Unknown — not recorded'}</dd></div>
           <div><dt>Prepared</dt><dd>{when(row.preparedAt)}</dd></div>
         </dl>
+        {row.matchingParcels.length > 0 && <>
+          <h5>Matching parcels</h5>
+          <ul style={{ overflowWrap: 'anywhere' }}>{row.matchingParcels.map(parcel => <li key={parcel.id}>
+            <strong>{parcel.carrier} · {parcel.code}</strong> · Pier shipment {parcel.shipmentId} · Parcel {parcel.id}
+          </li>)}</ul>
+        </>}
         <SearchOrderDetail row={row} />
       </article>)}
       <div className="br-actions" aria-label="Operational search pages">

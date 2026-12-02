@@ -14,7 +14,7 @@ function TotalsLine({ totals }: { totals: Totals }) {
 // RPT-001: booked, shipped, invoiced and outstanding sales by account, SKU, channel, territory and month.
 export function SalesReport() {
   const [report, setReport] = useState<Report | null>(null), [error, setError] = useState('')
-  const [filter, setFilter] = useState({ from: '', to: '', territory: '', channel: '' }), [view, setView] = useState<'byAccount' | 'bySku' | 'byChannel' | 'byTerritory' | 'byMonth'>('byAccount')
+  const [filter, setFilter] = useState({ from: '', to: '', territory: '', channel: '' }), [view, setView] = useState<'byAccount' | 'bySku' | 'byChannel' | 'byTerritory' | 'byMonth' | 'bySeason'>('byAccount')
   const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value.trim()))
   useEffect(() => {
     let current = true
@@ -25,7 +25,7 @@ export function SalesReport() {
   const input = (name: keyof typeof filter, label: string, type = 'text') => <label>{label}<input type={type} value={filter[name]} onChange={event => setFilter(value => ({ ...value, [name]: event.target.value }))} /></label>
   return <div className="br-card br-stack"><h2>Sales by account and product</h2>
     <div className="br-form-grid">{input('from', 'From', 'date')}{input('to', 'To', 'date')}{input('territory', 'Territory')}{input('channel', 'Channel')}
-      <label>Compare by<select value={view} onChange={event => setView(event.target.value as typeof view)}><option value="byAccount">Account</option><option value="bySku">SKU</option><option value="byChannel">Channel</option><option value="byTerritory">Territory</option><option value="byMonth">Month</option></select></label></div>
+      <label>Compare by<select value={view} onChange={event => setView(event.target.value as typeof view)}><option value="byAccount">Account</option><option value="bySku">SKU</option><option value="byChannel">Channel</option><option value="byTerritory">Territory</option><option value="byMonth">Month</option><option value="bySeason">Season</option></select></label></div>
     {error && <Notice error>{error}</Notice>}
     {report && <>
       <p className="br-quiet-text">{report.notes.period} {report.notes.amounts} Read {when(report.checkedAt)}.</p>

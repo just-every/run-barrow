@@ -5,6 +5,13 @@ export type UnitDefinition = { code: string; baseQuantity: string; unitCents: nu
 
 const scale = 1_000_000n
 
+/** Inventory quantities include zero and use Pier's exact six-place decimal format. */
+export function decimal(value: string): bigint {
+ if(typeof value!=='string'||!/^\d{1,10}(\.\d{1,6})?$/.test(value)) fail('PIER_RESPONSE','Pier returned an invalid quantity.',502)
+ const [whole,fraction='']=value.split('.')
+ return BigInt(whole)*scale+BigInt(fraction.padEnd(6,'0'))
+}
+
 /** Parse a positive decimal without introducing binary floating point arithmetic. */
 export function quantityMicro(input: number | string): bigint {
   if (typeof input !== 'number' && typeof input !== 'string') fail('INPUT', 'Quantity must be a positive decimal.', 400)

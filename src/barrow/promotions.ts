@@ -2,12 +2,11 @@ import type { Bindings } from '../auth.server'
 import { audit, changed, commit } from './access'
 import { account } from './accounts'
 import { catalogue } from './pier'
-import { fail, integer, requirePerson, supplierDate, text, type Actor, type Line } from './model'
+import { fail, integer, requirePerson, supplierDate, text, type Actor } from './model'
 import { now } from './clock'
 import { prepareLines } from './unit-lines'
-import { priceLine } from './pricing'
-export type Promotion = { id:string; name:string; kind:'fixed'|'mix'; accounts:string[]; skus:string[]; quantities:Record<string,number>; minimumUnits:number; from:string; to:string; bps:number; priority:number; stackable:boolean }
-export type PromotionLine = { basisCents:number; discountCents:number; offers:{id:string;name:string;discountCents:number}[] }
+import { applyPromotions, type Promotion } from './promotion-pricing'
+export { applyPromotions, type Promotion, type PromotionLine } from './promotion-pricing'
 export const promotionRule='Automatic once per placed order, attributed to its frozen offer IDs. Highest priority qualifies first (ID breaks ties); an exclusive winner replaces account and group discounts and excludes other offers. Otherwise only stackable offers apply in priority order to remaining cents. Approved overrides and negotiated quotes are excluded. Fixed bundles require every listed base-unit quantity; mix offers count eligible base units. Half-up cents per line; returns credit only original net cents with the final return receiving rounding residue. No retroactive requalification.'
 export function promotionAdmin(actor:Actor) { requirePerson(actor);if(actor.staff||!['owner','admin'].includes(actor.role))fail('FORBIDDEN','Only supplier owners and admins configure promotions.',403) }
 export async function promotionSettings(db:D1Database) {
@@ -33,18 +32,6 @@ export async function savePromotions(env:Bindings,actor:Actor,p:any) {
  if(p.revision!==current.revision)fail('CHANGED','Reload promotion settings before saving.',409)
  await commit(env.DB,actor,[env.DB.prepare("INSERT INTO bw_guard(value) SELECT CASE WHEN COALESCE((SELECT revision FROM bw_settings WHERE key='promotions'),'')=? THEN 1 ELSE 0 END").bind(current.revision??''),env.DB.prepare("INSERT INTO bw_settings VALUES('promotions',?,?) ON CONFLICT(key) DO UPDATE SET value_json=excluded.value_json,revision=excluded.revision").bind(JSON.stringify(offers),revision),changed(env.DB),audit(env.DB,actor,'settings:promotions','promotions.saved',{revision,source:'promotion.save',reason:'Supplier published explicit dated account offers and stacking precedence.'})])
  return {offers,revision,rule:promotionRule}
-}
-export function applyPromotions(lines:Line[],offers:Promotion[],accountId:string,date:string):Line[] {
- const eligible=(offer:Promotion)=>lines.filter(line=>offer.skus.includes(line.sku)&&!line.quote&&!line.pricing?.reason.startsWith('Approved override:'))
- const candidates=offers.filter(o=>o.accounts.includes(accountId)&&date>=o.from&&date<=o.to).filter(o=>{const rows=eligible(o);return o.kind==='fixed'?o.skus.every(sku=>rows.filter(l=>l.sku===sku).reduce((s,l)=>s+Number(l.baseQuantity??l.quantity),0)>=o.quantities[sku]):rows.reduce((s,l)=>s+Number(l.baseQuantity??l.quantity),0)>=o.minimumUnits}).sort((a,b)=>b.priority-a.priority||a.id.localeCompare(b.id))
- const chosen=candidates[0]?.stackable?candidates.filter(o=>o.stackable):candidates.slice(0,1)
- return lines.map(line=>{
-  const applicable=chosen.filter(o=>eligible(o).includes(line));if(!applicable.length)return line
-  let basis=line.lineCents!,net=basis
-  if(!applicable[0].stackable&&line.pricing){const rule={...line.pricing.rule,accountDiscountBps:undefined,groupDiscount:undefined};basis=net=priceLine(line.quantity,line.unitCents,rule,date).lineCents}
-  const applied=applicable.map(o=>{const next=Number((BigInt(net)*BigInt(10000-o.bps)+5000n)/10000n),discountCents=net-next;net=next;return {id:o.id,name:o.name,discountCents}})
-  return {...line,lineCents:net,promotion:{basisCents:basis,discountCents:basis-net,offers:applied}}
- })
 }
 export async function promotionPreview(env:Bindings,actor:Actor,p:any) {
  promotionAdmin(actor);const selected=await account(env.DB,actor,text(p.accountId,'Account')),catalog=await catalogue(env,selected)

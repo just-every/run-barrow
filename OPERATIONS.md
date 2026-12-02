@@ -37,13 +37,9 @@ Dev and preview use the same owner and canonical `.wrangler/state`; the local
 development outbox is available only on loopback. The outbox needs this checkout’s private development gate. Private settings are
 kept in `.dev.vars` with mode 0600 and are not copied into build output.
 
-Local export creates a private archive with an integrity receipt and explicit
-exclusions. Barrow archives its account, order, approval, import custody and erasure tables. Owner/auth, outbox, bookkeeping, private settings and
-transient runtime state are excluded. Import validates and restores atomically
-into an empty destination; confirmed reset preserves export archives. Run setup
-after restore to establish a fresh owner. Each first-party seed verifies local
-export/import/export equivalence across its supported resources. Remote transfer
-is available only when the adapter declares complete resource coverage.
+For the Barrow archive inventory, owner setup before journal attachment and
+import, and the rehearsal procedure, follow [Back up, restore and upgrade
+Barrow](docs/BACKUP-RESTORE.md).
 
 Preserve ambiguous state and applied migration history. Never place a remote
 credential, owner secret or local resource ID in source. A schema change needs

@@ -1,10 +1,61 @@
+import { runScenarios } from './scenarios.mjs'
 import { buyingProfilesFixture } from './buying-profiles-fixture.mjs';
 import { activateStaff } from './harness.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { installation, stock, accountValue, archive, restore } from './harness.mjs';
 
-test('PRI-002 / PRI-007: dated volume/graduated breaks, account/group precedence and approved overrides explain and freeze exact commercial totals',async t=>{
+async function verifyRecipientBookRoundTrip(t) {
+ const h = await installation();
+ t.after(() => h.close());
+ const source = await h.command('account.save', { id: 'bakery', value: {
+  ...accountValue('bakery', 'bakery@example.test'), name: 'Bakery', territory: 'Central dawn', currency: 'NZD',
+  prices: [
+   { sku: '+TRAY', unitCents: 260, msrpCents: 490, minQty: 6, casePack: 6, increment: 6 },
+   { sku: "'+TRAY", unitCents: 721, msrpCents: 0, minQty: 1, increment: 2 },
+  ],
+ } });
+ let destination = await h.command('account.save', { id: 'cafe', value: {
+  ...accountValue('cafe', 'cafe@example.test'), name: 'Cafe', territory: 'North Shore', prices: [],
+ } });
+ const buyer = { as: await h.signIn(destination.value.email) };
+ assert.deepEqual((await h.api('/api/barrow/accounts?q=CENTRAL%20DAWN')).accounts.map(account => account.id), [source.id]);
+ assert.deepEqual((await h.api('/api/barrow/accounts?q=CENTRAL%20DAWN', undefined, buyer)).accounts, []);
+
+ const exportUrl = '/api/barrow/price-book.csv?accountId=bakery';
+ await h.api(exportUrl + '&packing=1', undefined, { ...buyer, status: 403 });
+ const packing = await (await h.request(exportUrl + '&packing=1')).text();
+ const legacy = await (await h.request(exportUrl)).text();
+ assert.match(packing, /"'\+TRAY","NZD","260","490","6","6","6"/);
+ assert.match(packing, /"''\+TRAY","NZD","721","0","1","","2"/);
+ const importBook = (csv, opts) => h.command('price-book.import', { accountId: destination.id, revision: destination.revision, csv }, opts);
+ const refused = await importBook(packing, { status: 400 });
+ assert.match(refused.error.message, /order minimum/);
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/cafe'), destination);
+ destination = await h.command('account.save', { id: destination.id, revision: destination.revision, value: {
+  ...destination.value, minimumCents: 0, currency: 'NZD', prices: [{ ...source.value.prices[0], units: [
+   { code: 'tray', baseQuantity: '6', unitCents: 1560, packContents: 'Six pastries' },
+  ], pricing: { effectiveFrom: '2000-01-01', effectiveTo: '2099-12-31', accountDiscountBps: 200 } }],
+ } });
+ for (const csv of [null, packing.replace('"sku","currency"', '"sku,currency"')]) {
+  await importBook(csv, { status: 400 });
+ }
+ const invalidRules = await importBook(packing.replace('"6","6","6"', '"7","6","6"'), { status: 409 });
+ assert.equal(invalidRules.error.code, 'ACCOUNT_PRICE_RULE');
+ assert.deepEqual(await h.api('/api/barrow/accounts/by-id/cafe'), destination);
+ const expected = [destination.value.prices[0], source.value.prices[1]];
+ destination = await importBook(packing);
+ assert.deepEqual(destination.value.prices, expected);
+ destination = await importBook(legacy);
+ assert.deepEqual(destination.value.prices, expected);
+ destination = await importBook(packing.replace('"6","6","6"', '"6","",""'));
+ assert.equal(destination.value.prices[0].casePack, undefined);
+ assert.equal(destination.value.prices[0].increment, undefined);
+ assert.deepEqual(destination.value.prices[0].units, expected[0].units);
+ assert.deepEqual(destination.value.prices[0].pricing, expected[0].pricing);
+}
+
+async function verifyPricingPrecedence(t) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'500');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,BARROW_TEST_CLOCK:'2026-10-27T12:00:00Z'}});t.after(()=>h.close());
  const easternDay='2026-10-27';
@@ -57,9 +108,9 @@ test('PRI-002 / PRI-007: dated volume/graduated breaks, account/group precedence
  for(const pricing of [{...rule,breaks:[{fromQuantity:'10',unitCents:800},{fromQuantity:'9',unitCents:700}]},{...rule,accountDiscountBps:10001},{...rule,effectiveFrom:'2026-02-30'},{...rule,override:{unitCents:1,reason:''}}]) await h.command('account.save',{id:account.id,revision:account.revision,value:{...account.value,prices:[{...account.value.prices[0],pricing}]}},{status:400});
  const grant=await h.api('/api/barrow/agent-token',{});const agent={as:'',headers:{authorization:`Bearer ${grant.token}`}};const agentDraft=await h.command('order.prepare',{accountId:account.id,lines:[{sku:'OAT-1',quantity:3,unitCents:1}]},agent);assert.equal(agentDraft.totalCents,999);assert.equal(agentDraft.preparedBy,'Barrow scoped agent for Supplier');
  await h.command('account.save',{id:account.id,revision:account.revision,value:account.value},{as:'',headers:{authorization:`Bearer ${grant.token}`},status:403});
-});
+}
 
-test('MSRP books import and edit exact USD/CAD cents and preserve configured sheet, PDF and order document prices without changing wholesale totals',async t=>{
+async function verifyMsrpDocuments(t) {
  const {sheetFixture,csvRows}=await import('./line-sheet-fixture.mjs');
  const f=await sheetFixture(t),{h,cedar,wren,sheet,other,buyers}=f;
  for(const [a,s,who,code,base,display] of [[cedar,sheet,buyers.cedar,'USD',1201,'both'],[wren,other,buyers.wren,'CAD',1303,'wholesale']]){
@@ -102,14 +153,14 @@ test('MSRP books import and edit exact USD/CAD cents and preserve configured she
  await h.command('shipping.settings',{revision:null,methods:[{id:'parcel',name:'USD parcel',kind:'parcel',accountIds:[],states:[],warehouses:[],minCents:0,maxCents:null,baseCents:1500,handlingCents:0,freeOverCents:null,transitMinDays:2,transitMaxDays:5,quoteRequired:false}]});
  assert.equal((await h.api(`/api/barrow/shipping/options?quoteId=${quote.id}`,undefined,{...buyers.wren,status:409})).error.code,'SHIPPING_CURRENCY');
  assert.equal((await h.api(`/api/barrow/quotes/${quote.id}`,undefined,buyers.wren)).currency,'CAD');
-});
+}
 
 const csvRows = text => {
  const [columns, ...rows] = text.trim().split('\r\n').map(row => row.slice(1, -1).split('","').map(value => value.replaceAll('""', '"')));
  return rows.map(row => Object.fromEntries(columns.map((column, index) => [column, row[index]])));
 };
 
-test('CAT-006: one company buyer deliberately selects approved brand price books; exact currencies, sellers and accepted terms survive orders, invoices and later seller edits', async t => {
+async function verifySelectedSeller(t) {
  const f = await buyingProfilesFixture(t), { h, account, buyer, buyerId, profiles, brands, specifications } = f;
  assert.deepEqual((await f.read()).profiles.map(profile => profile.id), [profiles[0].id]);
  assert.equal((await f.read({})).profiles.length, 2);
@@ -193,9 +244,9 @@ test('CAT-006: one company buyer deliberately selects approved brand price books
  assert.ok(!erased.buyingprofiles.some(profile=>profile.accountId===unused.id));assert.ok(!erased.profileapprovals.some(approval=>approval.accountId===unused.id));
  await h.api(`/api/barrow/catalogue?accountId=${unused.id}&profileId=${unusedProfile.id}`,undefined,{...unusedBuyer,status:404});
 
-});
+}
 
-test('promotion mix qualification, removal, exclusive precedence and source-priced partial returns reconcile once in the scoped conversion report',async t=>{
+async function verifyPromotionSettlement(t) {
  const {promotionFixture,promotedReturn}=await import('./promotion-fixture.mjs');const f=await promotionFixture(t),{h,buyer,lines,offer}=f;
  let preview=await f.preview();assert.equal(preview.currentTotalCents,3204);assert.equal(preview.basisCents,4004);assert.equal(preview.totalCents,3604);assert.equal(preview.discountCents,400);assert.equal(preview.beforeMarginCents,2004);assert.equal(preview.marginCents,2404);
  const draft=await f.prepare();assert.equal(draft.totalCents,3604);
@@ -232,9 +283,9 @@ test('promotion mix qualification, removal, exclusive precedence and source-pric
  for(const rows of [unknown.byProduct,unknown.byRep,unknown.byCohort]){assert.ok(rows.length>0);for(const row of rows)assert.deepEqual([row.promotionReturnedCents,row.netPromotedCents],[null,null]);}
 
 
-});
+}
 
-test('fixed bundle requirements, dated account eligibility, ordered stacking and stale promotion drafts are enforced through public commands',async t=>{
+async function verifyPromotionStacking(t) {
  const {promotionFixture}=await import('./promotion-fixture.mjs');const f=await promotionFixture(t),{h,offer,lines,buyer}=f;
  const fixed={...offer,id:'fixed',kind:'fixed',quantities:Object.fromEntries(lines.map(l=>[l.sku,2]))};await f.save([fixed]);assert.equal((await f.preview()).totalCents,3604);assert.equal((await f.preview([{...lines[0],quantity:1},lines[1]])).discountCents,0);
  const stack={...offer,id:'first',stackable:true,priority:30};await f.save([stack,{...stack,id:'second',bps:2000,priority:20},{...offer,id:'lower-exclusive',bps:9000,priority:10}]);let preview=await f.preview();assert.equal(preview.totalCents,2308);assert.deepEqual(preview.lines[0].promotion.offers.map(o=>o.id),['first','second']);
@@ -269,9 +320,9 @@ test('fixed bundle requirements, dated account eligibility, ordered stacking and
  await h.db.prepare("UPDATE bw_orders SET value_json=json_set(value_json,'$.preparedAt','2026-06-12T16:00:00Z') WHERE id=?").bind(stacked.id).run();
  const stackedReport=await h.api('/api/barrow/reports/quotes?from=2026-06-01&to=2026-06-30&currency=USD');assert.deepEqual([stackedReport.totals.promotedOrders,stackedReport.totals.promotionDiscountCents,stackedReport.totals.promotionGrossCents,stackedReport.totals.promotionReturnedCents,stackedReport.totals.netPromotedCents],[1,896,2308,0,2308]);assert.deepEqual(stackedReport.promotionOffers,[{id:'first',name:'Spring mix',orders:1,discountCents:320,grossCents:2308,returnedCents:0,netCents:2308},{id:'second',name:'Spring mix',orders:1,discountCents:576,grossCents:2308,returnedCents:0,netCents:2308}]);
  await h.command('promotion.save',{revision:null,offers:[]},{status:409});await h.command('promotion.save',{revision,offers:[{...offer,bps:10001}]},{status:400});
-});
+}
 
-test('scheduled book revisions quote exact USD prices on either side of midnight Eastern and refuse stale cart and quote acceptance',async t=>{
+async function verifyScheduledBooks(t) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'500');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,BARROW_TEST_CLOCK:'2030-01-02T04:59:59Z'}});t.after(()=>h.close());
  const prices=[{sku:'OAT-1',unitCents:1201,minQty:1}],revised=[{sku:'OAT-1',unitCents:1303,minQty:1}];
@@ -306,9 +357,9 @@ test('scheduled book revisions quote exact USD prices on either side of midnight
  const imported=await h.api('/api/barrow/accounts/by-id/cedar');assert.deepEqual(imported.value.priceRevisions,a.value.priceRevisions);assert.deepEqual(imported.value.usdConversion,basis);assert.equal(imported.value.prices[0].unitCents,1411);
  assert.deepEqual((await h.command('quote.request',{accountId:a.id,lines:[{sku:'OAT-1',quantity:3}]},buyer)).request.map(l=>[l.unitCents,l.lineCents]),[[1409,4227]]);
  const backup=await archive(h),restored=await installation();t.after(()=>restored.close());await restore(restored,backup);assert.deepEqual((await restored.api('/api/barrow/accounts/by-id/cedar')).value.priceRevisions,a.value.priceRevisions);
-});
+}
 
-test('explicit foreign currency books preserve exact cents in every commercial document and disclose a frozen dated USD reporting basis',async t=>{
+async function verifyCurrencyDocuments(t) {
  const pier=await installation({pier:true});t.after(()=>pier.close());const source=await stock(pier,'500');
  const h=await installation({bindings:{PIER_ORIGIN:pier.origin,PIER_SESSION:pier.cookie,BARROW_TEST_CLOCK:'2030-01-03T12:00:00Z'}});t.after(()=>h.close());
  const basis={asOf:'2030-01-02',numerator:73,denominator:100,source:'Synthetic supplier daily reference'};
@@ -343,9 +394,9 @@ test('explicit foreign currency books preserve exact cents in every commercial d
  const noBasis=await h.command('account.save',{id:a.id,revision:a.revision,value:{...a.value,usdConversion:undefined}});
  const plain=await h.command('order.prepare',{accountId:a.id,reference:'No inferred conversion',lines:[{sku:'OAT-1',quantity:1}]},buyer);await h.command('order.submit',{orderId:plain.id},buyer);await h.command('order.approve',{orderId:plain.id});assert.equal((await h.api('/api/barrow/reports/finance?asOf=2030-01-31')).rows.find(r=>r.orderId===plain.id).usdCents,null);
  await h.command('account.save',{id:a.id,revision:noBasis.revision,value:{...noBasis.value,usdConversion:{...basis,denominator:0}}},{status:409});
-});
+}
 
-test('seasonal brand profile requires current approval and keeps the exact CAD seller, deposit and linked invoice without mixing currencies',async t=>{
+async function verifySeasonalSeller(t) {
  const {prebookFixture}=await import('./prebook-fixture.mjs');
  const f=await prebookFixture(t),{h,pier,product,po,buyer,account,publication,input}=f;
  const brand=await h.command('brand.save',{id:'synthetic-barrow-710',revision:null,value:{name:'Canadian seasonal seller',seller:{legalName:'Synthetic Barrow Canada Inc.',address:'20 Bay Street, Toronto, ON'},currency:'CAD'}});
@@ -367,4 +418,33 @@ test('seasonal brand profile requires current approval and keeps the exact CAD s
  const report=await h.api('/api/barrow/reports/sales?from=2027-01-01&to=2027-12-31');assert.equal(report.totals.length,1);assert.equal(report.totals[0].currency,'CAD');assert.equal(report.totals[0].bookedCents,86824);assert.equal(report.totals[0].invoicedCents,66424);
  await h.command('profile.grant',{profileId:profile.id,userId:buyerId,approved:false,reason:'Supplier revoked Canadian purchasing.'});
  await h.command('order.prepare',request,{...buyer,status:404});
-});
+}
+
+test("Pricing precedence and scheduled book revisions preserve reviewed terms", async t => {
+ await runScenarios(t, [
+  ["PRI-002 / PRI-007: dated volume/graduated breaks, account/group precedence and approved overrides explain and freeze exact commercial totals", verifyPricingPrecedence],
+  ["scheduled book revisions quote exact USD prices on either side of midnight Eastern and refuse stale cart and quote acceptance", verifyScheduledBooks],
+ ])
+})
+
+test("Recipient price books round-trip and preserve values in commercial documents", async t => {
+ await runScenarios(t, [
+  ["recipient CSV round-trips every exported field and keeps existing destination rules when omitted", verifyRecipientBookRoundTrip],
+  ["MSRP books import and edit exact USD/CAD cents and preserve configured sheet, PDF and order document prices without changing wholesale totals", verifyMsrpDocuments],
+  ["explicit foreign currency books preserve exact cents in every commercial document and disclose a frozen dated USD reporting basis", verifyCurrencyDocuments],
+ ])
+})
+
+test("Buying profiles preserve the selected seller and currency through orders", async t => {
+ await runScenarios(t, [
+  ["CAT-006: one company buyer deliberately selects approved brand price books; exact currencies, sellers and accepted terms survive orders, invoices and later seller edits", verifySelectedSeller],
+  ["seasonal brand profile requires current approval and keeps the exact CAD seller, deposit and linked invoice without mixing currencies", verifySeasonalSeller],
+ ])
+})
+
+test("Promotion qualification, stacking, and returns preserve reviewed amounts", async t => {
+ await runScenarios(t, [
+  ["promotion mix qualification, removal, exclusive precedence and source-priced partial returns reconcile once in the scoped conversion report", verifyPromotionSettlement],
+  ["fixed bundle requirements, dated account eligibility, ordered stacking and stale promotion drafts are enforced through public commands", verifyPromotionStacking],
+ ])
+})

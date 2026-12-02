@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { runScenarios } from '../api/scenarios.mjs';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import { chromium, expect } from '@playwright/test';
@@ -12,7 +13,7 @@ async function captureRegionWidths(page,region,name) {
  await page.setViewportSize({width:1440,height:1000});
 }
 async function open(page,h){await page.goto(h.origin+'/app');if(new URL(page.url()).pathname==='/setup'){await page.getByLabel('Your name').fill('Supplier owner');await page.getByRole('checkbox').check();await page.getByRole('button',{name:'Finish setup',exact:true}).click()}}
-test('finance configures net terms, holds checkout and releases one reviewed order after partial payment with current source-linked credit at desktop and phone',async t=>{
+async function verifyConditionalRelease(t) {
  const f=await cardFixture(t,{built:true,https:true}),{h,buyer}=f;
  const {order:source,payment:prepared}=await f.prepared();let payment=await h.command('card.authorize',{paymentId:prepared.id,consent:true,amountCents:prepared.amountCents,surchargeCents:prepared.surchargeCents},buyer);payment=await h.command('card.capture',{paymentId:payment.id,reason:'Collect the verified source invoice.'});
  const finance=await activateStaff(h,'policy-finance@example.test',{role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:100000,refundLimitCents:0});
@@ -29,9 +30,9 @@ test('finance configures net terms, holds checkout and releases one reviewed ord
  await open(operator,h);await operator.getByRole('button',{name:'Reports',exact:true}).click();settings=operator.getByRole('region',{name:'Credit settings',exact:true});await expect(settings).toContainText('USD 920.00');await settings.getByText('Hold and controlled release',{exact:true}).click();await settings.getByLabel('Maximum resulting exposure cents',{exact:true}).fill('21000');await settings.getByLabel('Decision reason',{exact:true}).fill('Release this exact order after the verified partial payment.');await captureRegionWidths(operator,settings,'credit-policy-finance-release-review');await settings.getByRole('button',{name:'Approve conditional release',exact:true}).click();await expect(settings).toContainText('Account release recorded');await expect(settings).toContainText('Finance recorded a conditional release.');await captureRegionWidths(operator,settings,'credit-policy-finance-released');await expect(settings.getByRole('alert')).toHaveCount(0);await h.command('order.submit',{orderId:draft.id},buyer);await h.command('order.approve',{orderId:draft.id});
  await owner.reload();await owner.getByRole('button',{name:'Data',exact:true}).click();const report=owner.locator('.br-card').filter({has:owner.getByRole('heading',{name:'Invoice aging and finance',exact:true})}).first();await expect(report).toContainText('Current credit exposure');await expect(report).toContainText('USD 210.00');await expect(report).toContainText('USD 790.00');await expect(report.getByRole('link',{name:draft.id,exact:true})).toBeVisible();await captureRegionWidths(owner,report,'credit-policy-finance-sources');
  }catch(error){const dir=process.env.BARROW_JOURNEY_EVIDENCE??'/tmp/barrow-credit-policy';await mkdir(dir,{recursive:true});await owner.screenshot({path:dir+'/failure-owner.png',fullPage:true});console.error('Owner page path',new URL(owner.url()).pathname);throw error}
-});
+}
 
-test('finance reviews seasonal sources, rejects a stale deposit release and freshly approves the held buyer order without another capture',async t=>{
+async function verifySeasonalRelease(t) {
  const {readyDepositFixture}=await import('../api/prebook-fixture.mjs');
  const f=await readyDepositFixture(t,{built:true}),{h,pier,buyer,payment,edge}=f;let {commitment}=f;
  const finance=await activateStaff(h,['synthetic-barrow-804','example.test'].join('@'),{role:'finance',accounts:['cedar'],warehouses:[],reports:['finance'],discountLimitCents:0,stockExceptionLimitCents:0,creditLimitCents:100000,refundLimitCents:0});
@@ -58,4 +59,11 @@ test('finance reviews seasonal sources, rejects a stale deposit release and fres
  await target.getByRole('button',{name:'Submit for supplier review',exact:true}).click();await expect(target).toContainText('submitted');const accepted=await h.command('order.approve',{orderId:draft.id});assert.ok(accepted.invoice&&accepted.pierOrderId);await customer.reload();await customer.getByRole('button',{name:'Orders',exact:true}).click();await expect(target).toContainText('approved');await captureRegionWidths(customer,target,'seasonal-credit-accepted');
  const current=await h.api('/api/barrow/account-credit?accountId=cedar',undefined,finance.who);assert.deepEqual([current.exposureCents,current.depositsCents],[68000,6000]);assert.equal(edge.captures,1);assert.equal((await pier.api('/api/pier/state')).orders.length,2);
  for(const page of [operator,customer])assert.equal(await page.locator('button,a,[role=button]').evaluateAll(elements=>elements.filter(element=>element.getBoundingClientRect().width>0&&!/[A-Za-z0-9]/.test(element.textContent??'')&&!element.getAttribute('aria-describedby')).length),0);
+}
+
+test('Finance reviews conditional and seasonal credit releases', async t => {
+ await runScenarios(t, [
+  ['finance configures net terms, holds checkout and releases one reviewed order after partial payment with current source-linked credit at desktop and phone', verifyConditionalRelease],
+  ['finance reviews seasonal sources, rejects a stale deposit release and freshly approves the held buyer order without another capture', verifySeasonalRelease],
+ ]);
 });

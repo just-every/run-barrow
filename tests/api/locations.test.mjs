@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { installation, stock, accountValue } from './harness.mjs';
+import { installation, stock, accountValue, activateStaff } from './harness.mjs';
 
 import { easternDay } from '../eastern-day.mjs';
 
@@ -84,4 +84,95 @@ test('ACC-003: a headquarters bill-to and two store ship-tos, orders to each sto
  await h.command('location.save', { accountId: 'wren', kind: 'contact', value: { name: 'Robin Wren', email: 'robin@example.test' } }, wren);
  await h.command('account.erase', { accountId: 'wren', confirm: 'ERASE' });
  assert.equal(JSON.stringify(JSON.parse(await (await h.request('/api/barrow/export.json')).text()).locations).includes('Robin Wren'), false);
+});
+
+test('TAX-003: a company registers a resale certificate, staff review it, and only listed in-state orders show coverage through expiry', async t => {
+ const h = await installation({ bindings: { BARROW_TEST_CLOCK: '2026-11-02T04:59:59Z' } });
+ t.after(() => h.close());
+ const cedar = await h.command('account.save', { id: 'cedar', value: accountValue('cedar-pier') });
+ await h.command('account.save', { id: 'wren', value: { ...accountValue('wren-pier', 'wren@example.test'), name: 'Wren & Co.' } });
+ const buyer = { as: await h.signIn('buyer@example.test') }, wren = { as: await h.signIn('wren@example.test') };
+ const { who: finance } = await activateStaff(h, 'finance@example.test', { role: 'finance', accounts: ['cedar'], warehouses: [], reports: ['finance'], discountLimitCents: 0, stockExceptionLimitCents: 0 });
+ const saveShipTo = (accountId, opts, name, state, zip) => h.command('location.save', { accountId, kind: 'ship-to', value: { name, state, zip, line1: '1 Main Street', city: name } }, opts);
+ const covered = await saveShipTo('cedar', buyer, 'Brooklyn', 'NY', '11201');
+ const sameState = await saveShipTo('cedar', buyer, 'Albany', 'NY', '12207');
+ const otherState = await saveShipTo('cedar', buyer, 'Newark', 'NJ', '07102');
+ const otherCompany = await saveShipTo('wren', wren, 'Buffalo', 'NY', '14201');
+ const { actor: owner } = await h.api('/api/barrow/state');
+ const { actor: purchaser } = await h.api('/api/barrow/state', undefined, buyer);
+ // Represent existing orders without an inventory connection. All register and coverage actions use HTTP.
+ await h.db.batch([covered, sameState, otherState].map(location => {
+  const order = {
+   id: location.value.name.toLowerCase(), revision: 'original-order', accountId: cedar.id, accountRevision: cedar.revision,
+   customerName: cedar.value.name, reference: location.value.name, status: 'submitted', preparedBy: purchaser.id, preparedAt: '2026-11-01T15:00:00Z',
+   lines: [{ sku: 'OAT-1', quantity: 2, unitCents: 6500 }], totalCents: 13000, currency: 'USD', termsDays: 30,
+   shipTo: { id: location.id, revision: location.revision, ...location.value },
+  };
+  return h.db.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(order.id, order.accountId, JSON.stringify(order), order.revision);
+ }));
+ const register = (payload, opts = buyer) => h.command('resale-certificate.register', { accountId: 'cedar', reference: 'NY-4471', state: 'ny', effectiveOn: '2026-11-02', expiresOn: '2026-11-04', shipToIds: [covered.id], ...payload }, opts);
+ const list = (opts = buyer) => h.api('/api/barrow/resale-certificates?accountId=cedar', undefined, opts);
+ const history = async (opts = buyer) => (await h.api('/api/barrow/orders/history', undefined, opts)).resaleCoverage;
+ const detail = () => h.api('/api/barrow/orders/brooklyn', undefined, buyer);
+ const brooklynOrder = await detail();
+ assert.equal((await list({ ...wren, status: 404 })).error.code, 'NOT_FOUND');
+ assert.equal((await register({}, { ...wren, status: 404 })).error.code, 'NOT_FOUND');
+ assert.equal((await list({ ...finance, status: 403 })).error.code, 'FORBIDDEN');
+ for (const location of [otherState, otherCompany]) assert.equal((await register({ shipToIds: [covered.id, location.id] }, { ...buyer, status: 400 })).error.code, 'LOCATION');
+ for (const effectiveOn of ['2026-02-30', '2026-11-05']) assert.equal((await register({ effectiveOn }, { ...buyer, status: 400 })).error.code, 'DATE');
+ assert.deepEqual((await list()).certificates, []);
+ const pending = await register({ status: 'approved', reviewedBy: owner.id });
+ assert.equal(pending.status, 'pending');
+ assert.equal(pending.registeredBy, purchaser.id);
+ assert.equal((await history()).brooklyn.status, 'pending');
+ const review = (payload, opts = {}) => h.command('resale-certificate.review', { accountId: 'cedar', id: pending.id, revision: pending.revision, decision: 'approved', reason: 'Reviewed the certificate for Brooklyn.', ...payload }, opts);
+ assert.equal((await review({}, { ...buyer, status: 403 })).error.code, 'FORBIDDEN');
+ assert.equal((await review({}, { ...finance, status: 403 })).error.code, 'FORBIDDEN');
+ assert.equal((await review({ accountId: 'wren' }, { status: 404 })).error.code, 'NOT_FOUND');
+ const { token } = await h.api('/api/barrow/agent-token', {});
+ const agent = { as: '', headers: { authorization: `Bearer ${token}` }, status: 403 };
+ assert.equal((await list(agent)).error.code, 'PERSON_REQUIRED');
+ assert.equal((await review({}, agent)).error.code, 'PERSON_REQUIRED');
+ const approved = await review({});
+ assert.deepEqual(approved.review, { by: owner.id, at: '2026-11-02T04:59:59.000Z', reason: 'Reviewed the certificate for Brooklyn.' });
+ assert.equal((await review({}, { status: 409 })).error.code, 'CHANGED');
+ assert.equal((await history()).brooklyn.status, 'not-yet-effective');
+ await h.configure({ BARROW_TEST_CLOCK: '2026-11-02T05:00:00Z' });
+ const current = await history();
+ assert.deepEqual(current.brooklyn, { status: 'covered', asOf: '2026-11-02', certificateId: pending.id, reference: 'NY-4471', effectiveOn: '2026-11-02', expiresOn: '2026-11-04' });
+ assert.equal(current.albany.status, 'uncovered');
+ assert.equal(current.newark.status, 'uncovered');
+ assert.deepEqual(await history(wren), {});
+ assert.deepEqual(await detail(), brooklynOrder, 'coverage stays separate from the stored order evidence');
+ await h.configure({ BARROW_TEST_CLOCK: '2026-11-05T04:59:59Z' });
+ assert.equal((await history()).brooklyn.status, 'covered', 'the entire expiry day is covered in Eastern time');
+ await h.configure({ BARROW_TEST_CLOCK: '2026-11-05T05:00:00Z' });
+ assert.equal((await history()).brooklyn.status, 'expired');
+ const renewal = await register({ effectiveOn: '2026-11-05', expiresOn: '2027-11-04' });
+ assert.equal((await history()).brooklyn.status, 'pending');
+ await review({ id: renewal.id, revision: renewal.revision, decision: 'declined', reason: 'Enter the updated certificate reference.' });
+ assert.equal((await history()).brooklyn.status, 'expired');
+ assert.deepEqual((await list()).certificates.map(row => [row.id, row.status]), [[renewal.id, 'declined'], [pending.id, 'approved']]);
+ const events = (await h.api('/api/barrow/audit?accountId=cedar')).events;
+ assert.ok(events.some(event => event.subjectId === pending.id && event.action === 'resale-certificate.approved' && event.actorId === owner.id && event.revision === approved.revision));
+ await h.command('location.archive', { accountId: 'cedar', id: covered.id, revision: covered.revision }, buyer);
+ assert.equal((await history()).brooklyn.status, 'uncovered');
+ const wrenCertificate = await register({ accountId: 'wren', reference: 'NY-WREN', shipToIds: [otherCompany.id] }, wren);
+ const certificateRows = async opts => (await h.api('/api/barrow/export.json', undefined, opts)).resalecertificates;
+ const { review: approvedReview, ...approvedFields } = approved;
+ const approvedExport = { ...approvedFields, reviewedBy: approvedReview.by, reviewedAt: approvedReview.at, reviewReason: approvedReview.reason };
+ assert.deepEqual((await certificateRows(buyer)).find(row => row.id === approved.id), approvedExport);
+ assert.deepEqual((await certificateRows(buyer)).map(row => row.id), [renewal.id, approved.id]);
+ assert.deepEqual((await certificateRows(wren)).map(row => row.id), [wrenCertificate.id]);
+ assert.deepEqual((await certificateRows({})).map(row => row.id), [wrenCertificate.id, renewal.id, approved.id]);
+ assert.equal(await certificateRows(finance), undefined);
+ const csvPath = '/api/barrow/export/resalecertificates.csv';
+ assert.equal((await h.request(csvPath, finance)).status, 403);
+ const csv = await (await h.request(csvPath, buyer)).text();
+ assert.equal(csv.split('\r\n')[0], '"id","accountId","revision","reference","state","effectiveOn","expiresOn","shipToIds","registeredBy","registeredAt","status","reviewedBy","reviewedAt","reviewReason"');
+ assert.ok(csv.includes(`"[""${covered.id}""]"`));
+ assert.ok(csv.includes(approvedReview.reason));
+ assert.ok(!csv.includes(wrenCertificate.reference));
+ await h.command('account.erase', { accountId: 'wren', confirm: 'ERASE' });
+ assert.equal(await h.db.prepare('SELECT 1 FROM bw_resale_certificates WHERE account_id=?').bind('wren').first(), null);
 });

@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
@@ -253,7 +254,7 @@ async function exactExchangeFixture(t,clock=frozen) {
  return {h,pier,source,a,buyer,owner,grant,writer,current,quotes,stage,review,approval,apply,untouched,audit};
 }
 
-test('quote-configured-shipping: configured pickup uses native delivery rules, binds reviewed settings and applies once as a person',async t=>{
+async function verifyIntegrationPickup(t) {
  const f=await exactExchangeFixture(t),{h,a,buyer,writer}=f;
  const pickup={id:'pickup',name:'Local pickup',kind:'pickup',accountIds:[a.id],states:[],warehouses:[],minCents:0,maxCents:null,baseCents:0,handlingCents:0,freeOverCents:null,transitMinDays:0,transitMaxDays:0,quoteRequired:false};
  let settings=await h.command('shipping.settings',{revision:null,methods:[pickup]});
@@ -275,9 +276,9 @@ test('quote-configured-shipping: configured pickup uses native delivery rules, b
  assert.deepEqual(native.revisions[0].delivery,applied.result.revisions[0].delivery);assert.deepEqual(native.revisions[0].lines,applied.result.revisions[0].lines);
  await f.audit(applied.receipt);
  t.diagnostic('PROBE INT-021 1: exchange prepare, review and apply with configured pickup -> native-equivalent pickup; stale settings refused without writes; fresh human application succeeds.');
-});
+}
 
-test('quote-profile-exact-review: two profile-priced units review and apply 15800 cents and refuse a 13000-cent authorization',async t=>{
+async function verifyIntegrationProfile(t) {
  const f=await exactExchangeFixture(t),{h,a,buyer}=f;
  const draft=await h.command('order.prepare',{accountId:a.id,lines:[{sku:'OAT-1',quantity:2}]},buyer);await h.command('order.submit',{orderId:draft.id},buyer);const issued=await h.command('order.approve',{orderId:draft.id});
  const invoice=await(await h.request('/api/barrow/invoices/'+issued.id+'.csv',buyer)).text();
@@ -295,9 +296,9 @@ test('quote-profile-exact-review: two profile-priced units review and apply 1580
  assert.equal((await h.api('/api/barrow/orders/'+issued.id,undefined,buyer)).totalCents,13000);assert.equal(await(await h.request('/api/barrow/invoices/'+issued.id+'.csv',buyer)).text(),invoice);
  await f.audit(applied.receipt);
  t.diagnostic('PROBE INT-021 2: two-unit profile quote through exchange prepare, review and apply -> 7900 cents each and 15800 total; 13000-cent authorization refused without writes; issued invoice unchanged.');
-});
+}
 
-test('scheduled-price-book-exact-review: supplier midnight invalidates a reviewed CSV within an unexpired grant and fresh review applies atomically',async t=>{
+async function verifyIntegrationBookRevision(t) {
  const f=await exactExchangeFixture(t,'2030-01-02T04:59:58Z'),{h,a,writer,buyer}=f;
  const scheduled=await h.command('account.save',{id:a.id,revision:a.revision,value:{...a.value,priceRevisions:[{effectiveFrom:'2030-01-02',prices:[{sku:'OAT-1',unitCents:7900,minQty:2}]}]}});
  const draft=await h.command('order.prepare',{accountId:a.id,lines:[{sku:'OAT-1',quantity:2}]},buyer);await h.command('order.submit',{orderId:draft.id},buyer);const issued=await h.command('order.approve',{orderId:draft.id});
@@ -316,4 +317,12 @@ test('scheduled-price-book-exact-review: supplier midnight invalidates a reviewe
  assert.equal((await h.api('/api/barrow/orders/'+issued.id,undefined,buyer)).totalCents,13000);assert.equal(await(await h.request('/api/barrow/invoices/'+issued.id+'.csv',buyer)).text(),invoice);
  await f.audit(applied.receipt);
  t.diagnostic('PROBE INT-021 3: reviewed 7300-cent CSV at 04:59:59Z, apply at supplier midnight 05:00:00Z -> 409 without writes, activated 7900-cent schedule intact; fresh review succeeds exactly once within the same grant.');
-});
+}
+
+test("Integration review binds shipping, profile pricing, and the active price-book revision", async t => {
+ await runScenarios(t, [
+  ["quote-configured-shipping: configured pickup uses native delivery rules, binds reviewed settings and applies once as a person", verifyIntegrationPickup],
+  ["quote-profile-exact-review: two profile-priced units review and apply 15800 cents and refuse a 13000-cent authorization", verifyIntegrationProfile],
+  ["scheduled-price-book-exact-review: supplier midnight invalidates a reviewed CSV within an unexpired grant and fresh review applies atomically", verifyIntegrationBookRevision],
+ ])
+})

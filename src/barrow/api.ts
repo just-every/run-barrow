@@ -1,4 +1,5 @@
 import { firstOfferNames } from './first-run'
+import { checkOfflineRep, downloadOfflineRep } from './rep-offline'
 import { storefrontAppearance, storefrontSettings, storefrontCatalogue, saveStorefrontBranding } from './storefront-branding'
 import {xeroBegin,xeroCallback,xeroDisconnect} from './accounting/xero'
 import {xeroWorkspace,xeroObservation,readReferences as xeroReferences,saveMapping as xeroMapping,startRead as xeroStart,resumeRead as xeroResume,linkInvoice as xeroLink} from './accounting/xero-reconciliation'
@@ -8,10 +9,12 @@ import { readOrderNotices, noticePreferences, orderNoticeSource, orderNoticeComm
 import { agentHttp } from './agent-door/http.ts'
 import { prebookCommand, readPrebook } from './prebook-intake'
 import { trackingCommand, trackingView } from './shipment-tracking'
-import { readReturnClaims,returnClaimCommand } from './return-claims'
+import { readReturnClaims,returnClaimCommand,returnClaimCommands } from './return-claims'
 import { orderFollowthrough } from './order-followthrough'
 import { paymentPromiseCommand, readPaymentPromises } from './payment-promises'
+import { invoiceReminderContacts, invoiceReminderPreference, scheduleInvoiceReminder, setInvoiceReminderPreference } from './invoice-reminders'
 import {previewNuorderCompanies,applyNuorderCompanies} from './imports/nuorder-company-targets'
+import {applyShopifyB2B,previewShopifyB2B} from './imports/shopify-b2b'
 import { integrationResponse } from './integration-api'
 import {campaignCommand,campaignWorkspace,campaignSummary,campaignRecipient} from './campaigns'
 import {campaignMailWebhook} from './campaign-mail-events'
@@ -19,7 +22,8 @@ import { requireActiveAccount } from './account-profile'
 import { seasons, seasonCommand } from './prebooks'
 import { faireState, faireConfigure, fairePoll, faireMatch, fairePreview } from './faire'
 import { promotionAdmin, promotionSettings, savePromotions, promotionPreview } from './promotions'
-import { readAccountCredit, creditPolicyCommand } from './credit-policy'
+import { creditPolicy, readAccountCredit, readCreditReviewCheckout, creditPolicyCommand } from './credit-policy'
+import type { OfflineDraftBasis } from './offline-draft'
 import { allocateCard,applyCredit,issueCredit,readCredit,readCredits } from './credit-notes'
 import { readRefund,refundCommand } from './credit-refunds'
 import { savedCardCommand,readSavedCards } from './saved-cards'
@@ -34,6 +38,7 @@ import { buyingProfileCommand, readBuyingProfiles, resolveBuyingProfile } from '
 import { accountFollowupCommand } from './account-followup'
 import { refreshCatalogIndex, searchCatalog } from './catalog-search'
 import {inviteWizUser} from './imports/wizcommerce-invitations'
+import {applyPepperi,previewPepperi} from './imports/pepperi-account-import'
 import {previewPlatform,applyPlatform,readPlatform} from './imports/platform-history'
 import {createDelta,compareDelta,signoffDelta,readDelta,listDeltas,rollbackDelta} from './imports/delta-session'
 import {runDeltaFeed} from './feeds/session'
@@ -41,7 +46,7 @@ import {agentProposalCommand,listAgentProposals} from './agent-proposals'
 import {createProposalGrant,readProposalGrant,revokeProposalGrant} from './proposal-grants'
 import { readWebhooks,webhookCommand,webhookHistory } from './webhooks'
 import { importPriceBook, priceBookCsv } from './price-books'
-import { listSheets, readSheet, sheetDownload, sheetCommand } from './line-sheets'
+import { listSheets, readSheet, sheetDownload, sheetCommand, sheetMedia } from './line-sheets'
 import { requestLimit } from './request-limits'
 import { erasureRestoreResponse, requireArchiveJournal, exportIndependentJournal, attachIndependentJournal, initializeIndependentJournal } from './erasure-journal'
 import { previewAccountErasure, executeAccountErasure } from './account-erasure'
@@ -54,7 +59,7 @@ import { readApplicationRules,saveApplicationRules } from './application-rules'
 import { withApprovalStatus } from './company-approval'
 import { staffRequestGate,staffCommandGate } from './staff-access'
 import { bootstrapLegacyCompanyMembers, companyMembership, companyCommand, readCompanyMembers, readCompanyCollisions, ownCompanyInvitations, requireCompanyRight } from './company-members'
-import { applicationResponse, applicationCommand } from './applications'
+import { applicationResponse, applicationCommand, captureShowProspect } from './applications'
 import { readUsageTerms, requireUsageTerms, usageTermsCommand, usageDocument } from './usage-terms'
 import { readReportSchedules, reportScheduleCommand, reportDownload } from './report-schedules'
 import { runSavedReport } from './report-runs'
@@ -62,6 +67,7 @@ import { dispatchReports } from './report-delivery'
 import { reportMailWebhook } from './report-mail-events'
 import { workspaceOrders, waitingDraft } from './workspace-orders'
 import { searchOrders } from './order-search'
+import { styleImpact } from './style-impact'
 import { readCommissionRules, saveCommissionRules } from './commission-rules'
 import { commissionReport, commissionCsv } from './commission-report'
 import { readConfirmationLayouts, saveConfirmationLayout } from './confirmation-layouts'
@@ -82,7 +88,9 @@ import { portabilityPolicy } from './portability-policy.mjs'
 import { current,digest,commit,audit } from './access'
 import { account,accountCommand } from './accounts'
 import { accountPage, duplicateAccountPage } from './account-directory'
-import { orderCommand,readOrder } from './orders'
+import { checkoutReview,orderCommand,readOrder } from './orders'
+import { orderReleaseCommand, readReleaseGroup } from './order-releases'
+import { prebookPaymentSchedule } from './deposits'
 import { cartCommand } from './cart-import'
 import { listCommand, readLists } from './lists'
 import { deliveryOptions, quoteShippingContext, saveShipping, shippingResponse, shippingSettings } from './shipping'
@@ -93,7 +101,9 @@ import { followupCommand, readFollowups } from './followups'
 import { readApprovalNotices } from './approval-notices'
 import { approvalEscalationCommand } from './approval-escalation'
 import { readVisits, visitCommand } from './visits'
+import { publishShowAssortment, showAssortment } from './show-assortments'
 import { locationCommand, readLocations } from './locations'
+import { orderResaleCoverage, readResaleCertificates, resaleCertificateCommand } from './resale-certificates'
 import { quoteAttachment, quoteCommand, quoteResponse, readQuotes } from './quotes'
 import { statementResponse } from './statements'
 import { exportKinds, exportResponse } from './export'
@@ -107,9 +117,11 @@ import { fulfillmentReport } from './fulfillment'
 import { catalogue, pierConfigured, pierState } from './pier'
 import { invoiceCsv } from './invoice'
 import { invoicePdf } from './invoice-pdf'
+import { readInvoiceDelivery, sendInvoice } from './invoice-delivery'
 import { Problem,fail,requirePerson,requireSupplier,supplier,text } from './model'
 import { dryRunAccountImport,applyAccountImport,listAccountImports,getAccountImport,undoAccountImport,type PierSkus } from './imports'
 import { previewCutover,applyCutover,listCutovers,readCutover,undoCutover } from './imports/cutover-service'
+import { applyBrandboom, previewBrandboom } from './imports/brandboom-account-import'
 import { probeSftp } from './feeds/probe'
 /** MOVE-007: read-only SKU check of the connected Pier catalog; null when Pier cannot be read. */
 async function pierSkus(env:Bindings):Promise<PierSkus> {
@@ -167,7 +179,12 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/stock-sync'&&request.method==='GET')return json(await stockSyncState(env,actor))
   if(path==='/api/barrow/stock-watches'&&request.method==='GET')return json(await readStockWatches(env,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/payment-promises'&&request.method==='GET')return json(await readPaymentPromises(env,actor,url.searchParams))
-  if(path==='/api/barrow/account-credit'&&request.method==='GET')return json(await readAccountCredit(env,actor,url.searchParams.get('accountId')??''))
+  if(path==='/api/barrow/invoice-reminder-contacts'&&request.method==='GET')return json(await invoiceReminderContacts(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('orderId')))
+  if(path==='/api/barrow/invoice-reminder-preference'&&request.method==='GET')return json(await invoiceReminderPreference(env,actor,url.searchParams.get('accountId')??''))
+  if(path==='/api/barrow/account-credit'&&request.method==='GET') {
+   const accountId=url.searchParams.get('accountId')??'',checkoutId=url.searchParams.get('checkoutId')
+   return json(checkoutId===null?await readAccountCredit(env,actor,accountId):await readCreditReviewCheckout(env,actor,accountId,checkoutId))
+  }
   if(path==='/api/barrow/credits'&&request.method==='GET')return json(await readCredits(env,actor,url.searchParams.get('orderId')??''))
   const creditPath=/^\/api\/barrow\/credits\/([-a-zA-Z0-9_]+)$/.exec(path),refundPath=/^\/api\/barrow\/refunds\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(creditPath&&request.method==='GET')return json(await readCredit(env,actor,creditPath[1]))
@@ -239,8 +256,15 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(campaignDoor&&request.method==='GET')return json(await campaignSummary(env,actor,campaignDoor[1]))
   const campaignBuyer=/^\/api\/barrow\/campaign-deliveries\/([a-f0-9-]+)(?:\.(pdf|xlsx))?$/.exec(path)
   if(campaignBuyer&&request.method==='GET'){const d=await campaignRecipient(env,actor,campaignBuyer[1]);if(campaignBuyer[2])return sheetDownload(env,actor,d.sheet_id,campaignBuyer[2] as 'pdf'|'xlsx');return json({...await readSheet(env,actor,d.sheet_id),campaignDeliveryId:d.id})}
+  if(path==='/api/barrow/rep-offline'&&request.method==='GET')return json(await downloadOfflineRep(env,actor,url.searchParams))
+  if(path==='/api/barrow/rep-offline/check'&&request.method==='POST'){
+   const input=await boundedJson(request,4096) as {receipt?:string}|null
+   return json(await checkOfflineRep(env,actor,text(input?.receipt,'Offline download',3000)))
+  }
   if(path==='/api/barrow/line-sheets'&&request.method==='GET')return json(await listSheets(env,actor,url.searchParams.get('accountId')??''))
-  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'')
+  if(path==='/api/barrow/price-book.csv'&&request.method==='GET')return await priceBookCsv(env,actor,url.searchParams.get('accountId')??'',url.searchParams.get('packing')==='1')
+  const sheetAsset=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)\/media\/(\d{1,2})\/(image|video)$/.exec(path)
+  if(sheetAsset&&['GET','HEAD'].includes(request.method))return await sheetMedia(env,actor,request,sheetAsset[1],Number(sheetAsset[2]),sheetAsset[3] as 'image'|'video')
   const sheetRoute=/^\/api\/barrow\/line-sheets\/([a-f0-9-]+)(?:\.(pdf|csv))?$/.exec(path)
   if(sheetRoute&&request.method==='GET')return sheetRoute[2]?await sheetDownload(env,actor,sheetRoute[1],sheetRoute[2] as 'pdf'|'csv'):json(await readSheet(env,actor,sheetRoute[1]))
   if(path==='/api/barrow/storefront/settings' && request.method==='GET') return json(await storefrontSettings(env.DB,actor))
@@ -273,6 +297,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const noticeSource=/^\/api\/barrow\/order-notices\/([-a-zA-Z0-9_]+)\/source$/.exec(path)
   if(noticeSource&&request.method==='GET')return json(await orderNoticeSource(env,actor,noticeSource[1]))
   if(path==='/api/barrow/approval-notices' && request.method==='GET') return json(await readApprovalNotices(env.DB,actor))
+  if(path==='/api/barrow/show-assortment' && request.method==='GET') return json({show:await showAssortment(env.DB,actor)})
   if(path==='/api/barrow/visits' && request.method==='GET') return json(await readVisits(env,actor,url.searchParams))
   if(path==='/api/barrow/webhooks.json' && request.method==='GET')return new Response(JSON.stringify(await webhookHistory(env,actor)),{headers:{'content-type':'application/json','content-disposition':'attachment; filename="barrow-webhooks.json"','cache-control':'no-store','x-content-type-options':'nosniff'}})
   if(path==='/api/barrow/webhooks' && request.method==='GET')return json(await readWebhooks(env,actor))
@@ -290,8 +315,15 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const accountRead=/^\/api\/barrow\/accounts\/by-id\/([^/]+)$/.exec(path)
   if(accountRead && request.method==='GET'){const value=await account(env.DB,actor,decodeURIComponent(accountRead[1]));return json(actor.staff&&!['sales-manager','rep'].includes(actor.staff.role)?{...value,value:{...value.value,prices:[]}}:value)}
   if(path==='/api/barrow/orders/search' && request.method==='GET') return json(await searchOrders(env,actor,url.searchParams))
-  if(path==='/api/barrow/orders/history' && request.method==='GET') return json(await workspaceOrders(env,actor,url.searchParams))
+  if(path==='/api/barrow/orders/style-impact' && request.method==='GET') return json(await styleImpact(env,actor,url.searchParams))
+  if(path==='/api/barrow/orders/history' && request.method==='GET') {
+   const page=await workspaceOrders(env,actor,url.searchParams)
+   return json({...page,resaleCoverage:await orderResaleCoverage(env.DB,page.orders)})
+  }
+  const releaseGroup=/^\/api\/barrow\/order-release-groups\/([a-f0-9]{64})$/.exec(path)
+  if(releaseGroup&&request.method==='GET')return json(await readReleaseGroup(env,actor,releaseGroup[1]))
   if(path==='/api/barrow/locations' && request.method==='GET') return json({locations:await readLocations(env.DB,actor,url.searchParams.get('accountId')??'')})
+  if(path==='/api/barrow/resale-certificates' && request.method==='GET') return json(await readResaleCertificates(env.DB,actor,url.searchParams.get('accountId')??''))
   if(path==='/api/barrow/lists' && request.method==='GET') return json({lists:await readLists(env.DB,actor,url.searchParams.get('accountId')??'')})
   if(path==='/api/barrow/quotes' && request.method==='GET') return json({quotes:await readQuotes(env.DB,actor,url.searchParams.get('accountId'))})
   const quote=/^\/api\/barrow\/quotes\/(Q-\d{1,9})$/.exec(path)
@@ -299,9 +331,24 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const attachment=/^\/api\/barrow\/quotes\/(Q-\d{1,9})\/attachments\/([-a-f0-9]{36})$/.exec(path)
   if(attachment && request.method==='GET') return await quoteAttachment(env,actor,attachment[1],attachment[2])
   if(path==='/api/barrow/catalogue/search' && request.method==='GET') {const id=url.searchParams.get('accountId')??'';await requireCompanyRight(env.DB,actor,id,'purchasing');return json(await searchCatalog(env,actor,url.searchParams))}
-  if(path==='/api/barrow/catalogue' && request.method==='GET') {const id=url.searchParams.get('accountId')??'';await requireCompanyRight(env.DB,actor,id,'purchasing');const result=await catalogue(env,(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,id),url.searchParams.get('profileId'))).selected);return json({...result,storefront:await storefrontCatalogue(env.DB,result.items.map(item=>item.sku))})}
+  if(path==='/api/barrow/catalogue' && request.method==='GET') {
+   const id=url.searchParams.get('accountId')??''
+   await requireCompanyRight(env.DB,actor,id,'purchasing')
+   const result=await catalogue(env,(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,id),url.searchParams.get('profileId'))).selected)
+   const skus=new Set(result.items.map(item=>item.sku))
+   let offline:OfflineDraftBasis|undefined
+   if(!actor.agent&&url.searchParams.get('offline')==='1') {
+    const [policy,settings]=await Promise.all([creditPolicy(env.DB,id),promotionSettings(env.DB)])
+    offline={creditRevision:policy?.revision??null,termsDays:policy?.termsDays??result.account.value.termsDays,promotions:settings.offers
+     .filter(offer=>offer.accounts.includes(id)&&(offer.kind==='fixed'?offer.skus.every(sku=>skus.has(sku)):offer.skus.some(sku=>skus.has(sku))))
+     .map(offer=>({...offer,accounts:[id],skus:offer.skus.filter(sku=>skus.has(sku))}))}
+   }
+   return json({...result,offline,storefront:await storefrontCatalogue(env.DB,[...skus])})
+  }
   const statement=/^\/api\/barrow\/statements\/([-a-zA-Z0-9._:]+?)(?:\.(csv|pdf))?$/.exec(path)
   if(statement && request.method==='GET') return await statementResponse(env.DB,actor,statement[1],(statement[2]??'json') as 'json'|'csv'|'pdf',url.searchParams)
+  const invoiceDelivery=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\/delivery$/.exec(path)
+  if(invoiceDelivery && request.method==='GET') return json(await readInvoiceDelivery(env,actor,invoiceDelivery[1]))
   const invoice=/^\/api\/barrow\/invoices\/([-a-zA-Z0-9_]+)\.(csv|pdf)$/.exec(path)
   if(invoice && request.method==='GET') {
    if(actor.agent) fail('FORBIDDEN','A person must download invoice exports.',403)
@@ -323,6 +370,10 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   // RPT-001 drill-down: one order as its reader may see it.
   const one=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)$/.exec(path)
   if(one && one[1]!=='history' && request.method==='GET') return json((await withApprovalStatus(env.DB,actor,[await readOrder(env.DB,actor,one[1])]))[0])
+  const checkout=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/checkout$/.exec(path)
+  if(checkout&&request.method==='GET')return json(await checkoutReview(env,actor,checkout[1]))
+  const paymentSchedule=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/payment-schedule$/.exec(path)
+  if(paymentSchedule&&request.method==='GET')return json(await prebookPaymentSchedule(env,await readOrder(env.DB,actor,paymentSchedule[1])))
   const tracking=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/tracking$/.exec(path)
   if(tracking && request.method==='GET') return json(await trackingView(env,actor,tracking[1]))
   const returnClaims=/^\/api\/barrow\/orders\/([-a-zA-Z0-9_]+)\/return-claims$/.exec(path)
@@ -355,8 +406,15 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(match&&request.method==='GET'&&!match[2])return json(await readCutover(env,actor,match[1]))
    if(match&&request.method==='POST'&&match[2])return json(await undoCutover(env,actor,match[1]))
   }
+  if(path==='/api/barrow/imports/shopify-b2b/preview'&&request.method==='POST')return json(await previewShopifyB2B(env,actor,await boundedJson(request,1700000)))
+  if(path==='/api/barrow/imports/shopify-b2b/apply'&&request.method==='POST')return json(await applyShopifyB2B(env,actor,await boundedJson(request,1700000)))
   if(path==='/api/barrow/imports/nuorder-companies/preview'&&request.method==='POST')return json(await previewNuorderCompanies(env,actor,await boundedJson(request,5000000)))
+  if(path==='/api/barrow/imports/pepperi-accounts/preview'&&request.method==='POST')return json(await previewPepperi(env,actor,await boundedJson(request,2000000)))
+  if(path==='/api/barrow/imports/pepperi-accounts/apply'&&request.method==='POST')return json(await applyPepperi(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/nuorder-companies/apply'&&request.method==='POST')return json(await applyNuorderCompanies(request,env,actor,await boundedJson(request,5000000)))
+  if(path==='/api/barrow/imports/brandboom'&&request.method==='GET')return json(await readPlatform(env,actor,'brandboom'))
+  if(path==='/api/barrow/imports/brandboom/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,1500000),'brandboom'))
+  if(path==='/api/barrow/imports/brandboom/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,1500000),'brandboom'))
   if(path==='/api/barrow/imports/nuorder'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/nuorder/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,18*1024*1024),'nuorder'))
   if(path==='/api/barrow/imports/nuorder/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,18*1024*1024),'nuorder'))
@@ -364,9 +422,14 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   if(path==='/api/barrow/imports/wizcommerce'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/wizcommerce/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2000000),'wizcommerce'))
   if(path==='/api/barrow/imports/wizcommerce/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2000000),'wizcommerce'))
+  if(path==='/api/barrow/imports/pepperi'&&request.method==='GET')return json(await readPlatform(env,actor,'pepperi'))
+  if(path==='/api/barrow/imports/pepperi/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2*1024*1024),'pepperi'))
+  if(path==='/api/barrow/imports/pepperi/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2*1024*1024),'pepperi'))
   if(path==='/api/barrow/imports/sparklayer'&&request.method==='GET')return json(await readPlatform(env,actor))
   if(path==='/api/barrow/imports/sparklayer/preview'&&request.method==='POST')return json(await previewPlatform(env,actor,await boundedJson(request,2000000)))
   if(path==='/api/barrow/imports/sparklayer/apply'&&request.method==='POST')return json(await applyPlatform(env,actor,await boundedJson(request,2000000)))
+  if(path==='/api/barrow/imports/brandboom-customers/preview'&&request.method==='POST')return json(await previewBrandboom(env,actor,await boundedJson(request,2500000)))
+  if(path==='/api/barrow/imports/brandboom-customers/apply'&&request.method==='POST')return json(await applyBrandboom(env,actor,await boundedJson(request,2500000)))
   if(path.startsWith('/api/barrow/imports')) {
    requireSupplier(actor)
    if(path==='/api/barrow/imports'&&request.method==='GET') return json({jobs:await listAccountImports(env.DB,actor)})
@@ -397,7 +460,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    await staffCommandGate(env,actor,body.type,body.payload)
    if(['tracking.bind','tracking.refresh','tracking.dispute'].includes(body.type))return json({result:await trackingCommand(env,actor,body.type,body.payload)})
    let result
-   if(['return.request','return.revise','return.decide','return.reconcile'].includes(body.type))return json({result:await returnClaimCommand(env,actor,body.type,body.payload)})
+   if(returnClaimCommands.includes(body.type))return json({result:await returnClaimCommand(env,actor,body.type,body.payload)})
    if(['prebook.season','prebook.prepare','prebook.commit'].includes(body.type))return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(body.type==='prebook.close'&&typeof body.payload?.id==='string'&&typeof body.payload?.revision==='string'&&await env.DB.prepare('SELECT 1 FROM bw_prebook_seasons WHERE id=? AND revision=?').bind(body.payload.id,body.payload.revision).first())return json({result:await prebookCommand(env,actor,body.type,body.payload)})
    if(['prebook.publish','prebook.close'].includes(body.type))return json({result:await seasonCommand(env,actor,body.type,body.payload)})
@@ -407,6 +470,9 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(['stock.sync','stock.sync-settings','stock.sync-resolve','stock.sync-reset','stock.window'].includes(body.type))return json({result:await stockSyncCommand(env,actor,body.type,body.payload)})
    if(['stock.watch','stock.unwatch'].includes(body.type))return json({result:await stockWatchCommand(env,actor,body.type,body.payload)})
    if(body.type.startsWith('promise.'))return json({result:await paymentPromiseCommand(env,actor,body.type,body.payload)})
+   if(body.type==='invoice-reminder.schedule')return json({result:await scheduleInvoiceReminder(env,actor,body.payload)})
+   if(body.type==='invoice-reminder.consent')return json({result:await setInvoiceReminderPreference(env,actor,body.payload)})
+   if(body.type==='invoice.send')return json({result:await sendInvoice(env,actor,body.payload)})
    if(['credit-policy.save','credit-policy.hold','credit-policy.release','credit-policy.request'].includes(body.type))return json({result:await creditPolicyCommand(env,actor,body.type,body.payload)})
    if(body.type==='card.allocate')return json({result:await allocateCard(env,actor,body.payload)})
    if(body.type==='credit.issue')return json({result:await issueCredit(env,actor,body.payload)})
@@ -430,6 +496,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    if(['company.route.save','company.delegate','company.undelegate'].includes(body.type))return json({result:await companyRouteCommand(env,actor,body.type,body.payload)})
    if(['company.invite','company.accept','company.update','company.remove','company.erase'].includes(body.type))return json({result:await companyCommand(request,env,actor,body.type,body.payload)})
    if(['usage.publish','usage.accept'].includes(body.type))return json({result:await usageTermsCommand(env,actor,body.type,body.payload)})
+   if(body.type==='show.publish')return json({result:await publishShowAssortment(env,actor,body.payload)})
+   if(body.type==='visit.prospect')return json({result:await captureShowProspect(env,actor,body.payload)})
    if(body.type==='application.rules.save')return json({result:await saveApplicationRules(env.DB,actor,body.payload)})
    if(['application.approve','application.decline','application.request-information'].includes(body.type))return json({result:await applicationCommand(request,env,actor,body.type,body.payload)})
    if(['report.save','report.remove-recipient'].includes(body.type))result=await reportScheduleCommand(env,actor,body.type,body.payload)
@@ -447,7 +515,8 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(body.type==='variant.image')result=await saveVariantImage(env.DB,actor,body.payload)
    else if(['terms.publish','terms.assign'].includes(body.type)) result=await salesTermsCommand(env,actor,body.type,body.payload)
    else if(['account.save','account.invite','account.erase'].includes(body.type)) result=await accountCommand(request,env,actor,body.type,body.payload)
-   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.company-approve','order.submit','order.approve','order.refresh','order.cancel','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
+   else if(['order.release-preview','order.release-confirm','order.release-approve'].includes(body.type)) result=await orderReleaseCommand(env,actor,body.type,body.payload)
+   else if(['order.sellthrough-contact','order.sellthrough-preview','order.sellthrough','order.sellthrough-outcomes','order.prepare','order.sync-draft','order.company-approve','order.submit','order.checkout','order.approve','order.refresh','order.cancel','order.cancel-request','order.cancel-decide','order.attach','order.reorder-preview','order.reorder','order.stock-exception','order.withdraw','order.revise'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
    else if(['substitution.preview','substitution.propose','substitution.accept','substitution.decline','substitution.execute'].includes(body.type)) result=await substitutionCommand(env,actor,body.type,body.payload)
    else if(body.type==='shipping.settings') result=await saveShipping(env,actor,body.payload)
    else if(['shipping.select','shipping.quote'].includes(body.type)) result=await orderCommand(env,actor,body.type,body.payload)
@@ -457,6 +526,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
    else if(body.type==='settings.save') result=await saveFreshness(env.DB,actor,body.payload)
    else if(['cart.preview','cart.form'].includes(body.type)) result=await cartCommand(env,actor,body.type,body.payload)
    else if(['location.save','location.archive'].includes(body.type)) result=await locationCommand(env.DB,actor,body.type,body.payload)
+   else if(body.type==='resale-certificate.register'||body.type==='resale-certificate.review') result=await resaleCertificateCommand(env.DB,actor,body.type,body.payload)
    else if(['list.save','list.duplicate','list.delete'].includes(body.type)) result=await listCommand(env.DB,actor,body.type,body.payload)
    else if(body.type==='quote-mail.dispatch') result=await quoteMailCommand(env,actor,body.type,body.payload)
    else if(body.type==='approval.escalate') result=await approvalEscalationCommand(env,actor)

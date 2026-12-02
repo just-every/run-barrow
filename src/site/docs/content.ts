@@ -15,7 +15,7 @@ const sources = import.meta.glob<string>('../../../docs/*.md', { query: '?raw', 
 // The owner guides the run site publishes, in reading order, under their sidebar sections. Other Markdown in docs/
 // (source lineage) stays in the repository and is linked there.
 const published: [string, string][] = [
-  ['README.md', 'Start'], ['GETTING-STARTED.md', 'Start'],
+  ['README.md', 'Start'], ['GETTING-STARTED.md', 'Start'], ['ADAPT-BARROW.md', 'Start'],
   ['ACCOUNTS.md', 'Everyday work'], ['ORDERS.md', 'Everyday work'], ['AGENTS-API.md', 'Everyday work'],
   ['IMPORT-ACCOUNTS.md', 'Your records'], ['MOVE-IN.md', 'Your records'], ['BACKUP-RESTORE.md', 'Your records'],
 ]

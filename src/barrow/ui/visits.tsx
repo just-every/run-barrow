@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { request, errorMessage } from './api'
 import { Notice } from './primitives'
+import { WalkUpProspects } from './show-prospects'
 import type { RunCommand } from './types'
 import type { readVisits } from '../visits'
 
@@ -54,7 +55,16 @@ function VisitCard({ visit, data, offers, canSell, canHandOff, busy, run }: { vi
 }
 
 /** REP-005: plan visits and appointments for the selected account, record notes, samples and a show basket, and see the Pier acknowledgment. */
-export function Visits({ accountId, version, canSell, canHandOff, busy, run }: { accountId?: string; version: unknown; canSell: boolean; canHandOff: boolean; busy: boolean; run: RunCommand }) {
+type VisitProps = { accountId?: string; version: unknown; canSell: boolean; canHandOff: boolean; busy: boolean; run: RunCommand }
+
+export function Visits({ seller, ...props }: VisitProps & { seller?: {id: string; canPublish: boolean} }) {
+  return <>
+    {seller && <WalkUpProspects key={seller.id} actorId={seller.id} canPublish={seller.canPublish} />}
+    {(props.accountId || !props.canSell) && <VisitList key={props.accountId} {...props} />}
+  </>
+}
+
+function VisitList({ accountId, version, canSell, canHandOff, busy, run }: VisitProps) {
   const [data, setData] = useState<Data | null>(null), [offers, setOffers] = useState<Offer[]>([]), [error, setError] = useState('')
   const [form, setForm] = useState({ kind: 'showroom', date: '', time: '10:00', location: '', agenda: '' })
   useEffect(() => {
