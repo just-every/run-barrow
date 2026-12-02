@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cardFixture,cardEdge,assertFinancialFloor} from './card-fixture.mjs';
@@ -7,6 +8,13 @@ import {archive,installation,restore} from './harness.mjs';
 
 test('hosted card review preserves the approved order, exact surcharge and authorization; lost capture and signed replay reconcile one receipt in every statement format',async t=>{
  const {h,pier,buyer,other,edge,prepared}=await cardFixture(t);
+ for (const state of ['MA', 'CT', 'ME', 'PR']) {
+  const refused = await h.command('card.connect', {
+   secretKey: 'synthetic-barrow-1', consent: true, mode: 'test',
+   reason: 'Refuse prohibited state surcharge.', surchargeBps: 200, allowedStates: [state],
+  }, { status: 400 });
+  assert.equal(refused.error.code, 'SURCHARGE', state);
+ }
  const unpaid=await h.command('order.prepare',{accountId:'cedar',reference:'Not supplier approved',lines:[{sku:'OAT-1',quantity:2}]},buyer);await h.command('card.prepare',{orderId:unpaid.id},{...buyer,status:409});await h.command('order.submit',{orderId:unpaid.id},buyer);await h.command('card.prepare',{orderId:unpaid.id},{...buyer,status:409});
  const {order,payment}=await prepared();assert.equal(payment.surchargeCents,260);assert.equal(payment.card.funding,'credit');
  const snapshot=await h.api('/api/barrow/orders/'+order.id),inventory=(await pier.api('/api/pier/state')).orders;
@@ -38,14 +46,14 @@ test('hosted card review preserves the approved order, exact surcharge and autho
  const saved=await archive(h),target=await installation({networkEdge:edge.networkEdge});t.after(()=>target.close());await restore(target,saved);
  assert.equal((await target.api('/api/barrow/card-settings')).configured,false);await target.command('card.refresh',{paymentId:payment.id},{status:409});
  assert.equal((await target.api('/api/barrow/payments/'+payment.id)).state,'captured');
-});
 
-
-test('card surcharge is calculated only for verified credit funding and an explicitly permitted matching state',async t=>{
- const {prepared,h}=await cardFixture(t);
- for(const state of ['MA','CT','ME','PR']){const refused=await h.command('card.connect',{secretKey:'synthetic-barrow-1',consent:true,mode:'test',reason:'Refuse prohibited state surcharge.',surchargeBps:200,allowedStates:[state]},{status:400});assert.equal(refused.error.code,'SURCHARGE')}
- for(const options of [{funding:'debit'},{funding:'prepaid'},{funding:'unknown'},{state:'MA'},{state:'CT'},{state:'CA'}]){const {payment}=await prepared(options);assert.equal(payment.surchargeCents,0)}
- const {payment}=await prepared();assert.equal(payment.surchargeCents,260);
+ for (const options of [
+  { funding: 'debit' }, { funding: 'prepaid' }, { funding: 'unknown' },
+  { state: 'MA' }, { state: 'CT' }, { state: 'CA' },
+ ]) {
+  const { payment: exempt } = await prepared(options);
+  assert.equal(exempt.surchargeCents, 0, JSON.stringify(options));
+ }
 });
 
 
@@ -63,7 +71,7 @@ test('two installations under one Stripe merchant keep customer, checkout, idemp
 });
 
 
-test('saved company card needs separate exact-amount authorization, withdrawal fences later charges and keeps receipts without exposing reusable tokens',async t=>{
+async function verifySavedCardCharge(t) {
  const {h,pier,buyer,other,edge,prepared,order}=await cardFixture(t);
  const initial=await prepared(),source=initial.payment;
  await h.command('saved-card.save',{paymentId:source.id,reason:'Save for this company location.'},{...buyer,status:400});
@@ -98,9 +106,9 @@ test('saved company card needs separate exact-amount authorization, withdrawal f
  const target=await installation({networkEdge:edge.networkEdge});t.after(()=>target.close());await restore(target,snapshotArchive);
  assert.equal((await target.db.prepare('SELECT COUNT(*) AS n FROM bw_saved_cards').first()).n,0);
  assert.equal((await target.api('/api/barrow/payments/'+payment.id)).state,'captured');
-});
+}
 
-test('saved consent is bound to company delivery location and current company finance authority',async t=>{
+async function verifySavedCardAuthority(t) {
  const {h,buyer,edge,prepared,order}=await cardFixture(t);
  const first=await h.command('location.save',{accountId:'cedar',kind:'ship-to',value:{name:'New York shop',line1:'101 Main Street',city:'New York',state:'NY',zip:'10001'}});
  const {payment}=await prepared(),saved=await h.command('saved-card.save',{paymentId:payment.id,consent:true,reason:'Company finance permits later charges for the New York shop.'},buyer);
@@ -113,4 +121,11 @@ test('saved consent is bound to company delivery location and current company fi
  assert.equal((await h.request('/api/barrow/saved-cards?orderId='+payment.orderId,buyer)).status,403);
  await h.command('saved-card.revoke',{methodId:saved.id,revision:saved.revision,reason:'No current finance authority.'},{...buyer,status:403});
  assert.equal(edge.intents.size,0);assert.equal(saved.locationId,first.id);
-});
+}
+
+test("Saved card authorization binds the exact charge, location, and current company authority", async t => {
+ await runScenarios(t, [
+  ["saved company card needs separate exact-amount authorization, withdrawal fences later charges and keeps receipts without exposing reusable tokens", verifySavedCardCharge],
+  ["saved consent is bound to company delivery location and current company finance authority", verifySavedCardAuthority],
+ ])
+})

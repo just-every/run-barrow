@@ -136,6 +136,80 @@ lane; the integrating parent owns the targeted real-D1 and transport checks.
 
 Account price books use USD integer cents; the catalog API labels that currency and each new order snapshots it. CSV amounts are not converted. Legacy order records retain their recorded currency (AUD when the old record has no currency field), including after restore.
 
+## Shopify B2B customers
+
+In Shopify admin, open **Customers**, filter the segment with
+`companies IS NOT NULL`, and export the matching customers as **Plain CSV file**.
+Keep the exported column names and UTF-8 encoding. [Shopify’s export guide](https://help.shopify.com/en/manual/customers/import-export-customers)
+and [B2B segment filter reference](https://help.shopify.com/en/manual/customers/customer-segmentation/reference-guide/shopify-segments#companies)
+show the export and filter.
+
+In Barrow, sign in as owner and open **Move in → Shopify B2B customers**. Enter
+the source store’s `myshopify.com` domain, upload the CSV and select **Read
+customer CSV**. Choose one primary profile per company. Confirm its company
+name and enter the numeric company ID from Shopify’s company page and the exact
+customer ID from Pier. Select the US default address as a ship-to if you have
+confirmed its purpose. Preview the mappings, possible duplicate companies,
+skipped rows and **Fields not imported**. Enter a reason and apply the reviewed
+fingerprint.
+
+New accounts are on hold in USD for terms and price review. In **Accounts**,
+use **Send invitation** when the primary buyer is ready to accept access. The
+store and Shopify company ID identify each account. Reapplying preserves
+existing records. Resolve duplicate or missing email rows in Shopify or leave
+them unselected.
+
+The CSV supplies the account email and company name and can supply one US
+ship-to. The review lists populated fields left out by row, including contact
+names, phones, marketing consent, lifetime totals, tax flags, notes, tags and
+metafields. Skipped rows are omitted entirely. Shopify’s export does not include
+the company IDs, other company locations, catalogs, terms or individual orders.
+The owner’s audit and source-import record retain the approved plan, omitted
+column names and file digest. Keep the original CSV for your records.
+
+Files can contain up to 500 rows and 256 KiB, with up to 25 selected profiles
+per review. For larger exports, split the CSV into files with the same header.
+
+## Pepperi item and order move-in
+
+Sign in as the owner and choose **Move in → Source system → Pepperi**.
+
+1. Set up the destination trade accounts and current SKU prices in **Accounts**.
+   To use the trade-account CSV on this page, map your supplied customer and price
+   exports to the Barrow columns above first. Pepperi order history prices stay
+   with their source orders.
+2. Run Advanced Export of Items in Pepperi. Include Item Code and Parent Code for a matrix. You can include Pepperi ID and
+   parent style rows. Upload the XLSX or Excel 97–2003 XLS workbook and use
+   **Workbook sheet and columns** for custom headings or a workbook with several
+   sheets. The default case-pack heading is **Case Quantity**. Select the
+   increment heading if your export uses a different name from **Increment**.
+   [Pepperi item export instructions](https://support.pepperi.com/hc/en-us/articles/201855438-Advance-Export-of-Items)
+3. Upload one or more UTF-8 outbound sales order files. Use Pepperi's default
+   `SalesTransaction` XML attachment or file-exchange export. The file can have
+   an `.xml` or `.txt` extension. If totals contain a currency symbol instead of
+   an ISO code, enter the currency code for those files. Upload different
+   symbols in separate batches, including when the same symbol represents
+   different currencies. Keep a stable tenant
+   identifier for the source installation. [Pepperi XML export instructions](https://support.pepperi.com/hc/en-us/articles/115002233227-Export-Order-File-with-XML-extension-not-txt-extension)
+4. Preview to see the source keys, then choose an existing Barrow account for
+   each customer and an existing SKU for each sellable item. Use the same
+   Barrow account for a Pepperi customer across batches. Parent rows are
+   retained as styles. Preview again and compare source and planned counts,
+   quantities and currency totals. Check the displayed case packs and increments
+   against each account's minimums. For dated price books, align those rules in
+   Accounts first. For minor-unit totals, the adapter checks line quantity and
+   effective unit price, then applies supplied order discounts, tax and shipping.
+5. Enter the approval reason, confirm the reviewed fingerprint and apply.
+   Review the fields that remain only in the original workbook or XML.
+   Barrow retains the workbook, XML and orders in the owner export's
+   `sourceimports` and `sourcehistory`. The applied order history is independent
+   of live Barrow orders and Pier reservations. Replaying an approval or uploading
+   the same orders in renamed files keeps one history row per source order.
+
+A batch accepts up to 500 item rows in a workbook of up to 512 KiB and up to 30
+order files totalling 256 KiB and 500 lines. Upload the outbound workflow XML for
+orders. Pepperi's order-history update CSVs are used to load data into Pepperi.
+
 ## NuORDER reviewed source batch
 
 The owner selects **NuORDER** in the existing Move in manifest form. The native
@@ -224,7 +298,7 @@ activate a current book and remain unchanged when a supplied current book change
 
 After applying, use the native Line sheets publishing door to rebuild a CAT-003
 recipient document from the imported SKU assortment, current book, season and ship
-window. Its PDF retains that recipient snapshot. The optional **Presentation collections** field rebuilds editorial text and product collections on that same recipient share. Its hotspots link to eligible native products, its PDF embeds the approved primary JPEGs, and price, stock, current book and share-revocation checks remain active. This rebuild does not copy incumbent private layouts. CAT-004 still owns broader video, editorial-media composition and its complete lookbook capability.
+window. Its PDF retains that recipient snapshot. The optional **Presentation collections** field rebuilds editorial text and product collections on that same recipient share. Its hotspots link to eligible native products, its PDF embeds the approved primary JPEGs, and price, stock, current book and share-revocation checks remain active. For new editorial images, video and positioned hotspots, use the [native shoppable lookbook editor](LINE-SHEETS.md#publish-a-private-shoppable-lookbook).
 
 For example, publish the imported SKU assortment with this optional presentation:
 
@@ -251,6 +325,40 @@ NuORDER retailer-network orders stop arriving at cutover. Companies and buyers
 remain MOVE-009's. Missing source exports and provider rights remain labeled boundaries; this adapter makes no provider-access, legal-adequacy or malware claim. Broader media delivery, catalog delegation, manifests, erasure and scanning remain with their named receiving clauses.
 
 
+## Brandboom customer workbooks
+
+In Brandboom, sign in with access to the relevant customer list. From the
+Visitor’s Page, open **Customers → Download Customers**. In Barrow, sign in as
+owner and open **Move in → Brandboom customers**. Enter a consistent name or ID
+for the Brandboom account, upload its customer `.xls` file (up to 1 MiB and
+500 rows) and preview. Enter each customer's exact Pier customer ID. If a
+customer has multiple emails, choose the account email. If its email is blank,
+enter the verified email. Preview again, review the mappings and row messages,
+then enter an approval reason and apply. [Brandboom's export instructions](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk)
+
+Barrow groups cards by **Customer Code 1** and uses **Customer Code 2** for
+separate locations. **Type** `B` creates a bill-to, `S` creates a ship-to and
+a blank type creates both. Use text cells for codes and ZIPs with leading zeros.
+The preview compares source cards and bill-to and ship-to entries with the
+Barrow accounts and locations planned for creation. It reports repeated cards,
+incomplete and non-US addresses, alternate emails and columns kept in the
+original workbook only, including populated cells without a header. Conflicting
+cards and account identity collisions block apply. The owner can retrieve the
+original workbook and its report at `/api/barrow/export/sourceimports.csv`.
+
+Accounts arrive on hold with empty price lists. Set terms and prices in
+**Accounts**. **Send invitation** invites the selected email as a purchaser
+with a zero per-order limit. Use **Company users** to review other rights,
+limits or additional buyers. Reapplying
+the same workbook and mappings returns the existing import reference. Use
+**Accounts** and **Locations** for changes to an already imported customer.
+Erasure retires shared workbook custody. Later workbooks for the same Brandboom
+source account can import customers outside the retired batches.
+
+This export supplies customer cards. Importing products, prices and terms,
+orders and financial history requires separate sources. Lookbook layouts and
+images are also outside the customer workbook.
+
 ## NuORDER Company and Buyer workbooks
 
 In **Move in**, choose **NuORDER companies and buyers**. Upload a JSON manifest
@@ -275,7 +383,7 @@ columns refuse intake. No source flag imports sign-in or company authority.
 | Companies | code | Customer Code | Stable identity within the exact source tenant |
 | Companies | name | Customer Name | Account name |
 | Companies | email | Company Email | Immutable native account email; normalized exact-email collision review |
-| Companies | currency | Currency | Explicit USD, CAD, EUR or GBP; no inferred conversion |
+| Companies | currency | Currency | Explicit USD, CAD, EUR, GBP or NZD; no inferred conversion |
 | Companies | terms | Payment Terms | Net 0 through Net 365; account terms only |
 | Companies | rep | Sales Rep | Named active Native rep and dated ACC-006 primary assignment |
 | Companies | priceList | Price List | Explicit reference to a reviewed existing native account's current price book |
@@ -363,3 +471,146 @@ MOVE-007 reconciliation. Extra manifest sections refuse this bounded door
 instead of silently discarding those entities. No order, payment, automatic
 provider financing approval or outreach other than the explicitly approved
 ACC-002 invitations is created.
+
+## Pepperi Accounts workbook
+
+In Pepperi Web Admin, open **Accounts → Import** and click the export arrow to
+download your existing Accounts workbook. Use the single-sheet XLS or XLSX
+export for standalone customers. [Pepperi's export instructions](https://support.pepperi.com/hc/en-us/articles/203508333-Upload-Accounts-without-chain-stores-branches)
+
+As a Barrow owner, open **Move in → Source system → Pepperi accounts** and
+upload the workbook. Use the Pepperi organization ID as `tenant` and list each
+exported Account ID with its exact Pier customer ID. Supply a reviewed email
+for any account whose export email is blank.
+
+```json
+{
+  "tenant": "12345",
+  "accounts": {
+    "0007": { "pierCustomerId": "pier-plain-air" },
+    "ST-003": { "pierCustomerId": "pier-ines", "email": "orders@despensaines.example" }
+  }
+}
+```
+
+Preview the import, review the mappings, then enter a reason and apply the
+reviewed fingerprint. Barrow uses `Account ID` (or `ExternalID`), `Name` (or
+`Account Name`), `Email` (or `Email Address` or `E-mail`) and optional `City`
+and `State`. Keep IDs with leading
+zeros as text. For customized export headers, add a `columns` object with the
+exact workbook headings, such as `{"code":"Customer Number","name":"Store"}`.
+The optional mapping keys are `code`, `name`, `email`, `city` and `state`.
+Each workbook can contain up to 200 distinct accounts and 500 data rows and
+must be at most 1 MiB. Split dense workbooks if the original and review exceed
+the retention limit. The preview reconciles the source and planned account counts,
+names repeated rows, and lists every unmapped column with its populated row count.
+Barrow retains those fields in the original workbook, including addresses,
+dates and price-list names. This door creates no location records and applies
+no source prices or terms. Conflicting duplicates or identities already in use
+block apply. Review chain stores and branches separately.
+[Pepperi's account field reference](https://support.pepperi.com/hc/en-us/articles/201854908-Explanation-of-Account-Fields)
+
+Imported accounts start on hold with empty price lists and zero defaults for
+payment days and order minimums. Set prices and terms in **Accounts** before
+activating and inviting buyers. Replaying the same workbook and mapping returns
+the existing import reference. Use **Accounts** to edit imported profiles. The
+original workbook and review appear in the owner's `sourceimports` data export
+and the installation archive. Erasing an imported account or one of its company
+users retires the batch's original and review. An unused account can be removed
+through the existing account erasure door.
+
+## Brandboom reviewed exports
+
+In **Move in**, select **Brandboom**. Use exports from one showroom and give
+it a stable showroom ID. Upload the original product XLS, customer XLS, and
+detailed order CSV, XLS or XLSX. Review the customer IDs, address destinations,
+product mappings, source and planned totals, and diagnostics before approving
+the fingerprint. The Brandboom import journal lets the owner download the
+original files and see the saved field diagnostics.
+
+- **Products.** In Products, choose **Export Products** in the product status
+  menu. If you cannot see Export, have the showroom owner grant **Edit
+  Products**. The variant table uses **Style ID**, **Option Code**, **Size**
+  and **SKU Number**. It also reads **UPC**, **Season**, **Wholesale Price**
+  or **Wholesale (USD)**, **Case Pack**, **Order Increment** and **Inactive**
+  when supplied. Source wholesale prices are retained for review. Existing
+  Barrow listings keep their visibility and price books keep their prices.
+  Pack rules apply to active source SKUs already priced for the mapped
+  accounts. Inactive variants remain available for historical order mapping.
+- **Customers.** On the Visitors page, choose **Customers → Download
+  Customers**. Use **Customer Code 1** (or **Customer ID**) as the company
+  identity. **Type** `B` means billing, `S` means shipping, and a blank
+  **Type** maps a populated address to both. Use **Customer Code 2** to
+  identify multiple locations of the same kind for one customer. Separate
+  cards for the same customer can carry different buyer emails. Review
+  **Address Name**, **Address 1**, **Address 2**, **City**, **State**, **ZIP**
+  and **Country**. Review errors identify the source file, row and field;
+  correct the export before applying. Barrow format-checks US addresses.
+- **Orders.** A Brandboom account owner enables CSV or Excel downloads in
+  **Account Settings → Settings**. From Orders or the order form, export a
+  detailed template with a header row and one row per variant line. Include
+  **Order ID** or **Order Number**, the same customer ID column as in the
+  customer export, **SKU Number** or style/option/size, **Order Status**,
+  **Shipment Status**, **Currency**, **Order Total**, **Quantity** and **Unit
+  Price**. Include **Open Quantity** on each line of partially shipped orders.
+  Include **Open Merchandise Total** where your template supplies it so Barrow
+  can compare it against open quantities times historical unit prices.
+  When that total is absent, Barrow labels the source value as calculated
+  from the lines. Without an explicit open quantity, an unshipped commitment
+  uses the ordered quantity and a shipped order uses zero. Shipping and the
+  original order totals appear separately. Use Excel date cells or ISO
+  calendar days, and decimal amounts without currency symbols.
+- **Images and presentations.** To retain embedded order images in the original,
+  Brandboom documents duplicating a template, adding **Image** to the product
+  table and saving as Excel. The journal keeps those original bytes. Brandboom
+  move-in reports absent image files and lookbook layouts separately. Upload
+  usable images through Catalog and rebuild presentations in Line sheets.
+
+Enter your exact customer mapping in the JSON field. Two customers with the
+same company name must map to separate accounts by ID. When a product SKU
+already matches Pier, a separate SKU mapping is optional. Use `Style ID|Option
+Code|Size` as the mapping key for a variant exported without a SKU Number.
+Use empty segments for blank option codes or sizes.
+
+```json
+{
+  "accounts": {"store-101": "east-store", "store-202": "west-store"},
+  "skus": {"source-red-small": "RED-S"},
+  "statuses": {"Ready to pack": "open"},
+  "orders": {"sheet": "Details", "columns": {"price": "Net Unit Price"}}
+}
+```
+
+The optional `statuses` mapping accepts `open`, `partial` or `closed` for
+exact source labels. Brandboom's Open and Reopen statuses describe unplaced
+orders. Void also has no open commitment. Complete and Invoiced describe the
+order stage, so include Shipment Status or Open Quantity for those rows,
+or supply an explicit status mapping for the batch. Each file setting accepts
+`sheet` for an exact worksheet name and `columns` for logical field overrides.
+Columns and worksheets outside the mapping are called out in the report and
+kept in the original. Set `fullShowroom` only when the exports cover the whole showroom.
+For a new Barrow account, the optional `nativeAccounts` object is keyed by
+the mapped Barrow account ID. Supply the same account fields used in Accounts,
+including the exact Pier customer ID, a distinct email and the reviewed prices.
+An existing account can be mapped with no creation proposal.
+
+Apply retains order history with its source status, line prices and quantities.
+It adds reviewed addresses and any approved new accounts or catalog metadata.
+Existing catalog listings stay under native management. Importing history
+does not initiate stock reservations, payments or buyer invitations.
+
+Each table supports up to 500 rows. The original CSV is bounded to 256 KiB,
+workbooks to 1 MiB each, and the combined request and journal to about 1.5 MB.
+Use values-only workbooks. Split larger exports into independently reviewable
+batches that each contain the customer IDs and SKUs needed by their orders.
+
+The owner HTTP routes are `POST /api/barrow/imports/brandboom/preview`,
+`POST /api/barrow/imports/brandboom/apply` and `GET /api/barrow/imports/brandboom`.
+The request contains `tenant` for the showroom ID, `products`, `customers`
+and `orders` as `{name,base64,sheet?,columns?}`, and the mappings above.
+Apply includes the preview fingerprint and the owner's reason.
+
+[Brandboom product export](https://support.brandboom.com/en/articles/14115937-export-product-information) ·
+[Brandboom customer export](https://support.brandboom.com/en/articles/14121862-import-or-export-customers-in-bulk) ·
+[Brandboom order export](https://support.brandboom.com/en/articles/14121367-export-orders-as-csv-excel-or-other-files) ·
+[Brandboom order and shipment statuses](https://support.brandboom.com/en/articles/14120881-understand-order-shipment-payment-and-export-status-labels)

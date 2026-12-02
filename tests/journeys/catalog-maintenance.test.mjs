@@ -46,7 +46,8 @@ test('owner previews duplicate-barcode and broken-media XLSX, corrects the workb
  await region.getByLabel('Approval reason',{exact:true}).fill('Owner verified source identities, existing sanitized product image, categories and Spring assortment.');await region.getByLabel('I approve this exact fingerprint and its reconciliation.',{exact:true}).check();
  await captureRegionWidths(page,region,'catalog-maintenance-corrected-review');
  const fingerprint=await region.getByLabel('Reviewed fingerprint',{exact:true}).inputValue();
- await region.getByRole('button',{name:'Apply reviewed catalog',exact:true}).click();await expect(region.getByRole('status')).toContainText('The reviewed catalog was applied.');
+ await region.getByRole('button',{name:'Apply reviewed catalog',exact:true}).click();
+ await expect(region.getByRole('status').filter({hasText:'The reviewed catalog was applied.'})).toBeVisible();
  // Later workbook import is the public door that resolves a held style.
  const later=file('synthetic-barrow-22.xlsx',{...fields,C3:'Future',D3:'Blue',L2:''});
  const laterInput={workbook:{name:later.name,base64:later.buffer.toString('base64')}};

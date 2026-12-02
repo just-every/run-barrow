@@ -1,12 +1,19 @@
+import { type BookCurrency, type RecordedCurrency } from '../currency-codes'
 import { supplierZone } from '../model'
 export interface Price { msrpCents?:number; sku: string; unitCents: number; minQty: number; casePack?: number; increment?: number; units?: import('../units').UnitDefinition[]; pricing?: import('../pricing').Pricing }
-export interface AccountValue { priceRevisions?:import('../imports/validation').AccountValue['priceRevisions']; usdConversion?:import('../currency').UsdConversion; currency?:'USD'|'CAD'|'EUR'|'GBP'; priceDisplay?:import('../imports/validation').AccountValue['priceDisplay'];
+export interface AccountValue { priceRevisions?:import('../imports/validation').AccountValue['priceRevisions']; usdConversion?:import('../currency').UsdConversion; currency?:BookCurrency; priceDisplay?:import('../imports/validation').AccountValue['priceDisplay'];
   name: string; email: string; pierCustomerId: string; termsDays: number; minimumCents: number; prices: Price[]; city?: string; state?: string
   lifecycle?: 'active' | 'on-hold' | 'closed'; channel?: string; territory?: string; assignedRep?: string; tags?:string[]; catalogs?: string[]; warehouses?: string[]; providerReferences?: Record<string, string>
 }
 export interface CurrentRep { name: string; coverage: boolean; through?: string }
 export interface Account { buyingProfile?:import('../buying-profiles').BuyingProfileSnapshot; id: string; value: AccountValue; revision: string }
 export interface Order {
+  checkout?:import('../model').NetTermsCheckout
+  releaseGroup?: import('../order-releases').ReleaseGroupLink
+  shipTo?: import('../locations').LocationSnapshot
+  fromReturn?: import("../model").Order["fromReturn"]
+  showProspect?: import("../model").Order["showProspect"]
+  billTo?: import('../locations').LocationSnapshot
   prebook?:import("../prebooks").Prebook; prebookRelease?:import("../prebooks").PrebookRelease
   sellThrough?: import("../model").Order["sellThrough"]
   buyingProfile?:import('../buying-profiles').BuyingProfileSnapshot
@@ -17,25 +24,26 @@ export interface Order {
   poRelease?: { number: number; of: string; authorizedBy: string; authorizedAt: string }; requestedDate?: string; cancelAfter?: string; instructions?: string; document?: { name: string; type: string; size: number; sha256: string; uploadedBy: string; uploadedAt: string }
   lines: { promotion?:import('../promotions').PromotionLine; sku: string; name: string; itemId: string; quantity: number; unitCents: number; minQty: number; unit?:string; baseUnit?:string; baseQuantity?:string; conversion?:string; packContents?:string; lineCents?:number; pricing?:import('../pricing').PricingSnapshot; buyerSku?:string; style?:string; color?:string; size?:string; requestedDate?:string; cancelAfter?:string }[]
   season?: string
-  totalCents: number; currency?: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP'; termsDays: number; accountRevision: string; preparedAt: string
+  totalCents: number; currency?: RecordedCurrency; termsDays: number; accountRevision: string; preparedAt: string
   status: 'draft' | 'awaiting-company-approval' | 'submitted' | 'reserving' | 'shortfall' | 'approved' | 'superseded' | 'releasing' | 'cancelled'
   replaces?: string; supersededBy?: string; stockException?: { by: string; at: string; reason: string }; quote?: { id: string; revision: number; shipping: string; validUntil: string }
   companyPreparedBy?: string; companyRequestedAt?: string; companyApprovedBy?: string; companyApprovedAt?: string; preparedBy: string; preparedAs?: 'rep'|'sales-manager'|'owner'|'admin'; approvalStatus?: import('../company-approval').ApprovalStatus; approvalVoided?: { at: string; reason: string }; submittedBy?: string; approvedBy?: string; approvedAt?: string
   termsAcceptance?: import('../sales-terms').TermsAcceptance
   pierOrderId?: string; pierReference?: string; reservation?: { quantity: string; reserved: string }[]; invoice?: { number: string; issuedAt: string; dueAt: string }
+  cancellationRequest?: import('../model').CancellationRequest
   release?: { reason: string; requestedBy: string; requestedAt: string; held: { itemId: string; quantity: string }[]; confirmedAt?: string; lines?: { quantity: string; dispatched: string; cancelled: string }[] }
 }
 export interface BarrowState {
   actor: { id: string; email: string; role: 'owner' | 'admin' | 'member'; agent: false; staff?: import('../staff-policy').StaffGrant|null; company?: import('../company-policy').CompanyMembership|null }
   accountPage: {page:number;pageSize:number;hasNext:boolean}; waitingDraft: Order | null; orderPage: {page:number;pageSize:number;hasNext:boolean;counts:Record<string,number>}; accounts: Account[]; currentReps?: Record<string, CurrentRep[]>; orders: Order[]; people: Record<string, string>; connection: { configured: boolean }; settings: { stockFreshnessMinutes: number | null; setupOffers?: string[]; storefrontBranding?: import('../storefront-branding-options').StorefrontBranding }
 }
-export interface CatalogueItem { msrpCents?:number;
+export interface CatalogueItem { msrpCents?:number; catalogRevision?:string; style?:string; color?:string; size?:string;
   sku: string; itemId: string; name: string; unit: string; barcode?: string; available: string; warehouses?: { warehouse: string; available: string; promised: boolean }[]; incoming?: { date: string | null; quantity: string }[]; awaitingRelease?: string; unitCents: number; minQty: number; casePack?: number; increment?: number; units?: import('../units').UnitDefinition[]; pricing?: import('../pricing').Pricing
 }
-export interface Catalogue { currency: 'USD'|'CAD'|'EUR'|'GBP'; account: Account; items: CatalogueItem[]; observedAt: string; storefront?: Pick<import('../storefront-branding-options').StorefrontBranding,'collections'|'priceDisplay'> }
-export type RunCommand = (type: string, payload: Record<string, unknown>) => Promise<boolean>
+export interface Catalogue { catalogSeason?: import('../catalog-seasons').CatalogSeason; currency: BookCurrency; account: Account; items: CatalogueItem[]; observedAt: string; bookEffectiveFrom: string | null; offline?: import('../offline-draft').OfflineDraftBasis; storefront?: Pick<import('../storefront-branding-options').StorefrontBranding,'collections'|'priceDisplay'> }
+export type RunCommand = (type: string, payload: Record<string, unknown>, onPartial?: () => void) => Promise<boolean>
 /** Shift the decimal point as text so large exact-cent amounts never lose a cent to division. */
-export const money = (cents: number, currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP' = 'USD') => {
+export const money = (cents: number, currency: RecordedCurrency = 'USD') => {
   const [coefficient, exponent = '0'] = String(cents).split('e')
   const negative = coefficient.startsWith('-'), [whole, fraction = ''] = coefficient.replace('-', '').split('.')
   const digits = whole + fraction, point = whole.length + Number(exponent) - 2

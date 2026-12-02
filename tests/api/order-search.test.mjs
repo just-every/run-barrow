@@ -2,19 +2,40 @@ import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { performance } from 'node:perf_hooks';
-import { installation, accountValue } from './harness.mjs';
+import { installation, accountValue, activateStaff } from './harness.mjs';
 
-test('RPT-006: scoped SQL search and ship-window pages stay under two-second p95 across 3 seasons, 400 accounts and 20000 orders', async t => {
+test('RPT-006: scoped PO, SKU and tracking search and ship-window pages stay under two-second p95 across 3 seasons, 400 accounts and 20000 orders', async t => {
  const h=await installation();t.after(()=>h.close());
  // Large historical fixture only: public reads below exercise the real authenticated Worker/D1 door.
  const accounts=Array.from({length:400},(_,i)=>({id:`company-${i}`,value:{...accountValue(`pier-customer-${i}`,`buyer-${i}@example.test`),name:`Wholesale company ${i}`}}));
  for(let start=0;start<accounts.length;start+=50) await h.db.batch(accounts.slice(start,start+50).map(a=>h.db.prepare('INSERT INTO bw_accounts VALUES(?,?,?)').bind(a.id,JSON.stringify(a.value),`account-revision-${a.id}`)));
  const seasons=['2026-02-01','2026-06-01','2026-10-01'];
+ const extraWarehouses = new Map([[400, ['West']], [800, ['East', 'West']], [1200, []], [1600, null]]);
+ const parcel = (i, { suffix = '', code, carrier = 'UPS', warehouses = ['East'] } = {}) => {
+  const number = String(i).padStart(5, '0');
+  const id = `parcel_${number}${suffix}`, orderId = `order_${number}`, accountId = accounts[i%400].id;
+  const value = { id, orderId, accountId, shipmentId: `shipment_${number}`, trackerId: `tracker_${id}`,
+   carrier, code: code ?? `ZX-${number}`, warehouses, lines: [], events: [], checkedAt: '2026-10-05T12:00:00Z' };
+  return h.db.prepare('INSERT INTO bw_tracking_packages VALUES(?,?,?,?,?,?)')
+   .bind(id, orderId, accountId, value.trackerId, JSON.stringify(value), `revision_${id}`);
+ };
  for(let start=0;start<20000;start+=50) await h.db.batch(Array.from({length:50},(_,j)=>{
   const i=start+j,a=accounts[i%400],season=seasons[i%3],id=`order_${String(i).padStart(5,'0')}`;
   const order={id,accountId:a.id,accountRevision:`account-revision-${a.id}`,customerName:a.value.name,reference:`PO-${String(i).padStart(5,'0')}`,requestedDate:i%11===0?'':season,preparedAt:`${season}T12:00:00.000Z`,status:'approved',currency:i===0?'AUD':'USD',termsDays:30,totalCents:13000,preparedBy:'historical-owner',pierCustomerId:a.value.pierCustomerId,pierOrigin:'https://inventory.example.test',pierOrderId:`EXT-${String(i).padStart(5,'0')}`,lines:[{sku:`SKU-${i%700}`,name:'Wholesale product',quantity:2,unitCents:6500,lineCents:13000,minQty:1,itemId:`item-${i%700}`} ]};
   return h.db.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,a.id,JSON.stringify(order),`revision-${i}`);
  }));
+ for (let start = 0; start < 20000; start += 50) {
+  await h.db.batch(Array.from({ length: 50 }, (_, j) => {
+   const i = start + j;
+   if (i === 1 || extraWarehouses.has(i)) return parcel(i, { code: 'ZX-00000', warehouses: extraWarehouses.get(i) });
+   return parcel(i, { code: i % 400 === 2 ? 'SHARED-ROUTE' : undefined });
+  }));
+ }
+ await h.db.batch([
+  parcel(0, { suffix: '_second', code: 'ZX-00000', carrier: 'FedEx' }),
+  parcel(0, { suffix: '_west', code: 'ZX-00000', warehouses: ['West'] }),
+  parcel(0, { suffix: '_other', code: 'OTHER-00000' }),
+ ]);
  const buyer={as:await h.signIn('buyer-0@example.test')},foreign={as:await h.signIn('unlinked@example.test')};
  // Account pages use the same 400-company fixture; no full directory reaches state or pickers.
  const directory=(query={},actor={})=>h.api('/api/barrow/accounts?'+new URLSearchParams(query),undefined,actor);
@@ -51,6 +72,38 @@ test('RPT-006: scoped SQL search and ship-window pages stay under two-second p95
  for(const term of ['%','_',"' OR 1=1 --"] ) assert.deepEqual((await search({po:term})).rows,[]);
  assert.deepEqual((await search({po:'PO-19999'},buyer)).rows,[]);assert.deepEqual((await search({},foreign)).rows,[]);
  const own=await search({},buyer);assert.equal(own.rows.length,25);assert.ok(own.rows.every(r=>r.accountId==='company-0'));
+ const trackingNumber = ' zx-00000 ';
+ const matches = await search({ trackingNumber });
+ const ids = page => page.rows.map(row => row.id).sort();
+ assert.deepEqual(ids(matches), ['order_00000', 'order_00001', 'order_00400', 'order_00800', 'order_01200', 'order_01600']);
+ const ownOrder = matches.rows.find(row => row.id === 'order_00000');
+ assert.deepEqual(ownOrder.matchingParcels, [
+  { id: 'parcel_00000', shipmentId: 'shipment_00000', carrier: 'UPS', code: 'ZX-00000' },
+  { id: 'parcel_00000_second', shipmentId: 'shipment_00000', carrier: 'FedEx', code: 'ZX-00000' },
+  { id: 'parcel_00000_west', shipmentId: 'shipment_00000', carrier: 'UPS', code: 'ZX-00000' },
+ ]);
+ const buyerMatches = await search({ trackingNumber }, buyer);
+ assert.deepEqual(ids(buyerMatches), ['order_00000', 'order_00400', 'order_00800', 'order_01200', 'order_01600']);
+ assert.deepEqual((await search({ trackingNumber }, foreign)).rows, []);
+ const east = await activateStaff(h, 'east-operations@example.test', {
+  role: 'operations', accounts: ['company-0'], warehouses: ['East'], reports: [],
+  discountLimitCents: 0, stockExceptionLimitCents: 0, creditLimitCents: 0, refundLimitCents: 0,
+ });
+ const scoped = await search({ trackingNumber }, east.who);
+ assert.deepEqual(ids(scoped), ['order_00000']);
+ assert.deepEqual(scoped.rows[0].matchingParcels, ownOrder.matchingParcels.slice(0, 2));
+ assert.equal((await h.api(scoped.rows[0].orderPath, undefined, east.who)).id, 'order_00000');
+ assert.deepEqual((await search({ trackingNumber, po: 'PO-00001' }, east.who)).rows, []);
+ assert.deepEqual(ids(await search({ trackingNumber, po: 'PO-00400' })), ['order_00400']);
+ assert.deepEqual((await search({ trackingNumber: 'ZX-000' })).rows, []);
+ for (const term of ['%', '_', "' OR 1=1 --"]) assert.deepEqual((await search({ trackingNumber: term })).rows, []);
+ assert.deepEqual(own.rows[0].matchingParcels, []);
+ const parcelPage = await search({ trackingNumber: 'SHARED-ROUTE', sort: 'oldest' });
+ const nextParcelPage = await search({ trackingNumber: 'SHARED-ROUTE', sort: 'oldest', page: '2' });
+ assert.equal(parcelPage.hasNext, true);
+ assert.equal(nextParcelPage.hasNext, false);
+ assert.equal(new Set([...parcelPage.rows, ...nextParcelPage.rows].map(row => row.id)).size, 50);
+ assert.ok([...parcelPage.rows, ...nextParcelPage.rows].every(row => row.matchingParcels[0].code === 'SHARED-ROUTE'));
  const first=await search({sort:'ship-asc'}),second=await search({sort:'ship-asc',page:'2'});
  assert.equal(first.hasNext,true);assert.equal(first.rows.length,25);assert.equal(second.page,2);
  assert.equal(new Set([...first.rows,...second.rows].map(r=>r.id)).size,50);
@@ -62,15 +115,13 @@ test('RPT-006: scoped SQL search and ship-window pages stay under two-second p95
  const legacy=(await search({po:'PO-00000'})).rows[0];assert.equal(legacy.currency,'AUD');
  const source=await h.api(legacy.orderPath);assert.equal(source.revision,legacy.revision);assert.equal(source.totalCents,legacy.totalCents);assert.equal(source.lines[0].lineCents,13000);
  assert.deepEqual((await search({page:'999999'})).rows,[]);
- for(const query of [{page:'0'},{page:'1.5'},{sort:'ship;DROP TABLE bw_orders'},{po:'a'.repeat(161)}]) await h.api('/api/barrow/orders/search?'+new URLSearchParams(query),undefined,{status:400});
- const {token}=await h.api('/api/barrow/agent-token',{});await search({}, {as:'',headers:{authorization:`Bearer ${token}`},status:403});
+ for(const query of [{page:'0'},{page:'1.5'},{sort:'ship;DROP TABLE bw_orders'},{po:'a'.repeat(161)},{trackingNumber:'a'.repeat(161)}]) await h.api('/api/barrow/orders/search?'+new URLSearchParams(query),undefined,{status:400});
+ const {token}=await h.api('/api/barrow/agent-token',{});await search({trackingNumber}, {as:'',headers:{authorization:`Bearer ${token}`},status:403});
  const agentDirectory=await directory({}, {as:'',headers:{authorization:`Bearer ${token}`}});assert.equal(agentDirectory.accounts.length,25);
  assert.equal((await h.api('/api/barrow/accounts/by-id/company-399',undefined,{as:'',headers:{authorization:`Bearer ${token}`}})).id,'company-399');
- await search({},{as:'',status:401});
- // No carrier source exists: do not invent tracking or claim its required performance point.
- assert.match(first.tracking,/not recorded/);
- const timings={po:[],sku:[],sort:[]};
- for(let attempt=0;attempt<20;attempt++)for(const [kind,query] of Object.entries({po:{po:'PO-19999'},sku:{sku:'SKU-399'},sort:{sort:attempt%2?'ship-asc':'ship-desc'}})){
+ await search({trackingNumber},{as:'',status:401});
+ const timings={po:[],sku:[],tracking:[],sort:[]};
+ for(let attempt=0;attempt<20;attempt++)for(const [kind,query] of Object.entries({po:{po:'PO-19999'},sku:{sku:'SKU-399'},tracking:{trackingNumber:'SHARED-ROUTE'},sort:{sort:attempt%2?'ship-asc':'ship-desc'}})){
   const before=performance.now(),page=await search(query);timings[kind].push(performance.now()-before);assert.ok(page.rows.length>0&&page.rows.length<=25);
  }
  for(const [kind,times]of Object.entries(timings)){times.sort((a,b)=>a-b);const p95=times[Math.ceil(times.length*.95)-1];t.diagnostic(`${kind} first-page p95 ${p95.toFixed(1)} ms (20 requests, 20000 orders)`);assert.ok(p95<2000,`${kind} p95 ${p95} ms`)}

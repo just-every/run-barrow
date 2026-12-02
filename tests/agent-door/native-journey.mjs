@@ -95,7 +95,21 @@ export default async function({request,origin,cookie,tool,database}) {
 }
 
 // Compare the actual fixture under both autonomous and held Business policy.
-export async function afterStep({request,origin,cookie,tool,step,args,phase}) {
+export async function afterStep({request,origin,cookie,tool,step,args,phase,result}) {
+ if(step.id==='credit_review') {
+  const response=await request(origin+'/api/barrow/account-credit?accountId='+encodeURIComponent(args.accountId),{headers:{Cookie:cookie}})
+  assert.equal(response.status,200)
+  const {reviewDraft}=await response.json()
+  assert.equal(reviewDraft.id,result.id)
+  assert.equal(reviewDraft.status,'ready')
+  assert.equal(reviewDraft.basis.orderId,args.orderId)
+  assert.equal(reviewDraft.basis.holdKind,'limit')
+  assert.equal(reviewDraft.basis.openInvoices.length,1)
+  assert.equal(reviewDraft.basis.exposureCents,4800)
+  assert.equal(reviewDraft.basis.projectedCents,9600)
+  console.log('NATIVE PASS source-linked finance draft under '+phase+' policy')
+  return
+ }
  if(step.id!=='form')return
  await proveCartFormParity({request,origin,cookie,tool,accountId:args.accountId,cart:args.cart,selling:{line:{sku:'LINEN',unit:'case',quantity:'2'},row:'"LINEN","","Linen table runner","case","139.00","2"'}})
  console.log('NATIVE PASS cart-form parity under '+phase+' policy')

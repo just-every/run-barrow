@@ -1,3 +1,4 @@
+import { isBookCurrency } from '../currency-codes'
 import { nuorderTable, type NuorderTable } from './nuorder'
 import { companyEmail } from '../company-policy'
 import { locationValue, type LocationKind } from '../locations'
@@ -38,7 +39,7 @@ export async function parseNuorderCompanies(input: CompanyInput) {
  const companies=companyRows.map(({fields:f,row})=>{
   const code=text(f.code,'Customer code',100), target=input.accounts?.[code]
   if (!target) errors.push(`Customer ${code} needs an explicit native account and Pier customer mapping`)
-  if (!['USD','CAD','EUR','GBP'].includes(f.currency)) fail('IMPORT_CURRENCY',`Company row ${row} needs an explicit supported ISO currency.`,400)
+  if (!isBookCurrency(f.currency)) fail('IMPORT_CURRENCY',`Company row ${row} needs an explicit supported ISO currency.`,400)
   const terms=/^(?:Net )?(\d{1,3})$/i.exec(f.terms)
   if (!terms||Number(terms[1])>365) fail('IMPORT_TERMS','Payment Terms must name Net 0 through Net 365; credit status is retained only.',400)
   const catalogs=f.catalogs.split(';').map(value=>value.trim()).filter(Boolean)

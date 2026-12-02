@@ -158,6 +158,18 @@
       "clauses": [
         "AGT-008"
       ]
+    },
+    {
+      "name": "barrow.credit.review",
+      "scope": "proposals:submit",
+      "readOnly": false,
+      "classes": [
+        "standard"
+      ],
+      "clauses": [
+        "AGT-003",
+        "AGT-008"
+      ]
     }
   ],
   "resources": [],
@@ -537,6 +549,39 @@
         "kind": "proposal",
         "id": {
           "$from": "proposal",
+          "pointer": "/id"
+        }
+      }
+    },
+    {
+      "id": "credit_review",
+      "tool": "barrow.credit.review",
+      "args": {
+        "accountId": "juniper",
+        "grantId": {
+          "$from": "grants",
+          "pointer": "/grants/0/id"
+        },
+        "orderId": {
+          "$from": "prepare",
+          "pointer": "/id"
+        },
+        "model": "external-agent",
+        "runId": "wholesale-credit-review",
+        "reportedCostCents": 0
+      },
+      "expect": [
+        {
+          "class": "standard",
+          "facts": {
+            "measure": 1
+          }
+        }
+      ],
+      "target": {
+        "kind": "order",
+        "id": {
+          "$from": "prepare",
           "pointer": "/id"
         }
       }

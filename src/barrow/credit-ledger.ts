@@ -1,8 +1,8 @@
 import type { CreditApplication,CreditNote,CreditRefund,PaymentAllocation } from './credit-model'
 import { fail } from './model'
-export async function creditRecords(db:D1Database) {
+export async function creditRecords(db:D1Database,accountId?:string) {
  const tables=['bw_credit_notes','bw_credit_applications','bw_card_allocations','bw_credit_refunds'] as const
- const rows=await Promise.all(tables.map(table=>db.prepare(`SELECT value_json,revision FROM ${table} ORDER BY id`).all<{value_json:string;revision:string}>()))
+ const rows=await Promise.all(tables.map(table=>db.prepare(`SELECT value_json,revision FROM ${table}${accountId===undefined?'':' WHERE account_id=?'} ORDER BY id`).bind(...(accountId===undefined?[]:[accountId])).all<{value_json:string;revision:string}>()))
  const values=rows.map(result=>result.results.map(row=>({...JSON.parse(row.value_json),revision:row.revision})))
  return {credits:values[0] as CreditNote[],applications:values[1] as CreditApplication[],allocations:values[2] as PaymentAllocation[],refunds:values[3] as CreditRefund[]}
 }

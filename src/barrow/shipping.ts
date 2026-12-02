@@ -1,3 +1,4 @@
+import { type RecordedCurrency } from './currency-codes'
 import type { Bindings } from '../auth.server'
 import { account } from './accounts'
 import { audit, changed, commit, digest } from './access'
@@ -19,7 +20,7 @@ export async function saveShipping(env:Bindings,actor:Actor,p:any) {
  await commit(env.DB,actor,[statement,changed(env.DB),audit(env.DB,actor,'settings:shipping','shipping.configured',{revision,source:'shipping.settings',reason:`Configured ${methods.length} merchant delivery methods. Rates are merchant quotes, not live carrier rates.`})])
  return {methods,revision}
 }
-export type ShippingContext={currency?:'USD'|'AUD'|'CAD'|'EUR'|'GBP';account:Account;lines:Line[];shipTo?:Order['shipTo'];quotes?:FreightQuote[]}
+export type ShippingContext={currency?:RecordedCurrency;account:Account;lines:Line[];shipTo?:Order['shipTo'];quotes?:FreightQuote[]}
 export async function deliveryOptions(env:Bindings,context:ShippingContext) {
  const settings=await shippingSettings(env.DB),today=supplierDate(await now()),subtotal=context.lines.reduce((sum,line)=>sum+(line.lineCents??line.quantity*line.unitCents),0)
  if(settings.methods.length&&(context.currency??context.account.value.currency??'USD')!=='USD')fail('SHIPPING_CURRENCY','These delivery methods are priced in USD and cannot be applied to another currency. The order or quote retains its recorded currency.')
@@ -72,7 +73,7 @@ export async function orderShippingContext(env:Bindings,actor:Actor,id:string) {
 export async function shippingResponse(env:Bindings,actor:Actor,id:string) {
  requirePerson(actor)
  const {order,context}=await orderShippingContext(env,actor,id)
- if(order.status!=='draft')return {required:Boolean(order.delivery),options:[],selected:order.delivery}
+ if(order.status!=='draft'||order.prebook?.paymentSchedule)return {required:Boolean(order.delivery),options:[],selected:order.delivery}
  return {...await deliveryOptions(env,context),selected:order.delivery}
 }
 export async function quoteShippingContext(env:Bindings,actor:Actor,id:string) {

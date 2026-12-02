@@ -16,7 +16,7 @@ export async function fulfillmentReport(env: Bindings, actor: Actor, params: URL
  const accountId = params.get('accountId') ?? '', warehouse = params.get('warehouse') ?? ''
  const channelLines = actor.staff || warehouse && warehouse !== 'Unknown warehouse' ? [] : await faireFulfillment(env,accountId)
  const records = (await env.DB.prepare("SELECT value_json FROM bw_orders WHERE (?='' OR json_extract(value_json,'$.accountId')=?) ORDER BY rowid DESC").bind(accountId,accountId).all<{ value_json: string }>()).results.map(row => JSON.parse(row.value_json) as Order)
- const orders = records.filter(order => order.approvedAt && (!accountId || order.accountId === accountId))
+ const orders = records.filter(order => (order.approvedAt || order.checkout) && (!accountId || order.accountId === accountId))
  const prebooks=warehouse&&warehouse!=='Unassigned backorder'?[]:orders.flatMap(prebookRows)
  if(actor.staff?.warehouses!=='all'&&actor.staff&&prebooks.length)fail('FORBIDDEN','Seasonal commitments require whole-warehouse fulfillment authority.',403)
  const lines: ReturnType<typeof fulfillmentLines> = [], exceptions: { orderId: string; reason: string; owner: string }[] = []

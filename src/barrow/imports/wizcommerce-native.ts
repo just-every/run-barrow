@@ -5,7 +5,7 @@ import { canonicalJson, sha256 } from '../../modules/import-kit/src/d1/index'
 import { stableId, validateAccountValue, type AccountValue } from './validation'
 import type { WizInput } from './wizcommerce'
 
-type Customer={sourceId:string;accountId:string;name:string;email:string;value?:AccountValue}
+type Customer={sourceId:string;accountId:string;name:string;email:string;sourceEmails?:string[];value?:AccountValue}
 type Place={sourceId:string;accountId:string;kind:LocationKind;value:LocationValue}
 export type WizActivation={customers:Customer[];places:Place[]}
 type Row={fields:Record<string,string>;row:number}
@@ -29,26 +29,27 @@ export function parseWizEntities(input:WizInput,customers:Row[],contacts:Row[],a
  if(!addresses.length)missing.push('Address source entities are not supplied')
  return {value,rejectedFields:[...rejectedFields].sort(),missing}
 }
-export function planWizNative(tenant:string,activation:WizActivation,native:{accounts:any[];locations:any[];imports:any[]},errors:string[]) {
+export function planPlatformNative(system:'wizcommerce'|'brandboom',tenant:string,activation:WizActivation,native:{accounts:any[];locations:any[];imports:any[]},errors:string[]) {
  const hash=(v:unknown)=>sha256(canonicalJson(v as any)),accounts=new Map(native.accounts.map(row=>[row.id,row])),creates:Customer[]=[],places:Array<Place&{id:string;exists:boolean}>=[]
- const prior=native.imports.filter(row=>row.system==='wizcommerce'&&row.tenant===tenant)
+ const prior=native.imports.filter(row=>row.system===system&&row.tenant===tenant)
  if(prior.some(row=>row.source_json==='{}'))errors.push('Source custody for this tenant was retired; do not reactivate erased entities')
  for(const imported of prior){const before=JSON.parse(imported.source_json).activation as WizActivation|undefined;if(!before)continue
-  for(const customer of activation.customers){const previous=before.customers.find(row=>row.sourceId===customer.sourceId);if(previous&&previous.accountId!==customer.accountId)errors.push(`Source customer ${customer.sourceId} cannot be reassigned`)}
+  for(const customer of activation.customers){const previous=before.customers.find(row=>row.sourceId===customer.sourceId);if(previous&&previous.accountId!==customer.accountId)errors.push(`Source customer ${customer.sourceId} cannot be reassigned`)
+   if(system==='brandboom'&&before.customers.some(row=>row.accountId===customer.accountId&&row.sourceId!==customer.sourceId))errors.push(`Account ${customer.accountId} already belongs to a different source customer ID`)}
  }
  for(const customer of activation.customers){
   const existing=accounts.get(customer.accountId)
   if(existing){const original=prior.flatMap(row=>(JSON.parse(row.source_json).activation as WizActivation|undefined)?.customers??[]).find(row=>row.sourceId===customer.sourceId&&row.value);if(customer.value&&original&&hash(original.value)!==hash(customer.value))errors.push(`Source account ${customer.sourceId} settings changed after import; preserve its native settings`);if(customer.value&&!original&&canonicalJson(validateAccountValue(JSON.parse(existing.value_json)))!==canonicalJson(customer.value))errors.push(`Account ${customer.accountId} already exists with different settings; retain its native profile and omit the creation proposal`);continue}
   if(!customer.value){errors.push(`Missing native account settings for source customer ${customer.sourceId}`);continue}
-  if(customer.value.name!==customer.name||customer.value.email!==customer.email)errors.push(`Account ${customer.accountId} name and email must match its reviewed source customer`)
-  for(const other of [...native.accounts.map(row=>({id:row.id,value:JSON.parse(row.value_json)})),...creates.map(row=>({id:row.accountId,value:row.value!}))])if(other.value.email===customer.value.email||duplicateCompany(other.value,customer.value))errors.push(`Account ${customer.accountId} duplicates ${other.id}; review the native directory and resolve its source mapping`)
+  if(customer.value.name!==customer.name||(system==='wizcommerce'||customer.email)&&customer.value.email!==customer.email)errors.push(`Account ${customer.accountId} name and email must match its reviewed source customer`)
+  for(const other of [...native.accounts.map(row=>({id:row.id,value:JSON.parse(row.value_json)})),...creates.map(row=>({id:row.accountId,value:row.value!}))])if(other.value.email===customer.value.email||(system==='brandboom'?other.value.pierCustomerId===customer.value.pierCustomerId:duplicateCompany(other.value,customer.value)))errors.push(`Account ${customer.accountId} duplicates ${other.id}; review the native directory and resolve its source mapping`)
   creates.push(customer);accounts.set(customer.accountId,{id:customer.accountId,value_json:JSON.stringify(customer.value),revision:''})
  }
  for(const place of activation.places){
-  const id=hash(['wizcommerce',tenant,place.kind==='contact'?'contact':'address',place.sourceId]).slice(0,60),existing=native.locations.find(row=>row.id===id)
+  const id=hash([system,tenant,place.kind==='contact'?'contact':'address',place.sourceId]).slice(0,60),existing=native.locations.find(row=>row.id===id)
   if(!accounts.has(place.accountId))errors.push(`Missing mapped account ${place.accountId} for ${place.sourceId}`)
   if(existing&&(existing.account_id!==place.accountId||existing.kind!==place.kind))errors.push(`Source location ${place.sourceId} cannot be reassigned`)
-  for(const imported of prior){const previous=(JSON.parse(imported.source_json).activation as WizActivation|undefined)?.places.find(row=>row.sourceId===place.sourceId&&(row.kind==='contact')===(place.kind==='contact'));if(previous&&hash(previous)!==hash(place))errors.push(`Source location ${place.sourceId} changed after import; preserve native edits and review a distinct source ID`)}
+  for(const imported of prior){const previous=(JSON.parse(imported.source_json).activation as WizActivation|undefined)?.places.find(row=>row.sourceId===place.sourceId&&(row.kind==='contact')===(place.kind==='contact'));if(previous&&hash(previous)!==hash(place))errors.push(`Source location ${place.sourceId} changed after import; preserve native edits and review a distinct source ID`);if(previous&&!existing&&system==='brandboom')errors.push(`Source location ${place.sourceId} was removed; use native location controls`)}
   places.push({...place,id,exists:Boolean(existing)})
  }
  const counts={customers:activation.customers.length,contacts:activation.places.filter(p=>p.kind==='contact').length,addresses:activation.places.filter(p=>p.kind!=='contact').length}

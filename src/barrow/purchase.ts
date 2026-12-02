@@ -1,7 +1,7 @@
 // ORD-007 purchase references: dates are calendar days in the supplier's zone (America/New_York), bounds inclusive.
 import { fail, text, type Actor, type Order } from './model'
 const day = (value: unknown, name: string) => {
- if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) fail('INPUT', `${name} must be a calendar date (YYYY-MM-DD).`, 400)
+ if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T00:00:00Z')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) fail('INPUT', `${name} must be a calendar date (YYYY-MM-DD).`, 400)
  return value
 }
 /** Requested delivery and cancel-after dates are optional; neither may be before today, and cancel-after is on or after the requested date. */
@@ -38,7 +38,7 @@ export async function purchaseRelease(db: D1Database, actor: Actor, order: Order
  const same = key ? submitted.filter(other => poKey(other.reference) === key) : []
  const earlier = same.filter(other => live.includes(other.status))
  if (!earlier.length) return { guard }
- if (authorize !== true) fail('DUPLICATE_PO', `PO ${order.reference} is already on order ${earlier[0].id}. Confirm a numbered release to submit it again.`)
+ if (authorize !== true && !earlier.every(other => order.releaseGroup && other.releaseGroup?.id === order.releaseGroup.id)) fail('DUPLICATE_PO', `PO ${order.reference} is already on order ${earlier[0].id}. Confirm a numbered release to submit it again.`)
  const number = Math.max(1, ...same.map(other => other.poRelease?.number ?? 1)) + 1
  const first = [...same].sort((a, b) => a.preparedAt.localeCompare(b.preparedAt))[0]
  return { guard, poRelease: { number, of: first.poRelease?.of ?? first.id, authorizedBy: actor.id, authorizedAt: at } }

@@ -1,0 +1,21 @@
+{
+  "storefront": {
+    "displayName": "Brightpath Physio",
+    "supportUrl": "https://brightpath-physio.example/help",
+    "accent": "forest",
+    "canvas": "white",
+    "navigation": [
+      { "page": "catalog", "label": "Clinic supplies" },
+      { "page": "sheets", "label": "Supply lists" },
+      { "page": "orders", "label": "Supply orders" }
+    ],
+    "reason": "Publish the reviewed Brightpath clinic supplies identity."
+  },
+  "accountDefaults": { "city": "Leeds", "currency": "GBP", "minimumCents": 4500, "termsDays": 30 },
+  "clinics": [
+    { "id": "brightpath-01", "name": "Brightpath Physio Headingley", "practitioners": 8, "tag": "site:headingley" },
+    { "id": "brightpath-02", "name": "Brightpath Physio Chapel Allerton", "practitioners": 9, "tag": "site:chapel-allerton" },
+    { "id": "brightpath-03", "name": "Brightpath Physio Horsforth", "practitioners": 7, "tag": "site:horsforth" },
+    { "id": "brightpath-04", "name": "Brightpath Physio Leeds Dock", "practitioners": 6, "tag": "site:leeds-dock" }
+  ]
+}

@@ -1,9 +1,10 @@
+import { isBookCurrency, type BookCurrency } from '../currency-codes'
 import { firstValid } from '../quantity-rules';
 import { validatePricing, type Pricing } from '../pricing';
 import { quantityMicro, formatMicro, type UnitDefinition } from '../units';
 
 export type AccountValue = {
-  currency?: 'USD' | 'CAD' | 'EUR' | 'GBP';
+  currency?: BookCurrency;
   priceRevisions?: {effectiveFrom:string;prices:AccountValue['prices']}[];
   usdConversion?: import('../currency').UsdConversion;
   priceDisplay?: { confirmation: 'wholesale'|'retail'|'both'; orderCsv: 'wholesale'|'retail'|'both' };
@@ -131,8 +132,8 @@ export function validateAccountValue(input: unknown): AccountValue {
     profile.providerReferences = Object.fromEntries(Object.entries(value.providerReferences).map(([key, reference]) => [stableId(key, 'provider'), boundedText(reference, 'provider reference')]));
   }
   if(value.currency!==undefined) {
-    if(!['USD','CAD','EUR','GBP'].includes(value.currency as string))importError('ACCOUNT_CURRENCY','Choose USD, CAD, EUR or GBP; no currency conversion is inferred.');
-    profile.currency=value.currency as 'USD'|'CAD'|'EUR'|'GBP';
+    if(!isBookCurrency(value.currency))importError('ACCOUNT_CURRENCY','Choose USD, CAD, EUR, GBP or NZD; no currency conversion is inferred.');
+    profile.currency=value.currency;
   }
   if(value.priceDisplay!==undefined) {
     const settings=value.priceDisplay as Record<string,unknown>;

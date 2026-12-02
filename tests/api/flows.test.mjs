@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import branding from '../../src/branding.json' with { type: 'json' };
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -146,7 +147,7 @@ test('erasing imported unused account retires custody and fences old restores',a
  const target=await installation();try{await restore(target,before,{status:400,laterJournal:{sourceIdentity:after[0].sourceIdentity,epoch:after[0].epoch,journal:after[0].journal}});assert.equal((await target.api('/api/barrow/state')).accounts.length,0)}finally{await target.close()}
 });
 
-test('ACC-004: profile, hold and closure preserve buyer history and refuse new commitments or identity takeover', async t => {
+async function verifyAccountLifecycle(t) {
  const pier = await installation({ pier: true }); t.after(() => pier.close());
  const products = await stock(pier);
  const h = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie } }); t.after(() => h.close());
@@ -181,9 +182,9 @@ test('ACC-004: profile, hold and closure preserve buyer history and refuse new c
  await h.command('account.save', { id: account.id, revision: account.revision, value: { ...account.value, lifecycle: 'active' } }, { as: buyer, status: 403 });
  const target = await installation(); t.after(() => target.close()); await restore(target, await archive(h));
  assert.deepEqual((await target.api('/api/barrow/state')).accounts[0], account);
-});
+}
 
-test('ACC-004: duplicate companies require an exact recorded review; imports show duplicates without reassigning history', async t => {
+async function verifyDuplicateReview(t) {
  const pier = await installation({ pier: true }); t.after(() => pier.close()); await stock(pier);
  const h = await installation({ bindings: { PIER_ORIGIN: pier.origin, PIER_SESSION: pier.cookie } }); t.after(() => h.close());
  const original = await h.command('account.save', { id: 'cedar', value: accountValue('pier-cedar') });
@@ -214,7 +215,7 @@ test('ACC-004: duplicate companies require an exact recorded review; imports sho
  const user = await h.signIn(third.value.email); assert.deepEqual((await h.api('/api/barrow/state', undefined, { as: user })).accounts.map(row => row.id), ['third']);
  const sameEmail = csv.replace('third@example.test', second.value.email);
  await h.api('/api/barrow/imports/preview', { csv: sameEmail }, { status: 409 });
-});
+}
 
 test('trade applicant verification, duplicate-reviewed decisions, quarantined certificates, usage reacceptance and owner custody through HTTP',async t=>{
  const pier=await installation({pier:true});t.after(()=>pier.close());const products=await stock(pier);
@@ -428,3 +429,10 @@ test('company buyers: native invitations, scoped purchasing approval, finance, s
  const target=await installation();t.after(()=>target.close());await restore(target,before,{status:400,laterJournal:{sourceIdentity:after[0].sourceIdentity,epoch:after[0].epoch,journal:after[0].journal}});
  const events=(await h.api('/api/barrow/audit?accountId=cedar&limit=200')).events;for(const action of ['company.invitation-requested','company.invitation-accepted','company.rights-changed','company.user-removed','company.user-erased','order.company-approved']){const event=events.find(v=>v.action===action);assert.ok(event,action);assert.ok(event.actorId&&event.createdAt&&event.revision&&event.source&&event.reason);assert.equal(event.actorKind,'human')}await h.api('/api/barrow/audit',undefined,{...finance,status:403});
 });
+
+test("Company lifecycle and duplicate review preserve existing identities and order history", async t => {
+ await runScenarios(t, [
+  ["ACC-004: profile, hold and closure preserve buyer history and refuse new commitments or identity takeover", verifyAccountLifecycle],
+  ["ACC-004: duplicate companies require an exact recorded review; imports show duplicates without reassigning history", verifyDuplicateReview],
+ ])
+})

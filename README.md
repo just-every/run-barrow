@@ -2,7 +2,7 @@
 
 # Barrow
 
-A wholesale ordering portal for US brands and wholesalers, built as the free, open source alternative to NuORDER, Pepperi and Brandboom: each stockist gets its own prices and line sheets, orders come in online, from reps and at trade shows, and every order is followed to delivery and payment. [CONTRACT.md](CONTRACT.md) is the product being built and the live [contract page](https://run-barrow.com/contract) shows how far the code has come. Today trade customers see their own prices and minimums, a supplier reviews each order, **Pier reserves the stock**, and Barrow exports an invoice CSV on the customer's terms. MIT licensed.
+A wholesale ordering portal for US brands and wholesalers, built as the free, open source alternative to NuORDER, Pepperi and Brandboom: each stockist gets its own prices and line sheets, orders come in online, from reps and at trade shows, and every order is followed to delivery and payment. [CONTRACT.md](CONTRACT.md) is the product being built and the live [contract page](https://run-barrow.com/contract) shows how far the code has come. Today trade customers see their own prices and minimums. Suppliers can enable self-service net-terms checkout for approved accounts. **Pier reserves the stock**, and Barrow exports an invoice CSV on the customer's terms. MIT licensed.
 
 ## Run locally
 
@@ -14,7 +14,9 @@ curl -fsSL https://runeditrun.com/install.sh | sh -s -- dev just-every/run-barro
 
 Git is required; rer brings Node and pnpm. Already have Node 22 or later? `npx -y @runeditrun/rer dev just-every/run-barrow` does the same. The [getting-started guide](https://run-barrow.com/docs/getting-started) walks through the first launch.
 
-`rer dev just-every/run-barrow` clones Barrow and starts it; to start Barrow again later, run `cd run-barrow && rer dev`. `rer dev` installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. Allow several minutes. Open its private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Keep sign-in links private. `rer dev --stop` stops this checkout's server.
+Already cloned Barrow to work on a branch? From that checkout, run `rer dev --detach`. If `rer` is missing, install it first with `curl -fsSL https://runeditrun.com/install.sh | sh`, then add `$HOME/.local/bin` to `PATH`. This keeps your chosen branch and installs the locked dependencies, selects Node 22.20.0, applies D1 migrations and prepares a local owner. See [runtime download recovery](RUN-LOCALLY.md#recover-runtime-downloads) if the first start cannot fetch pnpm or Node.
+
+Allow up to ten minutes on the first start. `RER_READY` is the installed app, and `RER_SITE` is the separate public run site. Open the private `RER_OPEN` link, complete first-run setup and open `/app`. Local development suppresses external email. Use `rer demo` for a fresh, populated workspace. Pier is optional for opening the app and configuring accounts and settings. Live inventory and reservation require a Pier connection. `rer dev --stop` stops this checkout's server.
 
 For a real owner installation, run `npx -y @runeditrun/rer install just-every/run-barrow`, then `rer setup --owner-email you@example.com` and `rer dev` from the checkout. Local review uses the private automatic sign-in link.
 
@@ -22,13 +24,17 @@ An agent can also run `rer setup --answers FILE` with `OWNER_EMAIL` and the shar
 
 The first run records the welcome and offer notes once in the installation's database and records an installer event in Audit. The setup fields and first content are written into the checkout for the installed app, so keep private catalogue data, credentials and personal details out of the company object.
 
+## Adapt Barrow for your business
+
+Start with the [adaptation guide](docs/ADAPT-BARROW.md) for buyer-facing branding, account categories and order rules. The [Brightpath Physio example](examples/brightpath-physio/README.md) configures a supplies portal for four Leeds clinics using those settings.
+
 ## Public site and guides
 
 The separate run site is built with `rer build --site` into `dist/site`. It introduces Barrow at `/`, provides the install-and-run instructions at `/run`, and renders the [owner guides](docs/README.md) from repository Markdown at `/docs`. An installed checkout keeps the Lobby at `/`. Site publishing is disabled until the run-site gate sets `RUN_SITE_DEPLOY=true`.
 
 ## Connect the stock desk
 
-You need an existing [Pier](https://github.com/just-every/run-pier) installation with items, sellable stock in bins and a customer party. Barrow does not create a second stock ledger. Pier compatibility is exercised against commit `dcd4c5916a96b3237eafbec6abd6591df5c75dcd`.
+For live inventory and reservations, connect an existing [Pier](https://github.com/just-every/run-pier) installation with items, sellable stock in bins and a customer party. The [test fixture](tests/pier-source.mjs) declares the exact Pier revision used in verification.
 
 1. In Pier, sign in as an owner or stock operator. Open `/api/pier/state` to find exact customer IDs and SKUs. Use Pier's normal purchase order / receipt workflow to receive stock.
 2. Save that signed-in request's **Cookie header** from browser developer tools in a private file outside the checkout. It is an expiring credential; give it mode `0600` with `chmod 600 PATH`. Never commit it or paste it into a command argument.
@@ -44,28 +50,27 @@ Use Pier's actual origin and port. Hosted Pier requires HTTPS. The helper checks
 
 ## Do the first jobs
 
-- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order cents, and SKU prices. Prices are integer cents, shown in US dollars; quantities are whole sell units. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
+- **Accounts:** add a name, lowercase customer email, exact Pier customer ID, terms, minimum order and SKU prices. The price book defaults to USD and also accepts CAD, EUR, GBP and NZD. Enter amounts in integer minor units for the selected currency. Use **Send invitation**. Local demo invitations complete without delivery. Hosted installations deliver invitations through the configured mail provider.
+- **Trade shows:** In Order pad → Walk-up prospects, the owner or admin publishes a USD show assortment using active Pier SKUs. Reps open the form while online, then can capture company details, a resale certificate photo and a show basket offline. Keep the signed-in tab open until it syncs. The prospect verifies their email before staff review possible duplicates under Accounts → Trade applications. Approval creates the buyer’s draft. The buyer reviews and submits it in Orders. Supplier order approval requests stock from Pier.
 - **Customer Catalog:** enter quantities and a PO reference, prepare a draft, then review and submit it in **Orders**. Other accounts and prices are inaccessible to the customer.
-- **Supplier Orders:** review the fixed prices and terms, then approve. Pier makes the reservation. A fully reserved order offers an invoice CSV. A shortfall needs attention in Pier; reserve the remainder there, then **Refresh stock status** in Barrow. A lost response offers **Retry stock reservation**, using the same durable Pier command ID. Never create another order to recover the first one.
+- **Seasonal assortments.** Open Move in → Bulk catalog maintenance and download the catalog workbook. Upload the complete assortment for one company, stage it with a UTC effective time, and preview it as an active named buyer using their standard price book. The listed SKUs go live at that time wherever the company’s approved price books include them. In Orders → Review seasonal retirements, review affected open orders and prebooks with their original product descriptions.
+- **Net-terms checkout:** in Data → Credit settings, the supplier can enable self-service for a USD account with positive net days and a credit limit. Buyers select priced delivery, review the before-tax total and accept the terms in Orders. Eligible orders go directly to Pier. Credit holds offer a finance review request, and company approvals go through the company’s review before supplier review.
+- **Supplier Orders:** review the fixed prices and terms, then approve orders that need supplier review. Pier makes the reservation. A fully reserved order offers an invoice CSV. A shortfall needs attention in Pier; reserve the remainder there, then **Refresh stock status** in Barrow. A lost response offers **Retry stock reservation**, using the same durable Pier command ID. Never create another order to recover the first one.
 - **Move in:** upload [the documented-shape fixture](fixtures/trade-accounts.csv), run a dry run, review the plan, apply it and inspect its journal. Repeated requests resume the same job. Undo preserves native edits and refuses accounts used by orders. Replace the fixture's Pier IDs before placing orders. Details: [move-in format](docs/MOVE-IN.md).
 - **Finance:** owners use Data → Credit settings; entitled finance staff use Reports → Credit settings. Set the account currency, net days and limit in integer minor units. Holds name a responsible person and expiry. After reviewing current exposure, release the account up to an explicit ceiling, or name one order for an exception. Any changed exposure source requires a fresh release. Buyers and reps can request an owned finance review from checkout. Invoice aging and finance includes current source-linked exposure and available credit in its page and CSV.
+- **Overdue invoice reminders:** a company billing contact opts in under Orders → Invoice reminder emails. In Invoice aging (Data for owners, Reports for finance staff), open the overdue invoice and choose the billing contact and send date. Barrow assigns the follow-up to the staff member who schedules it and rechecks consent, promises and payment activity before sending. The follow-up stays open after the reminder and closes when verified allocations and applied credits cover the invoice. Local development records the reminder in the private outbox.
 - **Company agents:** use [the shared MCP door](docs/AGENT-DOOR.md) for policy-governed native reads and validated drafts, with named sponsorship, Pause and audit at `/agents`. People still submit and approve.
 - **Data:** issue a seven-day agent credential for [catalog and prepare-order commands](docs/AGENTS-API.md), revoke it, or review a verified account erasure request. Only the owner may erase personal data; submitted commercial evidence remains under its financial floor. Agents cannot submit, approve, import, erase or export invoices. Approval identities remain on orders and in the audit table.
 
 No tax is computed or added. The CSV is a handoff to the existing accounting system, with SKU amounts, issue/due dates, stable invoice number and exact cents. Review its tax treatment there. CSV downloads do not collect money or mark an invoice paid. A backup restored for continued operation must reconnect to the same Pier origin; existing orders refuse a different one.
 
+## Adapt Barrow
+
+Use [account territories](docs/ACCOUNTS.md#agree-the-account-details) to group stockists by service area, and [recipient price books](docs/LINE-SHEETS.md) to share prices and packing rules. [Kettle & Crumb](examples/kettle-and-crumb/README.md) shows an Auckland bakery's buyer-facing storefront, delivery-run categories and whole-tray NZD ordering.
+
 ## Back up and restore
 
-Stop the running app before these local operations:
-
-```sh
-rer dev --stop
-rer export --output exports/barrow.rer
-```
-
-For a new empty checkout (`npx -y @runeditrun/rer install just-every/run-barrow`), first start it with `rer dev`, finish owner setup and attach the source’s complete current [independent journal](docs/RETENTION.md). Stop that owned process, run `rer import --input /absolute/path/barrow.rer --yes`, then restart with `rer dev`. Archives include accounts, prices, orders, approval history, move-in custody and erasure journals. They exclude login identities/sessions, agent credentials, local mail and private connection settings. Invite users and reconnect Pier in the destination. Export/import/export equality is tested through the same Base portability service used by the CLI.
-
-Keep the [independent erasure journal](docs/RETENTION.md) outside D1 and separate from database archives. After erasure, make a newer export. When restoring an older archive into a fresh store, pass it as `rer import --input OLD.rer --journal NEWER.rer --yes`. The later journal refuses the whole pre-erasure archive. Protect and retire old backups according to your retention policy. The owner may now deidentify an account with orders while retaining its financial history. Local buyer credentials are removed; Pier and sign-in-provider records have separate custody. Attach the complete current source journal before any archive restore; without it, the app refuses service. `rer reset --yes` destroys this checkout's local state and settings.
+Use **Data → Download your commercial records** for scoped CSV or JSON reports. For a restorable installation backup, keep the `rer export` archive, the complete current independent erasure journal, and your adapted source revision. Follow [Back up, restore and upgrade Barrow](docs/BACKUP-RESTORE.md) for the owner setup and journal attachment sequence.
 
 ## Deploy to your Cloudflare account
 
@@ -79,7 +84,7 @@ The Pier connection is optional at setup. Add it later with `rer deploy --set-se
 
 ## Development
 
-`rer check --profile first-party` checks the command contract. Before running Verify locally, install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). `rer verify` builds, typechecks, runs the small HTTP/D1 integration suite including email-link confirmation at the mail provider network boundary, and checks hosted assets. The tests obtain pinned public Pier source under `.cache/pier-source`; this is test infrastructure, never a production stock fallback. CI runs one Verify workflow per push. See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
+`rer check --profile first-party` checks the command contract. Before running Verify locally, install the pinned browser with `pnpm exec playwright install chromium` (Linux may also need `--with-deps`). `rer verify` builds, typechecks, then runs the push and nightly shards declared in [verification.json](verification.json) and checks hosted assets. Give the full suite a separate run from [short adaptation checks](RUN-LOCALLY.md#check-an-adaptation). Inventory tests use the pinned public Pier source under `.cache/pier-source`, or an unpacked source archive via `BARROW_PIER_SOURCE`. See [ACCEPTANCE.md](ACCEPTANCE.md), [source lineage](docs/SOURCES.md) and [command contract](SEED-COMMAND-CONTRACT.md).
 
 ## Release listing
 

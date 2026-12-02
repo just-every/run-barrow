@@ -95,7 +95,7 @@ function withdrawMemberMail(db: D1Database, userId: string, accountId: string) {
   WHERE recipient_id=? AND account_id=? AND status IN ('queued','not configured','rate_limited','uncertain') AND restored=0`).bind(new Date().toISOString(), userId, accountId)
 }
 
-export async function companyCommand(request: Request, env: Bindings, actor: Actor, type: string, p: any, imported?: {key:string;jobId:string;fingerprint:string;sourceJson:string;rejectCollisions?:boolean}) {
+export async function companyCommand(request: Request, env: Bindings, actor: Actor, type: string, p: any, imported?: {key:string;jobId:string;fingerprint:string;sourceJson:string;rejectCollisions?:boolean}, accountRevision?: string) {
  requirePerson(actor)
  if (type === 'company.accept') return acceptCompanyInvitation(env, actor, p)
  if (type === 'company.erase') return eraseCompanyUser(env, actor, p)
@@ -117,6 +117,7 @@ export async function companyCommand(request: Request, env: Bindings, actor: Act
   // Read snapshots are fenced in the same batch, including Unicode collision keys
   // which SQLite cannot independently normalize.
   const statements: D1PreparedStatement[] = [companyRightsGuard(env.DB, manager), identitySnapshot, locationGuard(env.DB, accountId, policy)]
+  if (accountRevision) statements.push(guard(env.DB, 'EXISTS(SELECT 1 FROM bw_accounts WHERE id=? AND revision=?)', [accountId, accountRevision]))
   statements.push(env.DB.prepare("UPDATE bw_company_invites SET status='revoked',token_hash=NULL WHERE email_key=? AND account_id=? AND status='requested'").bind(email, accountId))
   if (!blocked) {
    // Native Base sign-in proves the email. Enrollment supplies no credentials,
@@ -256,10 +257,19 @@ export async function eraseCompanyUser(env: Bindings, actor: Actor, p: any) {
   withdrawMemberMail(env.DB, member.userId, member.accountId),
   env.DB.prepare(`DELETE FROM bw_import_history WHERE import_id IN (${sourceCustody})`).bind(companyEmail(member.email)),
   env.DB.prepare(`UPDATE bw_platform_imports SET source_json='{}',report_json='{}' WHERE id IN (${sourceCustody})`).bind(companyEmail(member.email)),
+  // Unmapped workbook fields may also mention this buyer.
+  env.DB.prepare("UPDATE bw_platform_imports SET source_json='{}',report_json='{}' WHERE system='pepperi' AND EXISTS(SELECT 1 FROM json_each(scope_json) WHERE value=?)").bind(member.accountId),
   ...campaignErasureStatements('recipient_id',member.userId).map(row=>env.DB.prepare(row.sql).bind(...row.params)),
+  // Unmapped workbook cells can also contain personal data from these companies.
+  env.DB.prepare(`UPDATE bw_platform_imports SET source_json='{}',report_json='{}' WHERE system='brandboom-customers'
+   AND EXISTS(SELECT 1 FROM json_each(scope_json) WHERE value IN (SELECT account_id FROM bw_company_members WHERE user_id=?))`).bind(member.userId),
   env.DB.prepare('DELETE FROM bw_usage_acceptances WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_profile_approvals WHERE user_id=?').bind(member.userId),
   env.DB.prepare('DELETE FROM bw_approval_notices WHERE recipient_id=? OR delegated_from=?').bind(member.userId, member.userId),
   env.DB.prepare('DELETE FROM bw_order_notice_reads WHERE user_id=?').bind(member.userId),env.DB.prepare('DELETE FROM bw_order_notice_preferences WHERE user_id=?').bind(member.userId),
+  env.DB.prepare('DELETE FROM bw_invoice_reminder_consent WHERE account_id=? AND user_id=?').bind(member.accountId,member.userId),
+  env.DB.prepare(`DELETE FROM rer_mail_development_outbox WHERE json_extract(message,'$.deliveryId') IN (
+   SELECT 'invoice-reminder:'||order_id FROM bw_invoice_reminders WHERE account_id=? AND contact_id=?)`).bind(member.accountId,member.userId),
+  env.DB.prepare('UPDATE bw_invoice_reminders SET contact_id=NULL WHERE account_id=? AND contact_id=?').bind(member.accountId,member.userId),
  ]
  // Use snapshot revisions so an order edit racing the review cannot be lost.
  for (const table of ['bw_prebooks','bw_orders', 'bw_quotes', 'bw_lists', 'bw_return_claims','bw_campaigns','bw_campaign_segments']) {

@@ -24,8 +24,9 @@ export async function shipmentTrackingFixture(t,{built=false}={}) {
  set(1,[event('in_transit','2031-01-15T08:00:00Z','Carrier delay','delayed')]);set(2,[event('pre_transit','2031-01-15T08:00:00Z','Label created')]);
  const bind=(n,quantity,opts={})=>h.command('tracking.bind',{orderId:order.id,shipmentId:shipment.id,trackerId:'trk_syntheticbarrow'+n,carrier:'UPS',code:'synthetic-barrow-'+n,lines:[{itemId:product.item.id,quantity}]},opts);
  const view=(opts={})=>h.api(`/api/barrow/orders/${order.id}/tracking`,undefined,opts);
+ const tracePath=`/api/barrow/orders/${order.id}/followthrough`,trace=(opts={})=>h.api(tracePath,undefined,opts);
  const refresh=async(n,opts={})=>{const p=(await view()).packages.find(p=>p.trackerId==='trk_syntheticbarrow'+n);return h.command('tracking.refresh',{orderId:order.id,packageId:p.id,revision:p.revision},opts)};
- return {h,pier,product,buyer,order:approved,shipment,bind,view,refresh,set,event,calls,email,down(v){down=v},foreign(v){foreign=v}};
+ return {h,pier,product,buyer,order:approved,shipment,bind,view,tracePath,trace,refresh,set,event,calls,email,down(v){down=v},foreign(v){foreign=v}};
 }
 
 export async function trackedReplacement(f) {

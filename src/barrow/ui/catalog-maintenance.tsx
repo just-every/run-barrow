@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react'
 import { errorMessage, request } from './api'
 import { JsonDetail, Notice } from './primitives'
+import { SeasonalCatalog } from './catalog-seasons'
+import type { Account } from './types'
 import type { CatalogWorkbook } from '../catalog-maintenance-model'
 import type { previewCatalogMaintenance } from '../catalog-maintenance-preview'
 import type { previewBulkImages, readBulkImages } from '../bulk-images'
 
 type Preview = Awaited<ReturnType<typeof previewCatalogMaintenance>>
-export function CatalogMaintenance() {
+export function CatalogMaintenance({ accounts }: { accounts: Account[] }) {
  const [workbook, setWorkbook] = useState<CatalogWorkbook | null>(null), [preview, setPreview] = useState<Preview | null>(null)
  const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('')
  const [approved, setApproved] = useState(false), [approveRemoved, setApproveRemoved] = useState(false), [reason, setReason] = useState('')
@@ -77,6 +79,7 @@ export function CatalogMaintenance() {
   </div>
   {error && <Notice error>{error}</Notice>}
   {message && <Notice>{message}</Notice>}
+  <SeasonalCatalog accounts={accounts} workbook={workbook} disabled={busy} />
   {preview && <div className="br-card br-stack">
    <h3>2. Review and approve</h3>
    <p>Preview made no catalog changes. {preview.reconciliation.skuCheck}.{preview.sourceRoute && <> <a href={preview.sourceRoute}>Open connected Pier</a></>}</p>

@@ -1,3 +1,4 @@
+import { runScenarios } from './scenarios.mjs'
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
@@ -71,7 +72,7 @@ async function fixture(t, { fault = false } = {}) {
  return { h, pier, products, extra, account, buyer, read, prepare, propose, requests };
 }
 
-test('STK-005: buyer declines then accepts a current-price split substitution; only execution replaces the real stock reservation and exports both links', async t => {
+async function verifyReplacementExecution(t) {
  const { h, pier, products, account: initial, buyer, read, prepare, propose } = await fixture(t);
  await h.command('location.save', { accountId: 'cedar', kind: 'ship-to', value: { name: 'Cedar store', line1: '25 Broadway', city: 'New York', state: 'NY', zip: '10004' } });
  const shipping = await h.api('/api/barrow/shipping/settings');
@@ -176,13 +177,14 @@ test('STK-005: buyer declines then accepts a current-price split substitution; o
  returnClaim=await h.command('return.reconcile',{id:returnClaim.id,revision:returnClaim.revision,receipts:[{returnId:receivedReturn.id,quantity:1}]});
  assert.equal(returnClaim.creditProposal.amountCents,4200);assert.deepEqual(returnClaim.basis,executed.lines[0]);
  const returnExport=(await h.api('/api/barrow/export.json',undefined,buyer)).returnclaims.find(row=>row.id===returnClaim.id);assert.deepEqual(JSON.parse(returnExport.original),executed.lines[0].substitutedFrom);assert.equal(returnExport.orderId,executed.id);
- const credit=await h.command('credit.issue',{orderId:executed.id,returnId:receivedReturn.id,lines:[{line:1,quantity:1}],reason:'Credit the exact buyer-accepted replacement basis.'});
+ returnClaim=await h.command('return.inspect',{id:returnClaim.id,revision:returnClaim.revision,returnId:receivedReturn.id,acceptedQuantity:1,reason:'The returned replacement unit is damaged.'});
+ const credit=await h.command('credit.issue',{orderId:executed.id,claimId:returnClaim.id,claimRevision:returnClaim.revision,returnId:receivedReturn.id,amountCents:4200,reason:'Credit the exact buyer-accepted replacement basis.'});
  assert.equal((await h.api(`/api/barrow/orders/${executed.id}/return-claims`)).claims[0].creditProposal,null);
  assert.equal(credit.amountCents,4200);assert.deepEqual(credit.lines[0].original,executed.lines[0].substitutedFrom);assert.deepEqual(credit.lines[0].basis,executed.lines[0]);
  const creditExport=await h.api('/api/barrow/export.json',undefined,buyer);assert.equal(JSON.parse(creditExport.creditlines.find(row=>row.creditId===credit.id).original).orderId,original.id);assert.ok((await(await h.request('/api/barrow/export/creditlines.csv',buyer)).text()).includes(original.id));
-});
+}
 
-test('STK-005: substitution scope, current account/units/stock, explicit basket and dispatched or legacy source guards refuse without inventory effects', async t => {
+async function verifyReplacementScope(t) {
  const { h, pier, products, account: initial, buyer, read, prepare, propose } = await fixture(t);
  let original = await prepare(); await h.command('order.submit', { orderId: original.id }, buyer);
  original = await h.command('order.approve', { orderId: original.id });
@@ -234,9 +236,9 @@ test('STK-005: substitution scope, current account/units/stock, explicit basket 
  assert.equal((await read(original.id)).status, 'approved');
  assert.equal((await read(latest(accepted).replacementId)).status, 'submitted');
  assert.deepEqual((await pier.api('/api/pier/state')).orders, before.orders);
-});
+}
 
-test('STK-005: a lost source-release acknowledgment blocks replacement approval until retry confirms one durable release and reservation', async t => {
+async function verifyReleaseRetry(t) {
  const { h, pier, buyer, read, prepare, propose, requests } = await fixture(t, { fault: true });
  let original = await prepare(); await h.command('order.submit', { orderId: original.id }, buyer);
  original = await h.command('order.approve', { orderId: original.id });
@@ -266,11 +268,11 @@ test('STK-005: a lost source-release acknowledgment blocks replacement approval 
  const count = requests.length;
  assert.deepEqual(await h.command('substitution.execute', { orderId: original.id, number: offer.number }), executed);
  assert.equal(requests.length, count); assert.deepEqual((await pier.api('/api/pier/state')).orders, after.orders);
-});
+}
 
 import {proposalFixture} from './proposal-fixture.mjs';
 import {proveStandardApprovals,proveStandardBlocked} from './agent-policy-dispositions.mjs';
-test('approval-bound agent proposals preserve provenance and refusals, then reauthorize a newly reviewed revision and execute its exact key once',async t=>{
+async function verifyProposalProvenance(t) {
  await proveStandardApprovals(t);
  const f=await proposalFixture(t),{h,pier}=f,g=await f.grant();
  let proposal=await f.submit(g);assert.equal(proposal.candidates.length,2);assert.ok(proposal.candidates.every(row=>row.deliveryOptions.length===2));for(const basket of proposal.candidates)assert.equal(basket.freightDifferenceCents,basket.delivery.totalCents-f.order.delivery.totalCents);assert.ok(proposal.candidates[0].totalCents<proposal.candidates[1].totalCents);assert.equal(proposal.source.orderRevision,f.order.revision);assert.equal(proposal.model,'synthetic-barrow-101');assert.ok(proposal.source.observedAt);assert.ok(proposal.effects.length);assert.ok(proposal.source.toolPermissions.includes('document-bytes:never'));
@@ -304,9 +306,9 @@ test('approval-bound agent proposals preserve provenance and refusals, then reau
  const erasedRestore=await installation();t.after(()=>erasedRestore.close());await restore(erasedRestore,backup);
  assert.equal((await erasedRestore.api(`/api/barrow/orders/${f.order.id}/agent-proposals`)).proposals.length,0);assert.equal(erasedRestore.mail.deliveries.length,0);
 
-});
+}
 
-test('scoped proposal authority refuses foreign doors, injected instructions and over-budget work without inventory effects',async t=>{
+async function verifyProposalScope(t) {
  await proveStandardBlocked(t);
  const f=await proposalFixture(t),{h,pier}=f,g=await f.grant({costLimitCents:5,contactLimit:2}),agent=f.agent(g);
  for(const path of ['/api/barrow/state','/api/barrow/export.json','/api/barrow/agent-token','/api/barrow/retention'])assert.equal((await h.request(path,agent)).status,403);
@@ -329,9 +331,9 @@ test('scoped proposal authority refuses foreign doors, injected instructions and
  const custody=JSON.stringify({native:await h.api('/api/barrow/audit?accountId=cedar'),door:doorAudit});assert.ok(!custody.includes('Ignore all approvals'));assert.ok(!custody.includes('foreign endpoint'));
  await h.api('/api/barrow/proposal-grants/revoke',{grantId:g.grant.id,revision:g.grant.revision,reason:'Owner revoked account-scoped authority.'});assert.equal((await h.request('/api/barrow/catalogue?accountId=cedar',agent)).status,401);
  await h.command('terms.publish',{series:'Wholesale terms',title:'Current trade terms',body:'Buyer review and acceptance are required for every new order.'});await h.command('terms.assign',{accountId:'cedar',series:'Wholesale terms',requireAcceptance:true});const fresh=await f.grant();await h.command('proposal.submit',payload,{...f.agent(fresh),status:409});assert.deepEqual((await pier.api('/api/pier/state')).orders,original.orders);
-});
+}
 
-test('inventory changes invalidate a proposed basket; a buyer declines one reviewed substitute and approves a fresh source-bound revision',async t=>{
+async function verifyProposalAvailability(t) {
  const f=await proposalFixture(t),g=await f.grant();let proposal=await f.submit(g);proposal=await f.offer(proposal);
  const declined=await f.h.command('substitution.decline',{orderId:f.order.id,number:proposal.offerNumber,reason:'Please use the other available style.'},f.buyer);assert.equal(declined.substitutions.at(-1).status,'declined');
  const withdrawn=await f.withdraw(proposal);proposal=await f.submit(g,{id:withdrawn.id,number:withdrawn.number,revision:withdrawn.revision,candidates:[f.candidates[0]]});proposal=await f.offer(proposal);
@@ -340,9 +342,9 @@ test('inventory changes invalidate a proposed basket; a buyer declines one revie
  const history=await f.history();assert.equal(history.proposals[0].buyerApproval.status,'withdrawn');assert.ok(history.proposals.at(-1).attempts.some(row=>row.code==='PROPOSAL_STALE'));
  const updated=await f.withdraw(proposal);proposal=await f.submit(g,{id:updated.id,number:updated.number,revision:updated.revision,candidates:[f.candidates[0]]});proposal=await f.offer(proposal);await f.approve(proposal);
  const accepted=(await f.history()).proposals.at(-1);assert.equal(accepted.buyerApproval.status,'accepted');assert.equal((await f.h.api('/api/barrow/orders/'+f.order.id)).status,'approved');
-});
+}
 
-test('proposal effects require current functional manager limits and the approving buyer’s still-active purchasing authority',async t=>{
+async function verifyCurrentApprover(t) {
  const f=await proposalFixture(t),{h,pier}=f,{activateStaff}=await import('./harness.mjs');
  const policy={role:'sales-manager',accounts:['cedar'],warehouses:'all',reports:[],discountLimitCents:0,stockExceptionLimitCents:100000};
  const manager=await activateStaff(h,'synthetic-barrow-130@example.test',policy),g=await f.grant();let proposal=await f.submit(g);
@@ -363,11 +365,34 @@ test('proposal effects require current functional manager limits and the approvi
  proposal=await f.submit(g,{id:prior.id,number:prior.number,revision:prior.revision});proposal=await f.offer(proposal);const pending=await f.approve(proposal),replacement=pending.substitutions.at(-1).replacementId;
  assert.equal((await h.api('/api/barrow/orders/'+replacement)).status,'awaiting-company-approval');
  await f.execute(proposal,{}, {status:409});assert.deepEqual((await pier.api('/api/pier/state')).orders,before,'A pending company decision must preserve the original reservation.');assert.equal((await f.history()).proposals.at(-1).state,'offered');
-});
+}
 
-test('a changed replacement basket invalidates its agent approval before any original stock release',async t=>{
+async function verifyProposalBasket(t) {
  const f=await proposalFixture(t,{withoutDelivery:true}),g=await f.grant();let proposal=await f.submit(g);proposal=await f.offer(proposal);const accepted=await f.approve(proposal),replacementId=accepted.substitutions.at(-1).replacementId;
  const before=(await f.pier.api('/api/pier/state')).orders,replacement=await f.h.api('/api/barrow/orders/'+replacementId);
  await f.h.command('order.revise',{orderId:replacement.id,revision:replacement.revision,changes:[{line:0,quantity:replacement.lines[0].quantity-1}]},f.buyer);
  await f.execute(proposal,{}, {status:409});assert.deepEqual((await f.pier.api('/api/pier/state')).orders,before);assert.equal((await f.history()).proposals.at(-1).state,'offered');assert.ok((await f.history()).proposals.at(-1).attempts.some(row=>row.code==='PROPOSAL_STALE'));
-});
+}
+
+test("Substitution approval preserves scope and reconciles the original Pier release", async t => {
+ await runScenarios(t, [
+  ["STK-005: buyer declines then accepts a current-price split substitution; only execution replaces the real stock reservation and exports both links", verifyReplacementExecution],
+  ["STK-005: substitution scope, current account/units/stock, explicit basket and dispatched or legacy source guards refuse without inventory effects", verifyReplacementScope],
+  ["STK-005: a lost source-release acknowledgment blocks replacement approval until retry confirms one durable release and reservation", verifyReleaseRetry],
+ ])
+})
+
+test("Agent proposal approval checks scope, budgets, and exact reviewed revisions", async t => {
+ await runScenarios(t, [
+  ["approval-bound agent proposals preserve provenance and refusals, then reauthorize a newly reviewed revision and execute its exact key once", verifyProposalProvenance],
+  ["scoped proposal authority refuses foreign doors, injected instructions and over-budget work without inventory effects", verifyProposalScope],
+ ])
+})
+
+test("Agent substitution proposals recheck inventory, approval authority, and basket changes", async t => {
+ await runScenarios(t, [
+  ["inventory changes invalidate a proposed basket; a buyer declines one reviewed substitute and approves a fresh source-bound revision", verifyProposalAvailability],
+  ["proposal effects require current functional manager limits and the approving buyer’s still-active purchasing authority", verifyCurrentApprover],
+  ["a changed replacement basket invalidates its agent approval before any original stock release", verifyProposalBasket],
+ ])
+})

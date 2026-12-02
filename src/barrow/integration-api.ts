@@ -1,3 +1,4 @@
+import { isBookCurrency } from './currency-codes'
 import type { Bindings } from '../auth.server'
 import { boundedJson } from '@runeditrun/rer/modules/portability/http'
 import { account } from './accounts'
@@ -61,7 +62,7 @@ async function prepare(request:Request,env:Bindings,actor:Actor) {
  const p=await boundedJson(request,100000) as any
  const accountId=integrationId(p?.accountId,'Account ID');scope(actor,accountId,'order:prepare')
  if(typeof p.accountRevision!=='string'||!p.accountRevision||p.accountRevision.length>100)fail('INPUT','Supply the current account revision.',400)
- if(!['USD','CAD','EUR','GBP'].includes(p.currency))fail('CURRENCY','Supply an explicit supported ISO currency.',400)
+ if(!isBookCurrency(p.currency))fail('CURRENCY','Supply an explicit supported ISO currency.',400)
  for(const key of ['profileId','billToId','shipToId','replaces'])if(p[key]!==undefined)integrationId(p[key],key)
  await requireUsageTerms(env,actor,accountId)
  await staffCommandGate(env,actor,'order.prepare',p)

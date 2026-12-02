@@ -2,6 +2,7 @@ import {ledgerComparisons as readLedgerComparisons} from './accounting/ledger-co
 import { unappliedPrincipal } from './deposits'
 import type { CardPayment } from './card-model'
 import { paymentPromiseRows } from './payment-promises'
+import { invoiceReminderRows } from './invoice-reminders'
 import { usdReporting } from './currency'
 import { readAccountCredit } from './credit-policy'
 import { requireStaffReport } from './staff-policy'
@@ -12,13 +13,13 @@ import { accounts } from './accounts'
 import { csvText } from './cart-csv'
 import { now } from './clock'
 import { fail, requirePerson, requireSupplier, type Actor, type Order } from './model'
-import { calendarDate, reportZone } from './report-zone'
+import { calendarDate, invoiceOverdueDays, reportZone } from './report-zone'
 import { statementNote } from './statements'
 
 export const financeBuckets = ['current', '1-30', '31-60', '61-90', '91+'] as const
 export type FinanceBucket = typeof financeBuckets[number]
 export type FinanceRow = ReturnType<typeof usdReporting> & {
- orderId: string; accountId: string; account: string; assignedRep: string; reference: string
+ orderId: string; accountId: string; account: string; assignedRep: string; reference: string; sourceRevision: string
  invoiceNumber: string; issuedAt: string; dueAt: string; currency: string; amountCents: number
  paidCents: number; appliedCreditCents: number; outstandingCents: number; paymentSources: string; creditSources: string
  overdueDays: number; bucket: FinanceBucket; invoicePath: string; orderPath: string; statementPath: string
@@ -39,18 +40,18 @@ export async function financeReport(env: Bindings, actor: Actor, params: URLSear
  const [accountRows, financial] = await Promise.all([accounts(env.DB, actor), creditRecords(env.DB)])
  const profiles = new Map(accountRows.map(account => [account.id, account.value]))
  const recorded = (instant: string) => calendarDate(new Date(instant), timeZone) <= asOf
- const records = await env.DB.prepare("SELECT value_json FROM bw_orders WHERE (json_extract(value_json,'$.status')='approved' OR json_extract(value_json,'$.status')='cancelled' AND EXISTS(SELECT 1 FROM bw_credit_notes credit WHERE credit.order_id=bw_orders.id)) AND json_extract(value_json,'$.invoice') IS NOT NULL AND (?='' OR json_extract(value_json,'$.accountId')=?)").bind(filter.accountId,filter.accountId).all<{ value_json: string }>()
+ const records = await env.DB.prepare("SELECT value_json,revision FROM bw_orders WHERE (json_extract(value_json,'$.status')='approved' OR json_extract(value_json,'$.status')='cancelled' AND EXISTS(SELECT 1 FROM bw_credit_notes credit WHERE credit.order_id=bw_orders.id)) AND json_extract(value_json,'$.invoice') IS NOT NULL AND (?='' OR json_extract(value_json,'$.accountId')=?)").bind(filter.accountId,filter.accountId).all<{ value_json: string; revision: string }>()
  const rows: FinanceRow[] = []
  for (const record of records.results) {
   const order = JSON.parse(record.value_json) as Order, invoice = order.invoice!, profile = profiles.get(order.accountId)
   if (!profile || invoice.issuedAt > asOf || filter.accountId && order.accountId !== filter.accountId || filter.territory && (profile.territory ?? '') !== filter.territory || filter.assignedRep && profile.assignedRep !== filter.assignedRep) continue
   // Invoice dates are frozen calendar-day snapshots; changing the reporting zone never rewrites them.
-  const overdueDays = Math.max(0, Math.round((Date.parse(asOf + 'T00:00:00Z') - Date.parse(invoice.dueAt + 'T00:00:00Z')) / 86400000))
+  const overdueDays = invoiceOverdueDays(asOf, invoice.dueAt)
   const currency = order.currency ?? 'AUD'
   const allocations = financial.allocations.filter(row => row.accountId === order.accountId && row.orderId === order.id && row.currency === currency && recorded(row.createdAt))
   const applications = financial.applications.filter(row => row.accountId === order.accountId && row.orderId === order.id && row.currency === currency && recorded(row.createdAt))
   const paidCents = allocations.reduce((sum, row) => sum + row.amountCents, 0), appliedCreditCents = applications.reduce((sum, row) => sum + row.amountCents, 0)
-  rows.push({ ...usdReporting(order,order.totalCents), orderId: order.id, accountId: order.accountId, account: order.customerName, assignedRep: profile.assignedRep ?? '', reference: order.reference,
+  rows.push({ ...usdReporting(order,order.totalCents), orderId: order.id, accountId: order.accountId, account: order.customerName, assignedRep: profile.assignedRep ?? '', reference: order.reference, sourceRevision: record.revision,
    invoiceNumber: invoice.number, issuedAt: invoice.issuedAt, dueAt: invoice.dueAt, currency, amountCents: order.totalCents, paidCents, appliedCreditCents, outstandingCents: Math.max(0, order.totalCents - paidCents - appliedCreditCents),
    paymentSources: JSON.stringify(allocations.map(row => ({ allocationId: row.id, paymentId: row.paymentId, providerPaymentId:row.providerPaymentId??null, sourceOrderId:row.sourceOrderId??null, amountCents: row.amountCents, path: `/api/barrow/payments/${row.paymentId}` }))),
    creditSources: JSON.stringify(applications.map(row => ({ applicationId: row.id, creditId: row.creditId, amountCents: row.amountCents, path: `/api/barrow/credits/${row.creditId}` }))), overdueDays, bucket: bucketFor(overdueDays),
@@ -72,8 +73,9 @@ export async function financeReport(env: Bindings, actor: Actor, params: URLSear
  const depositRows=(await env.DB.prepare("SELECT p.value_json FROM bw_card_payments p JOIN bw_orders o ON o.id=p.order_id WHERE json_extract(p.value_json,'$.state')='captured' AND json_extract(o.value_json,'$.prebook') IS NOT NULL").all<{value_json:string}>()).results.map(row=>JSON.parse(row.value_json) as CardPayment).filter(row=>depositAccounts.has(row.accountId)&&row.capturedAt&&recorded(row.capturedAt))
  const deposits=depositRows.map(payment=>({id:payment.id,accountId:payment.accountId,sourceOrderId:payment.orderId,currency:payment.currency,amountCents:payment.amountCents,providerPaymentId:payment.providerPaymentId??'',capturedAt:payment.capturedAt!,unappliedCents:unappliedPrincipal(payment,{...financial,allocations:financial.allocations.filter(row=>recorded(row.createdAt)),refunds:financial.refunds.filter(row=>recorded(row.createdAt)&&recorded(row.updatedAt))}),path:`/api/barrow/payments/${payment.id}`}))
  const promises = (!actor.staff || actor.staff.role === 'finance') ? (await paymentPromiseRows(env.DB)).filter(p => entitledOrders.has(p.orderId)) : []
+ const reminders = (!actor.staff || actor.staff.role === 'finance') ? await invoiceReminderRows(env.DB, [...entitledOrders.keys()]) : []
  const ledgerReconciliation=(await Promise.all(creditAccounts.map(a=>readLedgerComparisons(env.DB,a.accountId,asOf,new Map([...new Set(rows.filter(row=>row.accountId===a.accountId).map(row=>row.currency))].map(currency=>[currency,rows.filter(row=>row.accountId===a.accountId&&row.currency===currency).reduce((sum,row)=>sum+row.outstandingCents,0)])))))).flat()
- return { promises, creditAccounts, asOf, timeZone, checkedAt: at.toISOString(), filter, rows, totals,
+ return { promises, reminders, creditAccounts, asOf, today:calendarDate(at,timeZone), timeZone, checkedAt: at.toISOString(), filter, rows, totals,
   deposits, failedPayments: null, disputedBalances: null, refundStatus, ledgerReconciliation,
   notes: {
    conversion: 'USD conversion uses the frozen, supplier-recorded dated ratio of USD cents to original currency cents, rounded half up once per displayed amount. It is not a live exchange quote; missing historical basis is not recorded. Original amounts remain unchanged.',

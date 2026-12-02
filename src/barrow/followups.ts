@@ -16,12 +16,15 @@ import { applicationTaskStatements, escalatedView } from './application-followup
 import { fail, requirePerson, requireSupplier, text, type Actor } from './model'
 import { calendarDate, reportZone } from './report-zone'
 import type { CardPayment } from './card-model'
+import type { CreditReviewDraft } from './credit-policy'
 
 export type FollowupContact = { outcome: 'failed' | 'reached'; note: string; by: string; at: string }
-export type FollowupValue = FollowupSource & { createdAt: string; ownerId: string; nextContactDate: string; status: 'open' | 'closed'; escalated?: { since: string; toId: string }; resolution?: string; contacts: FollowupContact[]; resolvedBy?: string; resolvedAt?: string; nextActionDraft?: { body: string; reviewedBy: string; reviewedAt: string }; plan?: FollowupPlan }
+export type FollowupValue = FollowupSource & { createdAt: string; ownerId: string; nextContactDate: string; status: 'open' | 'closed'; escalated?: { since: string; toId: string }; resolution?: string; contacts: FollowupContact[]; resolvedBy?: string; resolvedAt?: string; nextActionDraft?: { body: string; reviewedBy: string; reviewedAt: string }; plan?: FollowupPlan; creditReviewDraft?: CreditReviewDraft }
 export type FollowupTask = FollowupValue & { revision: string }
 type Stored = { value_json: string; revision: string }
 const parse = (row: Stored): FollowupTask => ({ ...JSON.parse(row.value_json), revision: row.revision })
+// Payment evidence belongs on the finance credit view, including for tasks shared with sales.
+const publicTask = ({ creditReviewDraft, ...task }:FollowupTask) => task
 const authorize = (actor: Actor) => { requirePerson(actor); requireSupplier(actor) }
 const validDay = (value: unknown) => {
  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value + 'T00:00:00Z')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value) fail('INPUT', 'Use a valid YYYY-MM-DD contact date.', 400)
@@ -53,7 +56,7 @@ export async function readFollowups(env: Bindings, actor: Actor, params: URLSear
  ]
  const staff=Array.from(new Map(candidates.map(person=>[person.id,{id:person.id,displayName:person.displayName}])).values())
  // AUTO-001: an escalated application task stays due from its escalation day, whatever its next contact date says.
- return { canPlan: !actor.staff || ['rep','sales-manager'].includes(actor.staff.role), tasks: tasks.map(task => escalatedView(task, today)).filter(task => params.get('view') === 'all' || task.status === 'open' && (task.nextContactDate <= on || !!task.escalated && task.escalated.since <= on)).sort((a, b) => a.priority - b.priority || a.nextContactDate.localeCompare(b.nextContactDate) || a.id.localeCompare(b.id)), people: staff, today, timeZone, on, notes }
+ return { canPlan: !actor.staff || ['rep','sales-manager'].includes(actor.staff.role), tasks: tasks.map(task => escalatedView(publicTask(task), today)).filter(task => params.get('view') === 'all' || task.status === 'open' && (task.nextContactDate <= on || !!task.escalated && task.escalated.since <= on)).sort((a, b) => a.priority - b.priority || a.nextContactDate.localeCompare(b.nextContactDate) || a.id.localeCompare(b.id)), people: staff, today, timeZone, on, notes }
 }
 function updateStatement(db: D1Database, before: FollowupTask, after: FollowupValue, revision: string) {
  return db.prepare('UPDATE bw_followups SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify(after), revision, before.id, before.revision)
@@ -133,7 +136,7 @@ export async function followupCommand(env: Bindings, actor: Actor, type: string,
   value.contacts = [...value.contacts, { outcome: p.contact.outcome, note: text(p.contact.note, 'Contact note', 2000), by: actor.id, at }]
  }
  if (p.nextActionDraft !== undefined) {
-  if (!['fulfillment', 'card-payment'].includes(before.kind) || p.nextActionDraft.reviewed !== true) fail('INPUT', 'Explicitly review the next-action draft; this does not send it.', 400)
+  if (!(['fulfillment', 'card-payment'].includes(before.kind) || before.kind === 'tracking' && /^(carrier|dispute):/.test(before.id)) || p.nextActionDraft?.reviewed !== true) fail('INPUT', 'Explicitly review the next-action draft; this does not send it.', 400)
   value.nextActionDraft = { body: text(p.nextActionDraft.body, 'Next-action draft', 2000), reviewedBy: actor.id, reviewedAt: at }
  }
  if (p.close === true) {
@@ -156,5 +159,5 @@ export async function followupCommand(env: Bindings, actor: Actor, type: string,
  const revision = crypto.randomUUID()
  statements.push(updateStatement(env.DB, before, value, revision), changed(env.DB), audit(env.DB, actor, id, 'followup.updated', { accountId: value.accountId, revision, source: type, reason: `Manual task update at ${at}; owner ${value.ownerId}, next contact ${value.nextContactDate}, status ${value.status}.${p.nextActionDraft ? ' Reviewed a next-action draft; no outreach sent.' : ''}${p.contact ? ` Recorded ${p.contact.outcome} contact; no outreach sent.` : ''}${value.resolution ? ` Resolution: ${value.resolution}` : ''}` }))
  await commit(env.DB, actor, statements)
- return { ...value, revision }
+ return publicTask({ ...value, revision })
 }

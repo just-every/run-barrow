@@ -28,7 +28,9 @@ test('a rep prepares an order for an assigned account, the buyer submits it, and
  const avery = await open(rep.who.as);
  await avery.getByRole('button', { name: 'Order pad', exact: true }).waitFor();
  const picker = avery.getByRole('group', { name: 'Trade account selection', exact: true });
- assert.deepEqual(await picker.getByLabel('Trade account', { exact: true }).locator('option').evaluateAll(options => options.map(option => option.value)), ['', 'cedar'], 'only the assigned account can be selected');
+ const accountSelect = picker.getByLabel('Trade account', { exact: true });
+ await expect(accountSelect).toBeEnabled();
+ assert.deepEqual(await accountSelect.locator('option').evaluateAll(options => options.map(option => option.value)), ['', 'cedar'], 'only the assigned account can be selected');
  await expect(avery.getByText('Birch Hollow')).toHaveCount(0);
  await avery.getByRole('spinbutton', { name: /quantity for Toasted oat granola/ }).fill('2');
  await captureWidths(avery, 'rep-order-pad-assigned-account');
