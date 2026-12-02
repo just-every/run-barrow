@@ -15,9 +15,9 @@ export type NuorderInput = {
  priceBooks?:Array<{customerId:string;file:Table}>
 }
 export type NuorderProduct = {id:string;sku:string;style:string;color:string;size:string;upc:string;season:string;archived:boolean;casePack?:number;increment?:number;original:Record<string,string>}
-export type NuorderCatalog = {products:NuorderProduct[];receivables:SourceReceivable[];priceBooks:Array<{accountId:string;currency:'USD'|'CAD';prices:Array<{sku:string;unitCents:number;minQty:number}>}>;images:Array<HeldNuorderImage&{sku:string;slot:number}>;heldImages:HeldNuorderImage[];imageRule:string;missingImages:Array<{style:string;name:string;reason:string}>;columns:{products:string[];orders:string[]}}
-const productColumns = {id:'Product ID',style:'Style Number',color:'Color',size:'Size',upc:'UPC',season:'Season',archived:'Archived',casePack:'Case Pack',increment:'Increment'}
-const orderColumns = {type:'Type',id:'Order Number',customerId:'Company Code',currency:'Currency',total:'Order Total',shipping:'Shipping',status:'Status',date:'Order Date',productId:'Product ID',quantity:'Quantity',unitPrice:'Wholesale Price',openQuantity:'Open Quantity',po:'Customer PO',shipStart:'Ship Start',shipEnd:'Ship End'}
+export type NuorderCatalog = {products:NuorderProduct[];receivables:SourceReceivable[];priceBooks:Array<{accountId:string;currency:'USD'|'CAD';prices:Array<{sku:string;unitCents:number;minQty:number}>}>;images:Array<HeldNuorderImage&{sku:string;slot:number}>;heldImages:HeldNuorderImage[];imageRule:string;missingImages:Array<{style:string;name:string;reason:string}>;retainedLinks:Array<{entity:'product'|'order';sourceId:string;row:number;column:string;reason:string}>;columns:{products:string[];orders:string[]}}
+const productColumns = {id:'Product ID',style:'Style Number',color:'Color',size:'Size',upc:'UPC',season:'Season',archived:'Archived',casePack:'Case Pack',increment:'Increment',externalLink:'External Link'}
+const orderColumns = {type:'Type',id:'Order Number',customerId:'Company Code',currency:'Currency',total:'Order Total',shipping:'Shipping',status:'Status',date:'Order Date',productId:'Product ID',quantity:'Quantity',unitPrice:'Wholesale Price',openQuantity:'Open Quantity',po:'Customer PO',shipStart:'Ship Start',shipEnd:'Ship End',attachment:'Attachment'}
 async function table(file:Table) {
  if (!file || typeof file !== 'object') fail('IMPORT_SOURCE','Supply product and order exports.',400)
  if ('csv' in file) return platformCsv(file)
@@ -32,20 +32,40 @@ function mapping(defaults:Record<string,string>,file:Table,rows:Array<{fields:Re
  for (const [key,column] of Object.entries(file.columns??{})) if (!Object.hasOwn(defaults,key)||typeof column!=='string'||!rows.some(row=>Object.hasOwn(row.fields,column))) fail('IMPORT_COLUMNS',`Map ${key} to an existing source column.`,400)
  return {...defaults,...file.columns}
 }
+function sourceDate(value: string, label: string, timestamps = false) {
+ if (!value) return ''
+ const mdy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value)
+ const normalized = mdy ? `${mdy[3]}-${mdy[1].padStart(2,'0')}-${mdy[2].padStart(2,'0')}` : value
+ const day = normalized.slice(0,10)
+ const timestamp = timestamps && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(normalized) && Number.isFinite(Date.parse(normalized))
+ if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(day)) || new Date(day).toISOString().slice(0,10)!==day || (normalized!==day && !timestamp)) {
+  fail('IMPORT_DATE', `${label} requires a valid calendar date${timestamps?' or ISO timestamp with offset':''}.`,400)
+ }
+ return normalized
+}
+
 export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]):Promise<PlatformSource> {
  const [productRows,orderRows]=await Promise.all([table(input?.products),table(input?.orders)])
  if (!productRows.length||!orderRows.length) fail('IMPORT_EMPTY','Supply nonempty product and order exports.',400)
  const pc=mapping(productColumns,input.products,productRows),oc=mapping(orderColumns,input.orders,orderRows)
  const resolve=(map:Record<string,string>|undefined,id:string)=>map&&Object.hasOwn(map,id)?text(map[id],'Mapped SKU',100):fail('IMPORT_MAPPING',`Unmapped product ${id}.`,400)
  const seen=new Set<string>(),skus=new Set<string>(),rejectedFields:string[]=[]
+ const retainedLinks: NuorderCatalog['retainedLinks'] = [], seenLinks = new Set<string>()
+ const retainLink = (entity:'product'|'order', sourceId:string, row:number, column:string, value:string) => {
+  const key = JSON.stringify([entity, sourceId, column, value])
+  if (seenLinks.has(key)) return
+  seenLinks.add(key)
+  retainedLinks.push({entity, sourceId, row, column, reason:'Source link retained in original export; the target file was not transferred or published'})
+ }
  const products=productRows.map(({fields,row})=>{
   const get=(key:string,required=false)=>required?text(fields[pc[key]],`Product row ${row} ${pc[key]}`,100):fields[pc[key]]??''
   const id=get('id',true),sku=resolve(input.authority?.products,id)
   if (seen.has(id)||skus.has(sku)) fail('IMPORT_DUPLICATE','Product IDs and mapped SKUs must be distinct.',400)
   seen.add(id);skus.add(sku)
-  const archived=get('archived')
-  if (!['true','false'].includes(archived)) fail('IMPORT_FIELD','Archived must explicitly be true or false.',400)
-  const product:NuorderProduct={id,sku,style:get('style',true),color:get('color',true),size:get('size',true),upc:get('upc'),season:get('season'),archived:archived==='true',original:fields}
+  if(get('externalLink'))retainLink('product',id,row,pc.externalLink,get('externalLink'))
+  const archived=get('archived').trim().toLowerCase()
+  if (!['true','false','y','n'].includes(archived)) fail('IMPORT_FIELD',`Product row ${row}: Archived must be Y, N, true or false.`,400)
+  const product:NuorderProduct={id,sku,style:get('style',true),color:get('color',true),size:get('size',true),upc:get('upc'),season:get('season'),archived:archived==='true'||archived==='y',original:fields}
   for (const key of ['casePack','increment'] as const) if (get(key)) product[key]=sourceQuantity(get(key),key)
   return product
  })
@@ -53,14 +73,16 @@ export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]
  for (const {fields,row} of orderRows) {
   const get=(key:string,required=false)=>required?text(fields[oc[key]],`Order row ${row} ${oc[key]}`,200):fields[oc[key]]??''
   if (get('type')&&get('type').toLowerCase()!=='order') fail('IMPORT_TYPE','Only order exports may enter this door; retain quotes separately.',400)
-  const date=get('date');if(date&&(!/^\d{4}-\d{2}-\d{2}/.test(date)||!Number.isFinite(Date.parse(date.slice(0,10)))||new Date(date.slice(0,10)).toISOString().slice(0,10)!==date.slice(0,10)))fail('IMPORT_DATE','Order dates must name a valid ISO calendar day.',400)
+  const date=sourceDate(get('date'),`Order row ${row} date`,true)
   const productId=get('productId',true),product=products.find(p=>p.id===productId)
   if (!product) fail('IMPORT_MAPPING',`Order row ${row} references absent product ${productId}.`,400)
   const quantity=sourceQuantity(get('quantity',true),'Order quantity'),remaining=get('openQuantity',true)
   if (!/^(0|[1-9]\d*)$/.test(remaining)||!Number.isSafeInteger(Number(remaining))||Number(remaining)>quantity) fail('IMPORT_QUANTITY','Open quantity must be between zero and ordered quantity.',400)
-  for (const key of ['shipStart','shipEnd'] as const) if (get(key)&&(!/^\d{4}-\d{2}-\d{2}$/.test(get(key))||!Number.isFinite(Date.parse(get(key)))||new Date(get(key)).toISOString().slice(0,10)!==get(key))) fail('IMPORT_DATE','Ship windows require ISO calendar dates.',400)
-  if (get('shipStart')&&get('shipEnd')&&get('shipStart')>get('shipEnd')) fail('IMPORT_DATE','Ship window end precedes its start.',400)
-  joined.push({ID:get('id',true),'Customer ID':get('customerId',true),Type:'Order',Currency:get('currency',true),Total:get('total',true),Shipping:get('shipping')||'0',Status:get('status',true),Date:get('date'), 'Product ID':productId,Quantity:String(quantity),'Unit Price':get('unitPrice',true),'Case Pack':String(product.casePack??''),Increment:String(product.increment??'')})
+  const [shipStart,shipEnd]=[get('shipStart'),get('shipEnd')].map(value=>sourceDate(value,`Order row ${row} ship window`))
+  if (shipStart&&shipEnd&&shipStart>shipEnd) fail('IMPORT_DATE','Ship window end precedes its start.',400)
+  const orderId=get('id',true)
+  if(get('attachment'))retainLink('order',orderId,row,oc.attachment,get('attachment'))
+  joined.push({ID:orderId,'Customer ID':get('customerId',true),Type:'Order',Currency:get('currency',true),Total:get('total',true),Shipping:get('shipping')||'0',Status:get('status',true),Date:date, 'Product ID':productId,Quantity:String(quantity),'Unit Price':get('unitPrice',true),'Case Pack':String(product.casePack??''),Increment:String(product.increment??'')})
  }
  const sourceIdentity=(row:typeof orderRows[number],key:'id'|'productId')=>text(row.fields[oc[key]],`Order row ${row.row} ${oc[key]}`,200)
  const headers=Object.keys(joined[0]),source=parseSparkLayer({tenant:input.tenant,activity:{name:'nuorder-joined.csv',mode:'detailed',csv:csvText([headers,...joined.map(row=>headers.map(h=>row[h]))])},authority:input.authority,scope:input.scope,lists:input.lists})
@@ -87,8 +109,8 @@ export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]
   const rows=orderRows.filter(row=>sourceIdentity(row,'id')===doc.id)
   doc.originals=rows
   doc.lines.forEach(line=>{const original=rows.find(row=>input.authority.products[sourceIdentity(row,'productId')]===line.sku)!;line.original=original.fields;line.row=original.row;line.openQuantity=Number(original.fields[oc.openQuantity])})
-  doc.sourceFacts={po:rows[0].fields[oc.po]??'',shipStart:rows[0].fields[oc.shipStart]??'',shipEnd:rows[0].fields[oc.shipEnd]??''}
-  for (const row of rows) for (const key of ['po','shipStart','shipEnd']) if ((row.fields[oc[key]]??'')!==doc.sourceFacts[key]) fail('IMPORT_JOIN',`Repeated header ${doc.id} disagrees on ${key}.`,400)
+  doc.sourceFacts={po:rows[0].fields[oc.po]??'',shipStart:sourceDate(rows[0].fields[oc.shipStart]??'','Ship start'),shipEnd:sourceDate(rows[0].fields[oc.shipEnd]??'','Ship end')}
+  for (const row of rows) for (const key of ['po','shipStart','shipEnd']) if ((key==='po' ? row.fields[oc[key]]??'' : sourceDate(row.fields[oc[key]]??'',key))!==doc.sourceFacts[key]) fail('IMPORT_JOIN',`Repeated header ${doc.id} disagrees on ${key}.`,400)
  }
  const receivables:SourceReceivable[]=[]
  if(input.receivables){
@@ -111,7 +133,7 @@ export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]
  const media=await nuorderMedia(input,products,held)
  const columns={products:Object.keys(productRows[0].fields),orders:Object.keys(orderRows[0].fields)}
  for (const [kind,actual,mapped] of [['products',columns.products,pc],['orders',columns.orders,oc]] as const) for (const field of actual) if (!Object.values(mapped).includes(field)) rejectedFields.push(`${kind}: ${field} retained only`)
- source.catalog={products,priceBooks,receivables,...media,columns}
+ source.catalog={products,priceBooks,receivables,...media,retainedLinks,columns}
  source.rejectedFields=rejectedFields
  source.missing=['NuORDER retailer-network orders stop arriving at cutover; open orders remain labeled source history, never submitted to Pier','Companies, buyers and locations require MOVE-009; historical order prices never activate a current book',...(!priceBooks.length?['No separately supplied current price book; existing native books are unchanged']:[]),...(receivables.length?['Supplied receivables are compared and retained only; source ledger remains authoritative; no native financial authority is activated']:['Releases, invoices and balances not supplied; no financial authority is activated']),'Only sanitized JPEGs are accepted; no malware verdict or public image download door','Rebuild recipient line sheets and presentations from imported SKUs through native publishing; private incumbent layouts do not transfer; richer CAT-004 video and editorial media remain separate',...source.incomplete?['Filtered source scope remains incomplete']:[]]
  return source

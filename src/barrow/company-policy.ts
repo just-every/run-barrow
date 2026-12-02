@@ -23,10 +23,13 @@ const validLimit = (value: unknown) => value === null || typeof value === 'numbe
 
 /** Missing limits never silently become unlimited. Overrides name real ship-tos. */
 export async function validateCompanyPolicy(db: D1Database, accountId: string, input: any): Promise<CompanyPolicy> {
+ const locations = (await db.prepare("SELECT id FROM bw_locations WHERE account_id=? AND kind='ship-to' AND archived=0").bind(accountId).all<{id:string}>()).results.map(row => row.id)
+ return companyPolicy(input, locations)
+}
+export function companyPolicy(input: any, locations: string[]): CompanyPolicy {
  if (!input || !Array.isArray(input.rights) || !input.rights.length || new Set(input.rights).size !== input.rights.length || input.rights.some((right: any) => !companyRights.includes(right))) fail('COMPANY_RIGHTS', 'Choose explicit company rights.', 400)
  if (input.locations !== 'all' && (!Array.isArray(input.locations) || !input.locations.length || input.locations.some((id: unknown) => typeof id !== 'string') || new Set(input.locations).size !== input.locations.length)) fail('COMPANY_LOCATIONS', 'Choose all locations or a nonempty list of locations.', 400)
  if (!validLimit(input.perOrderLimitCents) || !validLimit(input.approvalLimitCents)) fail('COMPANY_LIMIT', 'Set each USD-cent limit explicitly; null means unlimited.', 400)
- const locations = (await db.prepare("SELECT id FROM bw_locations WHERE account_id=? AND kind='ship-to' AND archived=0").bind(accountId).all<{id:string}>()).results.map(row => row.id)
  if (input.locations !== 'all' && input.locations.some((id: string) => !locations.includes(id))) fail('COMPANY_LOCATIONS', 'Use current ship-to locations of this company.', 400)
  const overrides = input.locationLimits ?? {}
  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) fail('COMPANY_LIMIT', 'Location overrides must name this company’s ship-tos.', 400)

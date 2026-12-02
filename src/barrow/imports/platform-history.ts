@@ -91,7 +91,22 @@ async function prepare(env:Bindings,actor:Actor,input:SparkInput|WizInput|Nuorde
  const fingerprint=hash({input:reviewInput,native,source:retainedSource(source),report,receivables:receivables?.fingerprint??null})
  return {source,native,queries,scope,documents,plannedLists,updates,activation,catalog,receivables,report,fingerprint}
 }
-export async function previewPlatform(env:Bindings,actor:Actor,input:SparkInput|WizInput|NuorderInput,system:'sparklayer'|'wizcommerce'|'nuorder'='sparklayer') {const p=await prepare(env,actor,input,system);return {...p.report,fingerprint:p.fingerprint}}
+export async function previewPlatform(env:Bindings,actor:Actor,input:SparkInput|WizInput|NuorderInput,system:'sparklayer'|'wizcommerce'|'nuorder'='sparklayer') {
+ platformOwner(actor)
+ if (system === 'nuorder') {
+  const supplied = input as NuorderInput
+  // A new preview of a local file can return its receipt. Remote bytes and
+  // live balances still require a fresh review.
+  if (supplied && !supplied.retrieveImages && !supplied.receivables) {
+   const prior=await env.DB.prepare(`SELECT fingerprint,report_json FROM bw_platform_imports
+    WHERE system='nuorder' AND tenant=? AND actor_id=? AND json_extract(source_json,'$.manifestHash')=?`)
+    .bind(text(supplied.tenant,'Source tenant',100),actor.id,hash(input)).first<{fingerprint:string;report_json:string}>()
+   if(prior)return {...JSON.parse(prior.report_json),fingerprint:prior.fingerprint,replayed:true}
+  }
+ }
+ const p=await prepare(env,actor,input,system)
+ return {...p.report,fingerprint:p.fingerprint}
+}
 export async function readPlatform(env:Bindings,actor:Actor) {
  platformOwner(actor)
  return {imports:await snapshot(env.DB,'SELECT * FROM bw_platform_imports ORDER BY created_at,id'),history:(await snapshot(env.DB,'SELECT * FROM bw_import_history ORDER BY id')).map(row=>({...row,value:JSON.parse(row.value_json),value_json:undefined}))}
@@ -100,8 +115,16 @@ export async function applyPlatform(env:Bindings,actor:Actor,input:(SparkInput|W
  platformOwner(actor)
  const fingerprint=text(input.fingerprint,'Reviewed fingerprint',64),reason=text(input.reason,'Approval reason',1000)
  if(!/^[a-f0-9]{64}$/.test(fingerprint))fail('IMPORT_APPROVAL','Supply the exact reviewed fingerprint.',400)
- const previous=await env.DB.prepare('SELECT id FROM bw_platform_imports WHERE fingerprint=?').bind(fingerprint).first()
- if(previous)return {replayed:true,fingerprint}
+ const {fingerprint:ignoredFingerprint,reason:ignoredReason,...manifest}=input
+ const previous=await env.DB.prepare('SELECT id,actor_id,system,source_json,report_json FROM bw_platform_imports WHERE fingerprint=?').bind(fingerprint).first<{id:string;actor_id:string;system:string;source_json:string;report_json:string}>()
+ if(previous) {
+  if (system === 'nuorder') {
+   const saved = JSON.parse(previous.source_json)
+   if (previous.system !== system || previous.actor_id !== actor.id || previous.source_json === '{}' || (saved.manifestHash && saved.manifestHash !== hash(manifest))) fail('IMPORT_CHANGED','The approved NuORDER source changed, was retired or belongs to a different owner.')
+   return {id:previous.id,...JSON.parse(previous.report_json),replayed:true,fingerprint}
+  }
+  return {replayed:true,fingerprint}
+ }
  const {fingerprint:actual,source,native,queries,scope,documents,plannedLists,updates,activation,catalog,receivables,report}=await prepare(env,actor,input,system)
  if(actual!==fingerprint)fail('IMPORT_CHANGED','Source, mappings or native records changed. Preview and approve the new fingerprint.')
  if(report.errors.length)fail('IMPORT_UNRESOLVED','Resolve every reported source and target error before apply.')
@@ -128,7 +151,7 @@ export async function applyPlatform(env:Bindings,actor:Actor,input:(SparkInput|W
   statements.push(db.prepare('INSERT INTO bw_lists VALUES(?,?,?,?,?,?)').bind(row.id,row.accountId,value.name,actor.id,JSON.stringify(value),fingerprint),db.prepare('INSERT INTO bw_import_lists VALUES(?,?,?,?,?,?)').bind(source.system,source.tenant,row.sourceId,row.id,row.contentHash,row.accountId))
  }
  for(const [accountId,value] of updates)if(native.accounts.some(row=>row.id===accountId)&&JSON.stringify(value)!==accountsValue(native.accounts,accountId))statements.push(db.prepare('UPDATE bw_accounts SET value_json=?,revision=? WHERE id=?').bind(JSON.stringify(value),fingerprint,accountId))
- statements.push(db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)').bind(id,fingerprint,source.system,source.tenant,JSON.stringify(scope),JSON.stringify(retainedSource(source)),JSON.stringify(report),actor.id,at),audit(db,actor,id,'import.approved',{revision:fingerprint,source:`${source.system}.apply`,reason}))
+ statements.push(db.prepare('INSERT INTO bw_platform_imports VALUES(?,?,?,?,?,?,?,?,?)').bind(id,fingerprint,source.system,source.tenant,JSON.stringify(scope),JSON.stringify({...retainedSource(source),...(system==='nuorder'?{manifestHash:hash(manifest)}:{})}),JSON.stringify(report),actor.id,at),audit(db,actor,id,'import.approved',{revision:fingerprint,source:`${source.system}.apply`,reason}))
  try {await commit(db,actor,statements)}catch(error) {
   if((error as Error).message.includes('CHECK constraint'))fail('IMPORT_CHANGED','Native records changed during apply; preview again.')
   if((error as Error).message.includes('UNIQUE constraint')){const winner=await db.prepare('SELECT id FROM bw_platform_imports WHERE fingerprint=?').bind(fingerprint).first();if(winner)return {replayed:true,fingerprint}}

@@ -1,0 +1,75 @@
+﻿NAME,COMPANY CODE,CURRENCY CODE,ACTIVE,PAYMENT TERMS,DEFAULT DISCOUNT,SURCHARGE,CUSTOMER GROUP,PRICE SHEET,WAREHOUSE,PHONE,ADDRESS PHONE,WEBSITE,BILLING CODE,DEFAULT BILLING,SHIPPING CODE,DEFAULT SHIPPING,ADDRESS TYPE,ADDRESS DESCRIPTION,ADDRESS LINE 1,ADDRESS LINE 2,ADDRESS CITY,ADDRESS STATE,ADDRESS ZIP,ADDRESS COUNTRY
+Café 雪 Retail 01,00001,USD,Y,Net 30,,,,01,,,,https://example.com/shop,B-00001,Y,S-00001,N,BOTH,Mill & Café,1 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 01,00001,USD,Y,Net 30,,,,01,,,,https://example.com/shop,,,OUT-00001,Y,SHIPPING,East Dock,1 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 01,00001,USD,Y,Net 30,,,,01,,,,https://example.com/shop,,,CA-001,N,SHIPPING,Montréal showroom,12 avenue Imaginaire,,Montréal,QC,H2X 1Y4,CAN
+Café 雪 Retail 01,00001,USD,Y,Net 30,,,,01,,,,https://example.com/shop,,,OUT-00001,Y,SHIPPING,East Dock,1 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 02,00002,USD,Y,Net 15,,,,01,,,,,B-00002,Y,S-00002,N,BOTH,Mill & Café,2 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 02,00002,USD,Y,Net 15,,,,01,,,,,,,OUT-00002,Y,SHIPPING,East Dock,2 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 03,00003,USD,Y,Net 30,,,,01,,,,,B-00003,Y,S-00003,N,BOTH,Mill & Café,3 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 03,00003,USD,Y,Net 30,,,,01,,,,,,,OUT-00003,Y,SHIPPING,East Dock,3 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 04,00004,USD,Y,Net 15,,,,01,,,,,B-00004,Y,S-00004,N,BOTH,Mill & Café,4 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 04,00004,USD,Y,Net 15,,,,01,,,,,,,OUT-00004,Y,SHIPPING,East Dock,4 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 05,00005,USD,Y,Net 30,,,,01,,,,,B-00005,Y,S-00005,N,BOTH,Mill & Café,5 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 05,00005,USD,Y,Net 30,,,,01,,,,,,,OUT-00005,Y,SHIPPING,East Dock,5 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 06,00006,USD,Y,Net 15,,,,01,,,,,B-00006,Y,S-00006,N,BOTH,Mill & Café,6 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 06,00006,USD,Y,Net 15,,,,01,,,,,,,OUT-00006,Y,SHIPPING,East Dock,6 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 07,00007,USD,Y,Net 30,,,,01,,,,,B-00007,Y,S-00007,N,BOTH,Mill & Café,7 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 07,00007,USD,Y,Net 30,,,,01,,,,,,,OUT-00007,Y,SHIPPING,East Dock,7 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 08,00008,USD,Y,Net 15,,,,01,,,,,B-00008,Y,S-00008,N,BOTH,Mill & Café,8 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 08,00008,USD,Y,Net 15,,,,01,,,,,,,OUT-00008,Y,SHIPPING,East Dock,8 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 09,00009,USD,Y,Net 30,,,,01,,,,,B-00009,Y,S-00009,N,BOTH,Mill & Café,9 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 09,00009,USD,Y,Net 30,,,,01,,,,,,,OUT-00009,Y,SHIPPING,East Dock,9 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 10,00010,USD,Y,Net 15,,,,01,,,,,B-00010,Y,S-00010,N,BOTH,Mill & Café,10 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 10,00010,USD,Y,Net 15,,,,01,,,,,,,OUT-00010,Y,SHIPPING,East Dock,10 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 11,00011,USD,Y,Net 30,,,,01,,,,,B-00011,Y,S-00011,N,BOTH,Mill & Café,11 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 11,00011,USD,Y,Net 30,,,,01,,,,,,,OUT-00011,Y,SHIPPING,East Dock,11 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 12,00012,USD,Y,Net 15,,,,01,,,,,B-00012,Y,S-00012,N,BOTH,Mill & Café,12 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 12,00012,USD,Y,Net 15,,,,01,,,,,,,OUT-00012,Y,SHIPPING,East Dock,12 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 13,00013,USD,Y,Net 30,,,,01,,,,,B-00013,Y,S-00013,N,BOTH,Mill & Café,13 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 13,00013,USD,Y,Net 30,,,,01,,,,,,,OUT-00013,Y,SHIPPING,East Dock,13 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 14,00014,USD,Y,Net 15,,,,01,,,,,B-00014,Y,S-00014,N,BOTH,Mill & Café,14 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 14,00014,USD,Y,Net 15,,,,01,,,,,,,OUT-00014,Y,SHIPPING,East Dock,14 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 15,00015,USD,Y,Net 30,,,,01,,,,,B-00015,Y,S-00015,N,BOTH,Mill & Café,15 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 15,00015,USD,Y,Net 30,,,,01,,,,,,,OUT-00015,Y,SHIPPING,East Dock,15 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 16,00016,USD,Y,Net 15,,,,01,,,,,B-00016,Y,S-00016,N,BOTH,Mill & Café,16 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 16,00016,USD,Y,Net 15,,,,01,,,,,,,OUT-00016,Y,SHIPPING,East Dock,16 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 17,00017,USD,Y,Net 30,,,,01,,,,,B-00017,Y,S-00017,N,BOTH,Mill & Café,17 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 17,00017,USD,Y,Net 30,,,,01,,,,,,,OUT-00017,Y,SHIPPING,East Dock,17 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 18,00018,USD,Y,Net 15,,,,01,,,,,B-00018,Y,S-00018,N,BOTH,Mill & Café,18 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 18,00018,USD,Y,Net 15,,,,01,,,,,,,OUT-00018,Y,SHIPPING,East Dock,18 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 19,00019,USD,Y,Net 30,,,,01,,,,,B-00019,Y,S-00019,N,BOTH,Mill & Café,19 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 19,00019,USD,Y,Net 30,,,,01,,,,,,,OUT-00019,Y,SHIPPING,East Dock,19 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 20,00020,USD,Y,Net 15,,,,01,,,,,B-00020,Y,S-00020,N,BOTH,Mill & Café,20 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 20,00020,USD,Y,Net 15,,,,01,,,,,,,OUT-00020,Y,SHIPPING,East Dock,20 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 21,00021,USD,Y,Net 30,,,,01,,,,,B-00021,Y,S-00021,N,BOTH,Mill & Café,21 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 21,00021,USD,Y,Net 30,,,,01,,,,,,,OUT-00021,Y,SHIPPING,East Dock,21 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 22,00022,USD,Y,Net 15,,,,01,,,,,B-00022,Y,S-00022,N,BOTH,Mill & Café,22 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 22,00022,USD,Y,Net 15,,,,01,,,,,,,OUT-00022,Y,SHIPPING,East Dock,22 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 23,00023,USD,Y,Net 30,,,,01,,,,,B-00023,Y,S-00023,N,BOTH,Mill & Café,23 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 23,00023,USD,Y,Net 30,,,,01,,,,,,,OUT-00023,Y,SHIPPING,East Dock,23 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 24,00024,USD,Y,Net 15,,,,01,,,,,B-00024,Y,S-00024,N,BOTH,Mill & Café,24 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 24,00024,USD,Y,Net 15,,,,01,,,,,,,OUT-00024,Y,SHIPPING,East Dock,24 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 25,00025,USD,Y,Net 30,,,,01,,,,,B-00025,Y,S-00025,N,BOTH,Mill & Café,25 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 25,00025,USD,Y,Net 30,,,,01,,,,,,,OUT-00025,Y,SHIPPING,East Dock,25 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 26,00026,USD,Y,Net 15,,,,01,,,,,B-00026,Y,S-00026,N,BOTH,Mill & Café,26 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 26,00026,USD,Y,Net 15,,,,01,,,,,,,OUT-00026,Y,SHIPPING,East Dock,26 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 27,00027,USD,Y,Net 30,,,,01,,,,,B-00027,Y,S-00027,N,BOTH,Mill & Café,27 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 27,00027,USD,Y,Net 30,,,,01,,,,,,,OUT-00027,Y,SHIPPING,East Dock,27 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 28,00028,USD,Y,Net 15,,,,01,,,,,B-00028,Y,S-00028,N,BOTH,Mill & Café,28 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 28,00028,USD,Y,Net 15,,,,01,,,,,,,OUT-00028,Y,SHIPPING,East Dock,28 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 29,00029,USD,Y,Net 30,,,,01,,,,,B-00029,Y,S-00029,N,BOTH,Mill & Café,29 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 29,00029,USD,Y,Net 30,,,,01,,,,,,,OUT-00029,Y,SHIPPING,East Dock,29 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 30,00030,USD,Y,Net 15,,,,01,,,,,B-00030,Y,S-00030,N,BOTH,Mill & Café,30 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 30,00030,USD,Y,Net 15,,,,01,,,,,,,OUT-00030,Y,SHIPPING,East Dock,30 River Lane,,Brooklyn,NY,11201,USA
+Café 雪 Retail 31,00031,USD,Y,Net 30,,,,01,,,,,B-00031,Y,S-00031,N,BOTH,Mill & Café,31 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Café 雪 Retail 31,00031,USD,Y,Net 30,,,,01,,,,,,,OUT-00031,Y,SHIPPING,East Dock,31 River Lane,,Brooklyn,NY,11201,USA
+Björk & Rós Retail 32,00032,USD,Y,Net 15,,,,01,,,,,B-00032,Y,S-00032,N,BOTH,Mill & Café,32 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Björk & Rós Retail 32,00032,USD,Y,Net 15,,,,01,,,,,,,OUT-00032,Y,SHIPPING,East Dock,32 River Lane,,Brooklyn,NY,11201,USA
+São Brás Retail 33,00033,USD,Y,Net 30,,,,01,,,,,B-00033,Y,S-00033,N,BOTH,Mill & Café,33 Old Mill Road,Unit 2,Boston,MA,02108,USA
+São Brás Retail 33,00033,USD,Y,Net 30,,,,01,,,,,,,OUT-00033,Y,SHIPPING,East Dock,33 River Lane,,Brooklyn,NY,11201,USA
+Woven ☀ Retail 34,00034,USD,Y,Net 15,,,,01,,,,,B-00034,Y,S-00034,N,BOTH,Mill & Café,34 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Woven ☀ Retail 34,00034,USD,Y,Net 15,,,,01,,,,,,,OUT-00034,Y,SHIPPING,East Dock,34 River Lane,,Brooklyn,NY,11201,USA
+Maison Coquelicot Retail 35,00035,USD,Y,Net 30,,,,01,,,,,B-00035,Y,S-00035,N,BOTH,Mill & Café,35 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Maison Coquelicot Retail 35,00035,USD,Y,Net 30,,,,01,,,,,,,OUT-00035,Y,SHIPPING,East Dock,35 River Lane,,Brooklyn,NY,11201,USA
+Firth Market Retail 36,00036,USD,N,Net 15,,,,01,,,,,B-00036,Y,S-00036,N,BOTH,Mill & Café,36 Old Mill Road,Unit 2,Boston,MA,02108,USA
+Firth Market Retail 36,00036,USD,N,Net 15,,,,01,,,,,,,OUT-00036,Y,SHIPPING,East Dock,36 River Lane,,Brooklyn,NY,11201,USA

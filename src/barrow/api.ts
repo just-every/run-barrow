@@ -33,6 +33,7 @@ import { buyingProfileCommand, readBuyingProfiles, resolveBuyingProfile } from '
 import { accountFollowupCommand } from './account-followup'
 import { refreshCatalogIndex, searchCatalog } from './catalog-search'
 import {inviteWizUser} from './imports/wizcommerce-invitations'
+import { readNuorderOrders } from './imports/nuorder-history-view'
 import {previewPlatform,applyPlatform,readPlatform} from './imports/platform-history'
 import {createDelta,compareDelta,signoffDelta,readDelta,listDeltas,rollbackDelta} from './imports/delta-session'
 import {runDeltaFeed} from './feeds/session'
@@ -287,6 +288,7 @@ export async function barrowResponse(request:Request,original:Bindings):Promise<
   const accountRead=/^\/api\/barrow\/accounts\/by-id\/([^/]+)$/.exec(path)
   if(accountRead && request.method==='GET'){const value=await account(env.DB,actor,decodeURIComponent(accountRead[1]));return json(actor.staff&&!['sales-manager','rep'].includes(actor.staff.role)?{...value,value:{...value.value,prices:[]}}:value)}
   if(path==='/api/barrow/orders/search' && request.method==='GET') return json(await searchOrders(env,actor,url.searchParams))
+  if(path==='/api/barrow/order-import-history'&&request.method==='GET')return json(await readNuorderOrders(env.DB,actor,url.searchParams))
   if(path==='/api/barrow/orders/history' && request.method==='GET') return json(await workspaceOrders(env,actor,url.searchParams))
   if(path==='/api/barrow/locations' && request.method==='GET') return json({locations:await readLocations(env.DB,actor,url.searchParams.get('accountId')??'')})
   if(path==='/api/barrow/lists' && request.method==='GET') return json({lists:await readLists(env.DB,actor,url.searchParams.get('accountId')??'')})

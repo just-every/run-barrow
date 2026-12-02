@@ -35,7 +35,7 @@ export interface CatalogueItem { msrpCents?:number;
 export interface Catalogue { currency: 'USD'|'CAD'|'EUR'|'GBP'; account: Account; items: CatalogueItem[]; observedAt: string; storefront?: Pick<import('../storefront-branding-options').StorefrontBranding,'collections'|'priceDisplay'> }
 export type RunCommand = (type: string, payload: Record<string, unknown>) => Promise<boolean>
 /** Shift the decimal point as text so large exact-cent amounts never lose a cent to division. */
-export const money = (cents: number, currency: 'USD' | 'AUD' | 'CAD' | 'EUR' | 'GBP' = 'USD') => {
+export const money = (cents: number, currency: string = 'USD') => {
   const [coefficient, exponent = '0'] = String(cents).split('e')
   const negative = coefficient.startsWith('-'), [whole, fraction = ''] = coefficient.replace('-', '').split('.')
   const digits = whole + fraction, point = whole.length + Number(exponent) - 2

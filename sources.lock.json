@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "0e6408e23bd8e1a1d3636f5d2934555dabfe92ce0afda2237448487510abbe0e",
+      "sha256": "62aacc816c5a7a1776dc3e6b5b6a6e50df4a55a4e30effa16ad9edd113de584c",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "f9ee6b74f70a7989bd8786f08588e54ade117c9c093e23b3ec886df2a29c99f6",
+      "sha256": "ebfa2b3c834425164f82c2d746415cea753a62aeaa180e8870dbd9a160ad3988",
       "executable": false
     },
     "DEMO.md": {
@@ -203,7 +203,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "b1e41b5d19b2274b0bf4acb8da514fdd3c64be88dc1fb44d0283e91720424b3e",
+      "sha256": "04cd4df13ad46bdfb45c1c76945c346e2779ead89db69d6365c506b905947cde",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "c4d436e6596b30f4b1be92d4d2f48671267073d2bf50d9a3fce3e936277238f6",
+      "sha256": "2671a95efb22837439607e6471d5bf94cad030420e3ac8977cfe5a5439919a3d",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1758,6 +1758,10 @@
       "sha256": "b557aea267bab8c2a63318406ed47fd7616b813256e2fc24a8befbf9a64085b9",
       "executable": false
     },
+    "scripts/move-nuorder.mjs": {
+      "sha256": "876aa0fdccca4fcb15e2baeb509ca8218f22b0965cd70d8dfdc07fad600c7eca",
+      "executable": false
+    },
     "scripts/operations-config.mjs": {
       "sha256": "decbd8619e40c741708b49639d54282bd19edc4581a782b240d96a423ad47f01",
       "executable": false
@@ -1903,7 +1907,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "38694b68e4fc5a1bacaa273cc99deeb07b70819ba71dae9a752edaf00654377e",
+      "sha256": "89411706c9a4b4f7961e9359cfc151872d7d63a74b28d00bcbe8ece0be85ffa6",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2107,7 +2111,7 @@
       "executable": false
     },
     "src/barrow/company-policy.ts": {
-      "sha256": "9d50b843ff5a3dbb05ca09b567c32bd5bb9fa4da62761880aa639a912b4b3be0",
+      "sha256": "3a108cab8b78e2b5055cbf9caf8f0454868ce1b073d4be830ec45a0d24f35915",
       "executable": false
     },
     "src/barrow/company-purchase.ts": {
@@ -2350,16 +2354,24 @@
       "sha256": "0884b297cdc89c2b177e1f3818ec665036605fa3f0fdf63e91dff8a9cdacd75d",
       "executable": false
     },
+    "src/barrow/imports/nuorder-brand-admin.ts": {
+      "sha256": "8138916da0610a7baf6fca7ed754c449d7971728d9446768de48436da925b7bf",
+      "executable": false
+    },
     "src/barrow/imports/nuorder-catalog.ts": {
-      "sha256": "8a205b4af709347a3d3f7998407f701806c4748f55bdc9609c77e6511c9836eb",
+      "sha256": "e04becd7e9bde3e200dde4cc85f36197835539ce37d19f862ac814a0cb5ffde4",
       "executable": false
     },
     "src/barrow/imports/nuorder-companies.ts": {
-      "sha256": "b344053fee7540b8eca30a265f0d5757384186b735c20b0c929b3293ee13896e",
+      "sha256": "4debcb547ffb281aa64e8356926d7ddbaf7ae1237868a003d225073b83a7c654",
       "executable": false
     },
     "src/barrow/imports/nuorder-company-targets.ts": {
-      "sha256": "8f5f0a86fe97aa2dcb22971e85243946cc16a25a343b4e3bb7bd237efc619cc1",
+      "sha256": "1ebfeabdc295b6e0bb573cdea18d88f864e7038ec1aded18af7925ffa4315402",
+      "executable": false
+    },
+    "src/barrow/imports/nuorder-history-view.ts": {
+      "sha256": "5c88b549377063f6f80f2615a5d49637d392af7ee272ad546eeaa08b524f7d7b",
       "executable": false
     },
     "src/barrow/imports/nuorder-https.ts": {
@@ -2379,7 +2391,7 @@
       "executable": false
     },
     "src/barrow/imports/nuorder.ts": {
-      "sha256": "d54fbea4aec8a40b0a8e24b7791b4d3c9bf440daa31dab66c4b96ad2ae210e89",
+      "sha256": "fadaf49b96c9ea28b0f6ab57942e4e7b080bbf1a2482484f555ce1c667471961",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -2387,7 +2399,7 @@
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
-      "sha256": "883ba17134b7085f528e907b582d37a13a70ce1bcfe7cb1f4fe76a0160553c6c",
+      "sha256": "583847a78d880e313729c5b309f6857b0d79be83354e086cd006c207cae2fde9",
       "executable": false
     },
     "src/barrow/imports/reconcile.ts": {
@@ -2803,7 +2815,7 @@
       "executable": false
     },
     "src/barrow/ui/app.tsx": {
-      "sha256": "10b0a5f8c54ae0863054aad84490bbc66628078e32a638f45e0d4a1461d8e312",
+      "sha256": "0daac76355770d2a58a69c1f74fadd5975ada46694d2c1fd37f40b310b0b447c",
       "executable": false
     },
     "src/barrow/ui/application-files.ts": {
@@ -3002,6 +3014,10 @@
       "sha256": "57b42d70c1c9d5a516736beffb227c2ce494dc154a588568bf9e58f3d262cc76",
       "executable": false
     },
+    "src/barrow/ui/nuorder-history.tsx": {
+      "sha256": "e988cac24c7d7d9012dacaf9790f517cd90110ccae4c18eff84674aef332314b",
+      "executable": false
+    },
     "src/barrow/ui/order-confirmations.tsx": {
       "sha256": "c1f527ef85e055fe7139f5d4359971779f68cc86e55bef3c6ed5bc0f881e1a16",
       "executable": false
@@ -3187,7 +3203,7 @@
       "executable": false
     },
     "src/barrow/ui/types.ts": {
-      "sha256": "aa9b55e5c4c9b0c3eb04300e548ae56475fb96423afa9c3442e177e82c8d4f93",
+      "sha256": "c5d16e671e10fb18ce008c52509bcd14181fc332c30f5d76ada2bed4536cf001",
       "executable": false
     },
     "src/barrow/ui/unit-draft.tsx": {
@@ -3211,7 +3227,7 @@
       "executable": false
     },
     "src/barrow/ui/wizcommerce.tsx": {
-      "sha256": "b9417ab5ffcca9cd2a9c6777b880163c016da372c1c850b411dc1e4be2b157da",
+      "sha256": "154dbf18388c72ba619d0b6d09442c79c2a87cc0fb042e18b84d0a8f13aa7050",
       "executable": false
     },
     "src/barrow/ui/xero-settings.tsx": {
@@ -6126,6 +6142,10 @@
       "sha256": "606a329b5ce1b45233f711e18d5becddd1187fd6e27791806227a9c7d407d9c4",
       "executable": false
     },
+    "tests/api/move-nuorder-brand-admin.test.mjs": {
+      "sha256": "d2b60b302f3bd9bd480408224f170488fdbcd5440460e4ebbd4462f71b6e1799",
+      "executable": false
+    },
     "tests/api/move-nuorder-companies.test.mjs": {
       "sha256": "13c8a16bdcbe359eb627c933b68269cf66e41ddf7da3a17c8db98d466d6a40fd",
       "executable": false
@@ -6144,6 +6164,10 @@
     },
     "tests/api/move-wizcommerce.test.mjs": {
       "sha256": "7b8353e9b669fd911e10cdeceb331c18242eb84afbb8aaa0abaf473900e41181",
+      "executable": false
+    },
+    "tests/api/nuorder-brand-admin-fixture.mjs": {
+      "sha256": "9b2453e54d3ab37ffe877fffc6e75dc48e99cebc6812dec74fd3cf104e63d6f6",
       "executable": false
     },
     "tests/api/nuorder-company-fixture.mjs": {
@@ -6358,6 +6382,26 @@
       "sha256": "cbcbbdd0b3e2dfe8b894468bd0c979ebb9cfb19f564042e5a9bed477a7d833d5",
       "executable": false
     },
+    "tests/fixtures/nuorder/brand-admin/buyers.csv": {
+      "sha256": "bf1b04053fdbf31cf39e605148eb968baadb9d7e79936976eebdcfd54c3ca39b",
+      "executable": false
+    },
+    "tests/fixtures/nuorder/brand-admin/companies.csv": {
+      "sha256": "4cf50a9dd7fd537ecafbe7ec59fbcfeb11881f9919cf36062a50296d1ff4e5d1",
+      "executable": false
+    },
+    "tests/fixtures/nuorder/brand-admin/orders.csv": {
+      "sha256": "c7a71a0b1abc6ddb50d7bd87995fdfe5a1558a254f59840a978a6cac51754e63",
+      "executable": false
+    },
+    "tests/fixtures/nuorder/brand-admin/products.csv": {
+      "sha256": "f213080701c0fb1ba1249b6c247d9ba45183e7b3b1d8fb1ea7620a1cf326c259",
+      "executable": false
+    },
+    "tests/fixtures/nuorder/brand-admin/README.md": {
+      "sha256": "9b9d8cc9b23cde6b02df713ef51f0224f461e7dbb6e58186c3d872105e664d42",
+      "executable": false
+    },
     "tests/fixtures/nuorder/orders.xls": {
       "sha256": "416fcf16dcc55e6029a88e6a11fa9e949279e320733a0d25e964db5073005779",
       "executable": false
@@ -6467,11 +6511,11 @@
       "executable": false
     },
     "tests/journeys/move-nuorder-companies.test.mjs": {
-      "sha256": "9a0ea7dc6be8422367e8e4acb2bb70b69092674f0c5349555c5e7082ce20ebdb",
+      "sha256": "38ebfec90fcff073bded02475d8f975b019960d2a536513eae9f88531418b606",
       "executable": false
     },
     "tests/journeys/move-nuorder.test.mjs": {
-      "sha256": "af06c24f8aab35fc3ac10c251625d90c533ca8ef487b0573fa3c7ab41c2c3c02",
+      "sha256": "43d98ed5766d359fb6f1a6e09662cd13f96e3aa11127e644d628f823f7f36895",
       "executable": false
     },
     "tests/journeys/move-sparklayer.test.mjs": {

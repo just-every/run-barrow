@@ -157,9 +157,9 @@ with formula and unsafe archive refusal inherited from the existing workbook rea
 | upc, season, archived | UPC, Season, Archived |
 | casePack, increment | Case Pack, Increment |
 
-`Archived` is explicitly `true` or `false`. Active products must map to existing
+`Archived` accepts NuORDER’s `Y` and `N` or the mapped `true` and `false`. Active products must map to existing
 active Pier SKUs; source UPC must match Pier's barcode. Archived product metadata
-is retained as a removed listing. Pier remains the product and stock authority;
+is retained as a removed listing, including when Pier no longer has the variant. Pier remains the product and stock authority;
 this importer creates neither stock nor Pier items. Style, color, size, UPC and
 season remain in the retained source and catalog metadata. Case packs and
 increments feed the existing account quantity rules for entitled SKUs, including
@@ -173,7 +173,9 @@ products absent from the imported order lines. No source product adds an account
 | unitPrice, openQuantity | Wholesale Price, Open Quantity |
 | po, shipStart, shipEnd | Customer PO, Ship Start, Ship End |
 
-Order rows repeat their header and contain one mapped product each. An optional
+Order rows repeat their header and contain one mapped product each. Order and
+ship dates accept ISO dates and the US month/day/year dates used in the export.
+An offset-bearing ISO order timestamp preserves its offset. An optional
 `type` mapping defaults to `Type`; a supplied value other than `Order` refuses. Currency is
 an explicit ISO code, amounts are exact decimal currency units, and open quantity
 is a nonnegative whole number no larger than ordered quantity. Conflicting repeated
@@ -247,11 +249,107 @@ and a nonempty owner reason; stale source or native data refuses. Approval is
 recorded as `import.approved`. All order records are labeled retained source
 history, including open ones. Replay creates no second history record or list,
 and imports never reserve stock, issue an invoice, collect payment or send mail.
+Map a product custom link column to `externalLink` or an order attachment
+column to `attachment` to get a per-record disposition under
+`catalog.retainedLinks`. Barrow keeps the original link text in the private
+export, reports the target file as uncarried, and does not fetch or publish it.
+Repeated copies of an order-level link identify one file. Read the scoped
+commercial summaries in **Orders → Imported NuORDER orders**. Buyers with
+company-wide purchasing access see their own company's summaries. Buyers
+restricted to ship-tos see historical rows only when the native order scope
+can establish the ship-to. The owner can review the original notes and links
+in the private source export.
+
 NuORDER retailer-network orders stop arriving at cutover. Companies and buyers
 remain MOVE-009's. Missing source exports and provider rights remain labeled boundaries; this adapter makes no provider-access, legal-adequacy or malware claim. Broader media delivery, catalog delegation, manifests, erasure and scanning remain with their named receiving clauses.
 
 
-## NuORDER Company and Buyer workbooks
+## Move NuORDER Brand Admin exports with an agent
+
+In NuORDER, download the **Company data**, **Buyer data**, and vertical
+**Product Data** files from Brand Admin → Data. Include archived rows where the
+export offers that option. Export **Full order details** from Orders and record
+the filters used. Each brand can configure its order headers. Keep the files
+as downloaded. The import reads CSV, XLSX or values-only XLS.
+[Company template](https://helpdesk.nuorder.com/hc/en-us/articles/205620639-Download-Company-data-template-for-brands) ·
+[Buyer template](https://helpdesk.nuorder.com/hc/en-us/articles/205631239-Download-Buyer-data-template-for-brands) ·
+[Product template](https://helpdesk.nuorder.com/hc/en-us/articles/206318055-Download-Product-data-template-for-brands) ·
+[Order export settings](https://helpdesk.nuorder.com/hc/en-us/articles/4411056276763-Order-export-overview)
+
+Use the owner’s signed-in HTTP session to run the script. Keep the session
+in a private file outside the checkout. Store original exports and approvals
+with the company's private records. The script reports counts and differences
+without printing the file contents or session.
+
+```sh
+node scripts/move-nuorder.mjs --kind people --base "$BARROW_ORIGIN" --manifest people.json --session-file "$BARROW_SESSION_FILE"
+node scripts/move-nuorder.mjs --kind people --base "$BARROW_ORIGIN" --manifest people.json --session-file "$BARROW_SESSION_FILE" --apply "$REVIEWED_FINGERPRINT" --reason "Reviewed company mapping, omitted records and buyer policies"
+```
+
+A people manifest references the untouched local files by path. Use
+`"sheet":"Companies"` or `"sheet":"Buyers"` with workbooks.
+
+```json
+{
+  "layout": "brand-admin",
+  "tenant": "firth-and-flax",
+  "effectiveOn": "2026-12-02",
+  "companies": {"path": "companies.csv"},
+  "buyers": {"path": "buyers.csv"},
+  "accounts": {"00001": {"id": "firth-00001", "pierCustomerId": "pier-00001", "email": "buyer-01@example.com"}},
+  "priceLists": {"01": "reviewed-usd-book"},
+  "buyerAccess": {
+    "buyer-01@example.com": {
+      "state": "active",
+      "policy": {"rights": ["purchaser"], "locations": "all", "perOrderLimitCents": 40000, "approvalLimitCents": 0}
+    },
+    "former-buyer@example.com": {"state": "inactive"}
+  }
+}
+```
+
+- The company code and exact buyer email are separate identities. Supply the
+  native and Pier IDs and the account contact email explicitly. A repeated
+  company row contributes its own addresses. `BOTH` contributes a bill-to and
+  a ship-to. Billing and shipping defaults follow the source flags.
+- A named price sheet must map to a reviewed native book in the source
+  currency. The company-format export carries a price sheet reference. Prepare
+  the price values separately from the source price sheet or your ERP. A blank
+  reference preserves any existing native book and reports the missing
+  source defaults. Company terms must be explicitly supported Net days.
+- The Buyer export has no access status or Barrow purchasing policy. Read
+  current access independently in NuORDER, then specify each verified active
+  buyer's exact permissions and spending limits. Unverified or inactive
+  buyers stay in private source custody. An archived company becomes a closed
+  Barrow account. The receipt accounts for repeated rows and addresses outside
+  Barrow's US location model. The receipt counts each supplied buyer-level
+  rep assignment as retained only. Barrow's native rep assignments use company
+  scope. Marketing, credit and unsupported company fields stay in the original source.
+- Review the preview, including exact buyer policies in Move in or the HTTP
+  report, before applying. The owner explicitly approves active memberships
+  with the fingerprint. Barrow enrolls these buyers and their mapped rights
+  in the same transaction as the companies and locations. It creates no
+  invitations, sign-in links or sessions. Buyers use ordinary Barrow sign-in.
+  An existing exact native identity keeps its sign-in. Bring a shared identity
+  provider separately if the company needs single sign-on continuity.
+
+Then use `--kind history` with paths for `products` and `orders` and the same
+history manifest settings documented above. The product and order columns use
+exact export headers. For example, when UPC is present on both files, map
+products `id` and orders `productId` to `UPC`. Set `authority.products` to
+the owner-reviewed mapping from those UPCs to Pier SKUs. The history preview
+uses read-only Pier checks. Apply with that preview's own fingerprint and
+reason. The script uses the same routes as Move in. The JSON API accepts
+inline `{name,csv}` tables or workbook contents as `{name,base64,sheet}`.
+See the committed synthetic fixture and its mappings for an example with
+leading zeroes, same-style sizes, archived rows, duplicate records and links.
+
+Preview both batches on a local copy for rehearsal. In an existing
+installation, take a Barrow restore point before apply. Preserve each
+approved fingerprint and the same files for retries. Resubmitting an applied
+batch of local files returns its original receipt.
+
+## NuORDER mapped company workbooks with invitations
 
 In **Move in**, choose **NuORDER companies and buyers**. Upload a JSON manifest
 with `tenant`, `companies`, `buyers`, `locations`, `accounts`, `reps`,

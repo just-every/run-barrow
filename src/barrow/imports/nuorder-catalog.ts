@@ -11,7 +11,7 @@ export async function planNuorderCatalog(env:Bindings,catalog:NuorderCatalog,err
  const refs=catalog.images.map(({sku,name,slot,image})=>({sku,name,slot,sha256:image.sha256,width:image.width,height:image.height,size:image.size}))
  for (const product of catalog.products) {
   const item=items?.find(item=>item.sku===product.sku)
-  if (items&&(!item||item.archived&&!product.archived)) errors.push(`Mapped SKU ${product.sku} is absent or archived in Pier; correct the source mapping in Pier first`)
+  if (items&&!product.archived&&(!item||item.archived)) errors.push(`Mapped SKU ${product.sku} is absent or archived in Pier; correct the source mapping in Pier first`)
   if (item&&product.upc!==item.barcode) errors.push(`UPC for ${product.sku} differs from Pier; source-owned identifiers must be corrected there first`)
   const image=refs.find(ref=>ref.sku===product.sku&&ref.slot===1),prior=listings.get(product.sku)
   const row:CatalogListing={sku:product.sku,variantKey:product.id,style:product.style,color:product.color,size:product.size,attributes:{season:product.season,upc:product.upc},categories:prior?.categories??[],assortments:prior?.assortments??[],mediaSha256:product.archived?'':image?.sha256??prior?.mediaSha256??'',listing:product.archived?'removed':'listed',sourceItemId:item?.id??'',source:'Pier',revision:''}
@@ -29,7 +29,7 @@ export async function planNuorderCatalog(env:Bindings,catalog:NuorderCatalog,err
  for (const row of listings.values()) if (row.listing==='listed') {if(keys.has(row.variantKey))errors.push(`Variant key ${row.variantKey} already belongs to another SKU`);keys.add(row.variantKey)}
  if(listings.size>20000||Object.keys(variants).length>20000)errors.push('Catalog exceeds the 20,000 variant limit')
  const counts={products:catalog.products.length,archivedProducts:catalog.products.filter(p=>p.archived).length,images:refs.length}
- const report={source:counts,planned:{...counts},images:refs,heldImages:catalog.heldImages.map(({name,image})=>({name,sha256:image.sha256,reason:'No variant matches the filename rule; held privately for a later product import'})),imageRule:catalog.imageRule,missingImages:catalog.missingImages,columns:catalog.columns,skuCheck:items?'Checked read-only in Pier':'Did not run: Pier unavailable'}
+ const report={source:counts,planned:{...counts},images:refs,heldImages:catalog.heldImages.map(({name,image})=>({name,sha256:image.sha256,reason:'No variant matches the filename rule; held privately for a later product import'})),imageRule:catalog.imageRule,missingImages:catalog.missingImages,retainedLinks:catalog.retainedLinks,columns:catalog.columns,skuCheck:items?'Checked read-only in Pier':'Did not run: Pier unavailable'}
  return {report,context,listings:[...listings.values()].sort((a,b)=>a.sku.localeCompare(b.sku)),variants,items,catalog}
 }
 export function nuorderCatalogStatements(db:D1Database,plan:Awaited<ReturnType<typeof planNuorderCatalog>>,by:string,at:string,revision:string) {
