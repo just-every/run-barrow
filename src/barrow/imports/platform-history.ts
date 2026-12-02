@@ -1,3 +1,4 @@
+import { nuorderIdentities } from './nuorder-identities'
 import {planNuorderReceivables} from './nuorder-receivables'
 import {parseNuorder,type NuorderInput} from './nuorder'
 import {planNuorderCatalog,nuorderCatalogStatements} from './nuorder-catalog'
@@ -29,13 +30,31 @@ async function prepare(env:Bindings,actor:Actor,input:SparkInput|WizInput|Nuorde
  const retainedHashes=[...new Set<string>(retained.filter((file:any)=>!file.image.base64).map((file:any)=>file.image.sha256))]
  if(retainedHashes.length){const present=(await db.prepare('SELECT sha256 FROM bw_product_images WHERE sha256 IN (SELECT value FROM json_each(?))').bind(JSON.stringify(retainedHashes)).all<{sha256:string}>()).results;if(present.length!==retainedHashes.length)fail('IMPORT_IMAGES','Retained media bytes are unavailable; restore the complete owner archive before applying.')}
  const source=system==='nuorder'?await parseNuorder(input as NuorderInput,retained):system==='wizcommerce'?await parseWizCommerce(input as WizInput):parseSparkLayer(input as SparkInput)
- const queries={...(system==='nuorder'?{settings:"SELECT key,value_json,revision FROM bw_settings WHERE key IN ('catalog-maintenance','variant-attributes') ORDER BY key"}:{}),accounts:'SELECT id,value_json,revision FROM bw_accounts ORDER BY id',lists:'SELECT * FROM bw_lists ORDER BY id',history:'SELECT * FROM bw_import_history ORDER BY id',links:'SELECT * FROM bw_import_lists ORDER BY system,tenant,source_id',locations:'SELECT * FROM bw_locations ORDER BY id',imports:'SELECT id,system,tenant,source_json FROM bw_platform_imports ORDER BY id'}
+ const queries={...(system==='nuorder'?{settings:"SELECT key,value_json,revision FROM bw_settings WHERE key IN ('catalog-maintenance','variant-attributes') ORDER BY key"}:{}),accounts:'SELECT id,value_json,revision FROM bw_accounts ORDER BY id',lists:'SELECT * FROM bw_lists ORDER BY id',history:'SELECT * FROM bw_import_history ORDER BY id',links:'SELECT * FROM bw_import_lists ORDER BY system,tenant,source_id',locations:'SELECT * FROM bw_locations ORDER BY id',imports:'SELECT id,system,tenant,source_json,scope_json FROM bw_platform_imports ORDER BY id'}
  const native=Object.fromEntries(await Promise.all(Object.entries(queries).map(async([kind,query])=>[kind,await snapshot(db,query)]))) as Record<keyof typeof queries,any[]>
  const errors:string[]=[],activation=source.activation?planWizNative(source.tenant,source.activation,{accounts:native.accounts,locations:native.locations,imports:native.imports},errors):undefined
  const accounts=activation?.accounts??new Map(native.accounts.map(row=>[row.id,row])),catalog=source.catalog?await planNuorderCatalog(env,source.catalog,errors):undefined,scope=[...new Set([...source.documents,...source.lists].map(row=>row.accountId).concat(source.relatedAccounts??[]))].sort()
  const receivables=source.catalog?await planNuorderReceivables(db,source.catalog.receivables,errors):undefined
  const updates=new Map<string,any>()
- for(const id of scope){const row=accounts.get(id);if(!row)errors.push(`Missing mapped account ${id}`);else if(JSON.parse(row.value_json).lifecycle==='closed')errors.push(`Mapped account ${id} is closed; do not restore retired source custody`)}
+ const archivedHistory = new Set<string>()
+ if (system === 'nuorder') {
+  const identities = nuorderIdentities(native.imports)
+  for (const [code,accountId] of Object.entries(input.authority.customers)) {
+   const account = accounts.get(accountId), prior = identities.byAccount.get(accountId)
+   const nativeCode = account && JSON.parse(account.value_json).providerReferences?.nuorder
+   if (identities.conflicts(source.tenant,code,accountId) || nativeCode && nativeCode !== code) {
+    errors.push(`Customer ${code} conflicts with the reviewed source identity of mapped account ${accountId}`)
+   } else if (prior?.archived && !source.catalog?.priceBooks.some(book=>book.accountId===accountId)
+       && !source.lists.some(list=>list.accountId===accountId) && !source.catalog?.receivables.some(row=>row.accountId===accountId)) {
+    archivedHistory.add(accountId)
+   }
+  }
+  if (native.imports.some(row=>['nuorder','nuorder-companies'].includes(row.system) && row.source_json==='{}'
+      && JSON.parse(row.scope_json).some((accountId:string)=>scope.includes(accountId)))) {
+   errors.push('Source custody for a mapped account was erased; do not restore its original records')
+  }
+ }
+ for(const id of scope){const row=accounts.get(id);if(!row)errors.push(`Missing mapped account ${id}`);else if(JSON.parse(row.value_json).lifecycle==='closed' && !archivedHistory.has(id))errors.push(`Mapped account ${id} is closed; do not restore retired source custody`)}
  for(const book of source.catalog?.priceBooks??[]) {
   const account=accounts.get(book.accountId);if(!account)continue
   const value=JSON.parse(account.value_json)
@@ -43,11 +62,11 @@ async function prepare(env:Bindings,actor:Actor,input:SparkInput|WizInput|Nuorde
   value.currency=book.currency;value.prices=book.prices.map(price=>({...price}));updates.set(book.accountId,value)
  }
  for(const doc of source.documents) {
-  const account=accounts.get(doc.accountId);if(!account)continue
+  const account=accounts.get(doc.accountId);if(!account||archivedHistory.has(account.id))continue
   const value=updates.get(account.id)??JSON.parse(account.value_json)
   for(const line of doc.lines) {
    const price=value.prices.find((price:any)=>price.sku===line.sku)
-   if(!price){errors.push(`Account ${account.id} has no mapped price SKU ${line.sku}`);continue}
+   if(!price){if(system!=='nuorder')errors.push(`Account ${account.id} has no mapped price SKU ${line.sku}`);continue}
    for(const key of ['casePack','increment'] as const)if(line[key]!==undefined) {
     const prior=updates.get(account.id)?.prices.find((p:any)=>p.sku===line.sku)?.[key]
     if(prior!==undefined&&prior!==line[key])errors.push(`Conflicting source ${key} for ${line.sku}`)
@@ -58,7 +77,7 @@ async function prepare(env:Bindings,actor:Actor,input:SparkInput|WizInput|Nuorde
  // Product-level pack rules also apply to entitled SKUs absent from order lines.
  // A source product never creates a price or widens an account's assortment.
  for(const accountId of scope)if(source.catalog) {
-  const account=accounts.get(accountId);if(!account)continue
+  const account=accounts.get(accountId);if(!account||archivedHistory.has(account.id))continue
   const value=updates.get(accountId)??JSON.parse(account.value_json)
   for(const product of source.catalog.products) {
    const price=value.prices.find((price:any)=>price.sku===product.sku);if(!price)continue
@@ -120,17 +139,17 @@ export async function applyPlatform(env:Bindings,actor:Actor,input:(SparkInput|W
  if(previous) {
   if (system === 'nuorder') {
    const saved = JSON.parse(previous.source_json)
-   if (previous.system !== system || previous.actor_id !== actor.id || previous.source_json === '{}' || (saved.manifestHash && saved.manifestHash !== hash(manifest))) fail('IMPORT_CHANGED','The approved NuORDER source changed, was retired or belongs to a different owner.')
+   if (previous.system !== system || previous.actor_id !== actor.id || previous.source_json === '{}' || saved.manifestHash !== hash(manifest)) fail('IMPORT_CHANGED','The approved NuORDER source changed, was retired or belongs to a different owner.')
    return {id:previous.id,...JSON.parse(previous.report_json),replayed:true,fingerprint}
   }
   return {replayed:true,fingerprint}
  }
- const {fingerprint:actual,source,native,queries,scope,documents,plannedLists,updates,activation,catalog,receivables,report}=await prepare(env,actor,input,system)
+ const {fingerprint:actual,source,native,queries,scope,documents,plannedLists,updates,activation,catalog,receivables,report}=await prepare(env,actor,manifest,system)
  if(actual!==fingerprint)fail('IMPORT_CHANGED','Source, mappings or native records changed. Preview and approve the new fingerprint.')
  if(report.errors.length)fail('IMPORT_UNRESOLVED','Resolve every reported source and target error before apply.')
  const db=env.DB,id=crypto.randomUUID(),at=new Date().toISOString(),statements:D1PreparedStatement[]=[]
  for(const [kind,query] of Object.entries(queries)) {
-  const rows=native[kind as keyof typeof native],columns=Object.keys(rows[0]??({settings:{key:0,value_json:0,revision:0},accounts:{id:0,value_json:0,revision:0},lists:{id:0,account_id:0,name:0,created_by:0,value_json:0,revision:0},history:{id:0,system:0,tenant:0,source_id:0,document_type:0,account_id:0,value_json:0,content_hash:0,import_id:0},links:{system:0,tenant:0,source_id:0,list_id:0,content_hash:0,account_id:0},locations:{id:0,account_id:0,kind:0,value_json:0,revision:0,is_default:0,archived:0},imports:{id:0,system:0,tenant:0,source_json:0}}[kind as keyof typeof native]))
+  const rows=native[kind as keyof typeof native],columns=Object.keys(rows[0]??({settings:{key:0,value_json:0,revision:0},accounts:{id:0,value_json:0,revision:0},lists:{id:0,account_id:0,name:0,created_by:0,value_json:0,revision:0},history:{id:0,system:0,tenant:0,source_id:0,document_type:0,account_id:0,value_json:0,content_hash:0,import_id:0},links:{system:0,tenant:0,source_id:0,list_id:0,content_hash:0,account_id:0},locations:{id:0,account_id:0,kind:0,value_json:0,revision:0,is_default:0,archived:0},imports:{id:0,system:0,tenant:0,source_json:0,scope_json:0}}[kind as keyof typeof native]))
   statements.push(db.prepare(`INSERT INTO bw_guard(value) SELECT CASE WHEN (SELECT json_group_array(json_array(${columns.join(',')})) FROM (${query}))=? THEN 1 ELSE 0 END`).bind(JSON.stringify(rows.map(row=>columns.map(c=>row[c])))))
  }
  if(receivables)statements.push(...receivables.guards)

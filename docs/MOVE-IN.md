@@ -158,8 +158,9 @@ with formula and unsafe archive refusal inherited from the existing workbook rea
 | casePack, increment | Case Pack, Increment |
 
 `Archived` accepts NuORDER’s `Y` and `N` or the mapped `true` and `false`. Active products must map to existing
-active Pier SKUs; source UPC must match Pier's barcode. Archived product metadata
-is retained as a removed listing, including when Pier no longer has the variant. Pier remains the product and stock authority;
+active Pier SKUs; source UPC must match Pier's barcode. Archived, disabled and cancelled variants stay unavailable for new orders.
+Their order lines remain in history even if the SKU is absent from today's book.
+The catalog retains the removed listing when Pier no longer has the variant. Pier remains the product and stock authority;
 this importer creates neither stock nor Pier items. Style, color, size, UPC and
 season remain in the retained source and catalog metadata. Case packs and
 increments feed the existing account quantity rules for entitled SKUs, including
@@ -309,14 +310,18 @@ A people manifest references the untouched local files by path. Use
 ```
 
 - The company code and exact buyer email are separate identities. Supply the
-  native and Pier IDs and the account contact email explicitly. A repeated
-  company row contributes its own addresses. `BOTH` contributes a bill-to and
+  native and Pier IDs and the account contact email explicitly. Both import doors check the company file’s reviewed account mapping. A repeated
+  company row contributes its own addresses. A blank address type or `BOTH` contributes a bill-to and
   a ship-to. Billing and shipping defaults follow the source flags.
 - A named price sheet must map to a reviewed native book in the source
   currency. The company-format export carries a price sheet reference. Prepare
   the price values separately from the source price sheet or your ERP. A blank
-  reference preserves any existing native book and reports the missing
-  source defaults. Company terms must be explicitly supported Net days.
+  reference preserves an existing book only in its original currency. Nonzero
+  default discounts and surcharges block activation because the referenced book
+  alone cannot establish the customer's effective prices. The receipt gives
+  cent totals above JavaScript's safe integer range as exact decimal strings.
+  Terms accept numeric Net days, including NuORDER's `NET30`. Other terms
+  require separate review.
 - The Buyer export has no access status or Barrow purchasing policy. Read
   current access independently in NuORDER, then specify each verified active
   buyer's exact permissions and spending limits. Unverified or inactive
@@ -329,7 +334,7 @@ A people manifest references the untouched local files by path. Use
   report, before applying. The owner explicitly approves active memberships
   with the fingerprint. Barrow enrolls these buyers and their mapped rights
   in the same transaction as the companies and locations. It creates no
-  invitations, sign-in links or sessions. Buyers use ordinary Barrow sign-in.
+  invitations, sign-in links or sessions. An inactive or unverified source buyer with current access to the same native account blocks the batch for owner review. Buyers use ordinary Barrow sign-in.
   An existing exact native identity keeps its sign-in. Bring a shared identity
   provider separately if the company needs single sign-on continuity.
 
@@ -347,7 +352,10 @@ leading zeroes, same-style sizes, archived rows, duplicate records and links.
 Preview both batches on a local copy for rehearsal. In an existing
 installation, take a Barrow restore point before apply. Preserve each
 approved fingerprint and the same files for retries. Resubmitting an applied
-batch of local files returns its original receipt.
+batch of local files returns its original receipt. History receipts created
+before file fingerprints were stored require a fresh preview. The original
+order prices and quantities stay attached to an archived source company without
+reopening the account or adding a SKU to its current price book.
 
 ## NuORDER mapped company workbooks with invitations
 

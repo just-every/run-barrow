@@ -1,3 +1,4 @@
+import { nuorderIdentities } from './nuorder-identities'
 import type { Bindings } from '../../auth.server'
 import { audit, commit } from '../access'
 import { companyCommand, companyInvitationCollision } from '../company-members'
@@ -29,6 +30,7 @@ async function prepare(env:Bindings,actor:Actor,input:CompanyInput) {
  if(prior.some(row=>row.source_json==='{}'))errors.push('Source custody was erased; this tenant cannot reactivate retired identities')
  const histories=prior.filter(row=>row.source_json!=='{}').map(row=>JSON.parse(row.source_json)),plannedCompanies:any[]=[],plannedPlaces:any[]=[],plannedReps:any[]=[]
  const raw = 'layout' in source
+ const identities = nuorderIdentities(native.imports)
  const accountMap=new Map(native.accounts.map(row=>[row.id,row]))
  const buyersByEmail = new Map(native.people.map(row => [row.email, row]))
  const noncanonicalEmails = new Set(native.people.filter(row => row.email !== companyEmail(row.email)).map(row => companyEmail(row.email)))
@@ -46,16 +48,22 @@ async function prepare(env:Bindings,actor:Actor,input:CompanyInput) {
   const previous=histories.flatMap(row=>row.companies??[]).find(row=>row.code===company.code)
   if(previous&&hash(previous)!==hash(company))errors.push(`Customer ${company.code} changed after import; preserve native identity and review changes through Accounts`)
   const existing=accountMap.get(company.accountId),current=existing?JSON.parse(existing.value_json):undefined
-  const book=native.accounts.find(row=>row.id===input.priceLists?.[company.priceList]),bookValue=book?JSON.parse(book.value_json):undefined
+  const book=company.priceList ? native.accounts.find(row=>row.id===input.priceLists?.[company.priceList]) : undefined,bookValue=book?JSON.parse(book.value_json):undefined
   const rep=native.people.find(row=>row.id===input.reps?.[company.rep]),grant=rep&&native.staff.find(row=>row.user_id===rep.id)
   if(!raw&&(!rep||rep.role!=='member'||rep.status!=='active'||!grant||grant.state!=='active'||grant.native_version!==rep.version||JSON.parse(grant.policy_json).role!=='rep'))errors.push(`Rep ${company.rep} is not an active native rep`)
   if(bookValue?.priceRevisions?.length)errors.push(`Price list ${company.priceList} has dated revisions; select an explicitly reviewed current book without a schedule`)
-  if(!previous&&current&&(current.priceRevisions?.length||current.prices.some((price:any)=>price.units?.length||price.pricing)))errors.push(`Customer ${company.code} has native dated pricing or configured selling rules; resolve the book through Accounts before replacing it`)
+  if(!previous&&current&&(!raw||company.priceList)&&(current.priceRevisions?.length||current.prices.some((price:any)=>price.units?.length||price.pricing)))errors.push(`Customer ${company.code} has native dated pricing or configured selling rules; resolve the book through Accounts before replacing it`)
   if((!raw||company.priceList)&&(!bookValue||bookValue.lifecycle==='closed'||(bookValue.currency??'USD')!==company.currency))errors.push(`Price list ${company.priceList} has no active native book in ${company.currency}`)
   if(current&&(current.email!==company.email||current.pierCustomerId!==company.pierCustomerId))errors.push(`Customer ${company.code} cannot reassign an existing email or Pier identity`)
   if(current?.lifecycle==='closed'&&(!raw||!('archived' in company)||!company.archived))errors.push(`Customer ${company.code} is closed; do not reactivate its source`)
   if(native.accounts.some(row=>row.id!==company.accountId&&JSON.parse(row.value_json).email===company.email))errors.push(`Company ${company.code} email belongs to another account`)
   if (raw) {
+   if (identities.conflicts(source.tenant,company.code,company.accountId) || current?.providerReferences?.nuorder && current.providerReferences.nuorder!==company.code) {
+    errors.push(`Customer ${company.code} conflicts with the reviewed source identity of this account`)
+   }
+   if (!company.priceList && current && (current.currency ?? 'USD') !== company.currency) {
+    errors.push(`Customer ${company.code} cannot preserve its native book in a different currency without an explicitly mapped price sheet`)
+   }
    if (continuityCollision(company.email, company.accountId)) errors.push(`Company ${company.code} contact conflicts with a native identity`)
    if (!previous && current && 'archived' in company && company.archived && current.lifecycle !== 'closed') errors.push(`Company ${company.code} is archived at source and active in Barrow; review closure in Accounts`)
   } else {
@@ -92,7 +100,7 @@ async function prepare(env:Bindings,actor:Actor,input:CompanyInput) {
   const key=hash([system,source.tenant,company.code,buyer.email])
   if (raw && 'row' in buyer) {
    if (buyer.state !== 'active') {
-    if (native.members.some(row => row.id === `nuorder:${key}` && row.state === 'active')) errors.push(`Buyer row ${buyer.row} has active native access; reconcile the changed source status in Accounts`)
+    if (native.members.some(row => row.email_key === buyer.email && row.account_id === company.accountId && row.state === 'active')) errors.push(`Buyer row ${buyer.row} has active native access; reconcile the changed source status in Accounts`)
     buyers.push({...buyer,accountId:company.accountId,key,status:'retained only'})
     continue
    }
@@ -136,8 +144,17 @@ async function prepare(env:Bindings,actor:Actor,input:CompanyInput) {
   const carried = planned[key]
   if(carried===undefined||counts[key]!==carried+omitted)errors.push(`Source ${key} count ${counts[key]} differs from planned ${planned[key]} plus ${omitted} reported exclusions; resolve the difference before apply`)
  }
- const totals=(values:Array<{currency:string;value:any}>)=>[...new Set(values.map(row=>row.currency))].sort().map(currency=>{const rows=values.filter(row=>row.currency===currency);return {currency,companies:rows.length,priceRows:rows.reduce((sum,row)=>sum+row.value.prices.length,0),unitCents:rows.reduce((sum,row)=>sum+row.value.prices.reduce((n:number,p:any)=>n+p.unitCents,0),0),minimumCents:rows.reduce((sum,row)=>sum+row.value.minimumCents,0)}})
- const sourceTotals=totals(source.companies.flatMap(company=>{const row=native.accounts.find(row=>row.id===input.priceLists?.[company.priceList]);return row?[{currency:company.currency,value:JSON.parse(row.value_json)}]:[]})),plannedTotals=totals(plannedCompanies.filter(company=>company.priceList).map(company=>({currency:company.value.currency??'USD',value:company.value})))
+ // Keep the usual numeric receipt until the exact aggregate needs more than 53 bits.
+ const exactCents = (sum:bigint) => sum <= BigInt(Number.MAX_SAFE_INTEGER) ? Number(sum) : sum.toString()
+ const totals=(values:Array<{currency:string;value:ReturnType<typeof validateAccountValue>}>)=>
+  [...new Set(values.map(row=>row.currency))].sort().map(currency=>{
+   const rows=values.filter(row=>row.currency===currency)
+   const prices=rows.flatMap(row=>row.value.prices)
+   return {currency,companies:rows.length,priceRows:prices.length,
+    unitCents:exactCents(prices.reduce((sum,price)=>sum+BigInt(price.unitCents),0n)),
+    minimumCents:exactCents(rows.reduce((sum,row)=>sum+BigInt(row.value.minimumCents),0n))}
+  })
+ const sourceTotals=totals(source.companies.flatMap(company=>{const row=company.priceList && native.accounts.find(row=>row.id===input.priceLists?.[company.priceList]);return row?[{currency:company.currency,value:JSON.parse(row.value_json)}]:[]})),plannedTotals=totals(plannedCompanies.filter(company=>company.priceList).map(company=>({currency:company.value.currency??'USD',value:company.value})))
  const missing=['Equivalent NuORDER API reads and credit-status activation remain unimplemented; supplied credit fields are retained only','No financial balances or orders supplied; totals compare reviewed referenced current books, never receivables',...(raw?['Company-level rep, catalog and default prices without a named price sheet require a reviewed native assignment. Buyer rep fields are retained only.']:[]),...source.companies.flatMap(company=>['bill-to','ship-to'].filter(kind=>!source.locations.some(place=>place.code===company.code&&place.kind===kind)).map(kind=>`Customer ${company.code} supplies no ${kind} location`))]
  const report={...(raw?{layout:source.layout,companyRows:'companyRows' in source?source.companyRows:0,omissions}:{}),source:counts,planned,totals:sourceTotals,plannedTotals,matches:!errors.length&&hash(sourceTotals)===hash(plannedTotals),errors,rejectedFields:source.rejectedFields,missing,companies:plannedCompanies.map(({value,...company})=>({...company,termsDays:value.termsDays,currency:value.currency,prices:value.prices,catalogs:value.catalogs??[]})),locations:plannedPlaces,buyers,label:raw?'Owner-reviewed Brand Admin export. Only buyers with reviewed active access become members. Applying sends no invitations or mail.':'Owner-reviewed companies, locations, rep assignments and referenced current books. Apply also requests exactly the listed zero-limit purchaser invitations; no active membership, order or payment is imported.'}
  const fingerprint=hash({input,source,native,report})

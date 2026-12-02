@@ -14,9 +14,9 @@ export type NuorderInput = {
  receivables?:{file:Table;mappings:Record<string,string>;dispositions?:Record<string,string>}
  priceBooks?:Array<{customerId:string;file:Table}>
 }
-export type NuorderProduct = {id:string;sku:string;style:string;color:string;size:string;upc:string;season:string;archived:boolean;casePack?:number;increment?:number;original:Record<string,string>}
+export type NuorderProduct = {id:string;sku:string;style:string;color:string;size:string;upc:string;season:string;archived:boolean;disabled?:boolean;cancelled?:boolean;casePack?:number;increment?:number;original:Record<string,string>}
 export type NuorderCatalog = {products:NuorderProduct[];receivables:SourceReceivable[];priceBooks:Array<{accountId:string;currency:'USD'|'CAD';prices:Array<{sku:string;unitCents:number;minQty:number}>}>;images:Array<HeldNuorderImage&{sku:string;slot:number}>;heldImages:HeldNuorderImage[];imageRule:string;missingImages:Array<{style:string;name:string;reason:string}>;retainedLinks:Array<{entity:'product'|'order';sourceId:string;row:number;column:string;reason:string}>;columns:{products:string[];orders:string[]}}
-const productColumns = {id:'Product ID',style:'Style Number',color:'Color',size:'Size',upc:'UPC',season:'Season',archived:'Archived',casePack:'Case Pack',increment:'Increment',externalLink:'External Link'}
+const productColumns = {id:'Product ID',style:'Style Number',color:'Color',size:'Size',upc:'UPC',season:'Season',archived:'Archived',disabled:'DISABLED',cancelled:'CANCELLED',casePack:'Case Pack',increment:'Increment',externalLink:'External Link'}
 const orderColumns = {type:'Type',id:'Order Number',customerId:'Company Code',currency:'Currency',total:'Order Total',shipping:'Shipping',status:'Status',date:'Order Date',productId:'Product ID',quantity:'Quantity',unitPrice:'Wholesale Price',openQuantity:'Open Quantity',po:'Customer PO',shipStart:'Ship Start',shipEnd:'Ship End',attachment:'Attachment'}
 async function table(file:Table) {
  if (!file || typeof file !== 'object') fail('IMPORT_SOURCE','Supply product and order exports.',400)
@@ -45,9 +45,15 @@ function sourceDate(value: string, label: string, timestamps = false) {
 }
 
 export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]):Promise<PlatformSource> {
+ const fields = ['tenant','products','orders','authority','scope','lists','images','imageRule','imageHosts','retrieveImages','receivables','priceBooks']
+ if (!input || typeof input !== 'object' || Array.isArray(input) || Object.keys(input).some(key=>!fields.includes(key))) {
+  fail('IMPORT_SOURCE','Unexpected NuORDER manifest field. Supply only the documented product, order, list, image, receivable and price-book inputs.',400)
+ }
  const [productRows,orderRows]=await Promise.all([table(input?.products),table(input?.orders)])
  if (!productRows.length||!orderRows.length) fail('IMPORT_EMPTY','Supply nonempty product and order exports.',400)
- const pc=mapping(productColumns,input.products,productRows),oc=mapping(orderColumns,input.orders,orderRows)
+ // NuORDER's published workbook includes a trailing space on CANCELLED.
+ const defaults = Object.hasOwn(productRows[0].fields,'CANCELLED ') ? {...productColumns,cancelled:'CANCELLED '} : productColumns
+ const pc=mapping(defaults,input.products,productRows),oc=mapping(orderColumns,input.orders,orderRows)
  const resolve=(map:Record<string,string>|undefined,id:string)=>map&&Object.hasOwn(map,id)?text(map[id],'Mapped SKU',100):fail('IMPORT_MAPPING',`Unmapped product ${id}.`,400)
  const seen=new Set<string>(),skus=new Set<string>(),rejectedFields:string[]=[]
  const retainedLinks: NuorderCatalog['retainedLinks'] = [], seenLinks = new Set<string>()
@@ -66,6 +72,11 @@ export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]
   const archived=get('archived').trim().toLowerCase()
   if (!['true','false','y','n'].includes(archived)) fail('IMPORT_FIELD',`Product row ${row}: Archived must be Y, N, true or false.`,400)
   const product:NuorderProduct={id,sku,style:get('style',true),color:get('color',true),size:get('size',true),upc:get('upc'),season:get('season'),archived:archived==='true'||archived==='y',original:fields}
+  for (const key of ['disabled','cancelled'] as const) {
+   const value = get(key).trim().toUpperCase()
+   if (value && !['Y','N','TRUE','FALSE'].includes(value)) fail('IMPORT_FIELD',`Product row ${row}: invalid ${pc[key]} marker.`,400)
+   if (value === 'Y' || value === 'TRUE') product[key] = true
+  }
   for (const key of ['casePack','increment'] as const) if (get(key)) product[key]=sourceQuantity(get(key),key)
   return product
  })
@@ -97,7 +108,7 @@ export async function parseNuorder(input:NuorderInput,held:HeldNuorderImage[]=[]
   if(currencies.size!==1||!['USD','CAD'].includes(currency))fail('IMPORT_PRICES','Each current price book needs one explicit USD or CAD currency.',400)
   const prices=rows.map(({fields})=>{
    const product=products.find(product=>product.id===fields[columns.productId])
-   if(!product||product.archived)fail('IMPORT_PRICES','Current books must map to supplied active products.',400)
+   if(!product||product.archived||product.cancelled||product.disabled)fail('IMPORT_PRICES','Current books must map to supplied active products.',400)
    return {sku:product.sku,unitCents:sourceMoney(fields[columns.unitPrice],'Current wholesale price'),minQty:sourceQuantity(fields[columns.minQty],'Minimum quantity')}
   })
   if(new Set(prices.map(price=>price.sku)).size!==prices.length)fail('IMPORT_PRICES','Resolve repeated mapped products in the current price book.',400)

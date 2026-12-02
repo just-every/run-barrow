@@ -34,6 +34,7 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
  if (!workbook.rows.length) issue(1, 'sku', 'EMPTY', 'Supply at least one catalog row.')
  if (!source) issue(0, 'sku', 'SOURCE_UNAVAILABLE', 'The SKU check did not run: Pier is unavailable. Apply is blocked.', undefined, sourceRoute)
  const items = new Map((source ?? []).map(item => [item.sku, item]))
+ const priorListings = new Map(context.store.listings.map(row=>[row.sku,row]))
  const media = new Set(context.media.map(image => image.sha256))
  const planned: CatalogListing[] = [], skus = new Set<string>(), keys = new Map<string, number>(), barcodes = new Map<string, number>()
  for (const { row, values } of workbook.rows) {
@@ -48,7 +49,9 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
   if (!['listed', 'removed'].includes(listing)) issue(row, 'listing', 'INVALID_LISTING', 'listing must be listed or removed; omitted rows are never deleted.', sku)
   if (skus.has(sku)) issue(row, 'sku', 'DUPLICATE_VARIANT', 'This SKU appears more than once in the workbook.', sku)
   skus.add(sku)
-  if (source && (!item || item.archived && listing !== 'removed')) issue(row, 'sku', 'SOURCE_OWNED', 'SKU must identify an existing active Pier item. Create, rename or reactivate it in Pier first.', sku, sourceRoute)
+  const prior = priorListings.get(sku)
+  const retainedRemoval = listing === 'removed' && prior?.listing === 'removed' && !prior.sourceItemId
+  if (source && (!item && !retainedRemoval || item?.archived && listing !== 'removed')) issue(row, 'sku', 'SOURCE_OWNED', 'SKU must identify an existing active Pier item. Create, rename or reactivate it in Pier first.', sku, sourceRoute)
   const sourceFields: Record<string, string> = { sourceSku: item?.sku ?? '', itemId: item?.id ?? '', name: item?.name ?? '', barcode: item?.barcode ?? '' }
   for (const [field, actual] of Object.entries(sourceFields)) if (values[field] && values[field] !== actual) issue(row, field, 'SOURCE_OWNED', `${field} is owned by Pier; make this change in Pier and export again.`, sku, sourceRoute)
   if (values.stock) issue(row, 'stock', 'SOURCE_OWNED', 'Stock is owned by Pier. Use its stock workflow; catalog imports cannot change quantities.', sku, sourceRoute)
@@ -77,7 +80,7 @@ export async function buildCatalogMaintenance(env: Bindings, input: CatalogInput
   if (listing === 'removed' && mediaSha256) issue(row, 'mediaSha256', 'REMOVED_MEDIA', 'Clear mediaSha256 on an explicitly removed listing; retained order images stay unchanged.', sku)
   if (mediaSha256 && (!/^[a-f0-9]{64}$/.test(mediaSha256) || !media.has(mediaSha256))) issue(row, 'mediaSha256', 'BROKEN_MEDIA', 'Media reference must name an existing sanitized JPEG SHA-256 in this installation. External URLs are not fetched.', sku)
   if (listing === 'listed' && (!style || !color || !size)) issue(row, 'style', 'INVALID_ATTRIBUTES', 'Listed rows require style, color and size before assigning product media.', sku)
-  const mediaSlots=context.store.listings.find(prior=>prior.sku===sku)?.mediaSlots
+  const mediaSlots=prior?.mediaSlots
   planned.push({ sku, variantKey, style, color, size, attributes, categories: list('categories'), assortments: list('assortments'), mediaSha256: listing === 'removed' ? '' : mediaSha256, ...(mediaSlots?{mediaSlots}:{}), listing: listing === 'removed' ? 'removed' : 'listed', sourceItemId: item?.id ?? '', source: 'Pier', revision: '' })
  }
  const merged = new Map(context.store.listings.map(listing => [listing.sku, listing]))

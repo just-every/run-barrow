@@ -6,7 +6,10 @@ const routes = { people: '/api/barrow/imports/nuorder-companies', history: '/api
 const tables = { people: ['companies', 'buyers'], history: ['products', 'orders'] }
 
 export async function readNuorderManifest(kind, file) {
- const settings = JSON.parse(await readFile(file, 'utf8'))
+ const contents = await readFile(file,'utf8')
+ let settings
+ try { settings = JSON.parse(contents) }
+ catch { throw new Error('The NuORDER manifest must be valid JSON.') }
  for (const field of tables[kind]) {
   const {path, sheet, columns} = settings[field]
   const content = await readFile(resolve(dirname(file),path))
@@ -27,7 +30,10 @@ export async function submitNuorder(kind, input, {origin, session, fingerprint, 
   body:JSON.stringify(fingerprint ? {...input,fingerprint,reason,...(kind==='people' ? {approveActiveMemberships:true} : {})} : input),
  })
  const report = await response.json()
- if (!response.ok) throw new Error(`Barrow ${kind} ${stage} returned HTTP ${response.status} ${report.error?.code ?? ''}. Review the source and native state in Move in.`)
+ if (!response.ok) {
+  const message = report.error?.message ?? 'Review the source and native state in Move in.'
+  throw new Error(`Barrow ${kind} ${stage} returned HTTP ${response.status} ${report.error?.code ?? ''}. ${message}`)
+ }
  return report
 }
 
@@ -56,7 +62,7 @@ async function main() {
  console.log(JSON.stringify({
   kind, stage:apply?'apply':'preview', elapsedMs:Math.round(performance.now()-started),
   id,fingerprint,replayed,matches,companyRows,source,planned,totals,omissions,errors,missing,rejectedFields,
-  ...(catalog ? {catalog:{source:catalog.source,planned:catalog.planned,heldImages:catalog.heldImages,missingImages:catalog.missingImages,retainedLinks:catalog.retainedLinks}} : {}),
+  ...(catalog ? {catalog:{source:catalog.source,planned:catalog.planned,heldImages:catalog.heldImages,missingImages:catalog.missingImages,retainedLinks:catalog.retainedLinks,unavailableProducts:catalog.unavailableProducts}} : {}),
  }, null, 2))
  if (matches === false) process.exitCode = 1
 }

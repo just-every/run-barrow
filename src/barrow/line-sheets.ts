@@ -34,10 +34,9 @@ export async function storedSheet(env:Bindings,actor:Actor,id:string,includeRevo
 }
 /** Live availability is always Pier's; the recipient's published book and assortment stay immutable. */
 async function offered(env:Bindings,actor:Actor,sheet:Sheet) {
- const selected=(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,sheet.accountId),sheet.buyingProfile?.id)).selected,live=await catalogue(env,selected),catalog=await catalogStore(env.DB)
- const removed=new Set(catalog.listings.filter(row=>row.listing==='removed').map(row=>row.sku))
+ const selected=(await resolveBuyingProfile(env.DB,actor,await account(env.DB,actor,sheet.accountId),sheet.buyingProfile?.id)).selected,live=await catalogue(env,selected)
  const items=sheet.items.map(item=>{
-  const current=live.items.find(row=>row.sku===item.sku&&!removed.has(row.sku))
+  const current=live.items.find(row=>row.sku===item.sku)
   return {...item,eligible:Boolean(current),available:current?.available??'0',warehouses:current?.warehouses??[],incoming:current?.incoming??[]}
  })
  return {selected,catalogue:{...live,items,currency:sheet.currency}}

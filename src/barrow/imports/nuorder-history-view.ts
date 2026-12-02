@@ -11,7 +11,7 @@ export async function readNuorderOrders(db: D1Database, actor: Actor, query: URL
  const accountId = query.get('accountId')
  const rows = (await db.prepare(`SELECT id,value_json FROM bw_import_history
   WHERE system='nuorder' AND document_type='order'${scope.sql}${accountId ? ' AND account_id=?' : ''}
-  ORDER BY json_extract(value_json,'$.date') DESC,source_id DESC,id DESC LIMIT ? OFFSET ?`)
+  ORDER BY julianday(json_extract(value_json,'$.date')) DESC,source_id DESC,id DESC LIMIT ? OFFSET ?`)
   .bind(...scope.values,...(accountId ? [accountId] : []),pageSize+1,(page-1)*pageSize).all<{id:string;value_json:string}>()).results
  const orders = rows.slice(0,pageSize).map(row => {
   const {id,accountId,currency,totalCents,shippingCents,status,date,sourceFacts,lines} = JSON.parse(row.value_json) as HistoryDocument

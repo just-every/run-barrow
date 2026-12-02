@@ -1,3 +1,4 @@
+import { catalogStore } from './catalog-maintenance-model'
 import { effectiveBook } from './currency'
 import { observePierConfiguration } from './connection-security'
 import { demoEffect } from '../modules/demo/index.mjs'
@@ -44,7 +45,8 @@ export async function catalogue(env: Bindings,account: Account) {
  if(!state.parties.some((p:any)=>p.id===account.value.pierCustomerId && p.kind==='customer')) fail('PIER_CUSTOMER','Map this account to an existing Pier customer.',409)
  const bins=new Map<string,string>(state.locations.filter((l:any)=>l.kind==='bin').map((l:any)=>[l.id,typeof l.warehouse==='string'&&l.warehouse?l.warehouse:'Unnamed warehouse']))
  const allowed=account.value.warehouses?.length?new Set(account.value.warehouses):undefined
- const unconfirmed=await unconfirmedReleases(env,state)
+ const [unconfirmed,catalog]=await Promise.all([unconfirmedReleases(env,state),catalogStore(env.DB)])
+ const removed=new Set(catalog.listings.filter(row=>row.listing==='removed').map(row=>row.sku))
  const activeItems=new Map<string,any>(state.items.filter((item:any)=>!item.archived).map((item:any)=>[item.sku,item]))
  const stockByItem=new Map<string,Map<string,bigint>>()
  for(const position of state.positions) if(position.status==='sellable'&&bins.has(position.locationId)) {
@@ -53,7 +55,7 @@ export async function catalogue(env: Bindings,account: Account) {
  }
  const items=account.value.prices.flatMap(price=>{
   const item=activeItems.get(price.sku)
-  if(!item) return []
+  if(!item||removed.has(price.sku)) return []
   const byWarehouse=stockByItem.get(item.id)??new Map<string,bigint>()
   const sellable=[...byWarehouse].filter(([name])=>!allowed||allowed.has(name)).reduce((n,[,quantity])=>n+quantity,0n)
   const held=unconfirmed.get(item.id)??0n,available=sellable>held?sellable-held:0n

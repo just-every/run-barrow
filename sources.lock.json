@@ -247,7 +247,7 @@
       "executable": false
     },
     "docs/MOVE-IN.md": {
-      "sha256": "2671a95efb22837439607e6471d5bf94cad030420e3ac8977cfe5a5439919a3d",
+      "sha256": "1185309847e00af3459cdd25247aa43259e2432b8a27f7533d46255817cf38f3",
       "executable": false
     },
     "docs/ORDER-CONFIRMATIONS.md": {
@@ -1759,7 +1759,7 @@
       "executable": false
     },
     "scripts/move-nuorder.mjs": {
-      "sha256": "876aa0fdccca4fcb15e2baeb509ca8218f22b0965cd70d8dfdc07fad600c7eca",
+      "sha256": "65a679e3025195a0f606102fea4e6e1530a6a5a988bfcee9734b1483e70596b7",
       "executable": false
     },
     "scripts/operations-config.mjs": {
@@ -2055,7 +2055,7 @@
       "executable": false
     },
     "src/barrow/catalog-maintenance-preview.ts": {
-      "sha256": "9c5b0842eff2063b7fc987c4dddd3924c6842c9ad00d14c1020c6581076039bf",
+      "sha256": "ba41cfe4a99d893c232a267359a951dc04ae63142e3abc7d5740d5cd2b3d0886",
       "executable": false
     },
     "src/barrow/catalog-maintenance-workbook.ts": {
@@ -2355,11 +2355,11 @@
       "executable": false
     },
     "src/barrow/imports/nuorder-brand-admin.ts": {
-      "sha256": "8138916da0610a7baf6fca7ed754c449d7971728d9446768de48436da925b7bf",
+      "sha256": "e02ad0a8c2ef220b3289c4a1dde1de04c5f2bf9c2afd89b73badb64281147c4e",
       "executable": false
     },
     "src/barrow/imports/nuorder-catalog.ts": {
-      "sha256": "e04becd7e9bde3e200dde4cc85f36197835539ce37d19f862ac814a0cb5ffde4",
+      "sha256": "4d27659cf393c9eacdd77416674b861b3f55f6e8870ebeb5ebb8cec5ab8c505e",
       "executable": false
     },
     "src/barrow/imports/nuorder-companies.ts": {
@@ -2367,15 +2367,19 @@
       "executable": false
     },
     "src/barrow/imports/nuorder-company-targets.ts": {
-      "sha256": "1ebfeabdc295b6e0bb573cdea18d88f864e7038ec1aded18af7925ffa4315402",
+      "sha256": "975f8753371ec97873aec94e20e6cf73193a68f5ae2f9c8bfac61a76247c7d28",
       "executable": false
     },
     "src/barrow/imports/nuorder-history-view.ts": {
-      "sha256": "5c88b549377063f6f80f2615a5d49637d392af7ee272ad546eeaa08b524f7d7b",
+      "sha256": "2637fc1dd0b79192bc75ba51df8deb73dbe31660057a3339b0a24c475c21e68d",
       "executable": false
     },
     "src/barrow/imports/nuorder-https.ts": {
       "sha256": "7d560e681153c6f34eef1319761665f023eb027ffd5f2fb1c8a616eb2e610ef3",
+      "executable": false
+    },
+    "src/barrow/imports/nuorder-identities.ts": {
+      "sha256": "194543823a30d138b46a20b53dae1f2fe30d6fa6d50010a60ae808aa44422a2f",
       "executable": false
     },
     "src/barrow/imports/nuorder-media.ts": {
@@ -2391,7 +2395,7 @@
       "executable": false
     },
     "src/barrow/imports/nuorder.ts": {
-      "sha256": "fadaf49b96c9ea28b0f6ab57942e4e7b080bbf1a2482484f555ce1c667471961",
+      "sha256": "62580889df3cad7ee686c17b184b6530e0dd535deb42dfe5094f4be9940aa7a4",
       "executable": false
     },
     "src/barrow/imports/platform-csv.ts": {
@@ -2399,7 +2403,7 @@
       "executable": false
     },
     "src/barrow/imports/platform-history.ts": {
-      "sha256": "583847a78d880e313729c5b309f6857b0d79be83354e086cd006c207cae2fde9",
+      "sha256": "f600f0f846ae78cc4ca3ea86748ee149751e8b68883f1ab5e3394e7521a39e12",
       "executable": false
     },
     "src/barrow/imports/reconcile.ts": {
@@ -2471,7 +2475,7 @@
       "executable": false
     },
     "src/barrow/line-sheets.ts": {
-      "sha256": "6b7a6b8ee40f8c8155c220b474f6f952fff7741b6f9adc1c2b41e049d6a9d82e",
+      "sha256": "baefca4e401a10ae41b4c344d06dafe1cc0f99f9c40cc2a663de0c0b3f9a1bdd",
       "executable": false
     },
     "src/barrow/lists.ts": {
@@ -2519,7 +2523,7 @@
       "executable": false
     },
     "src/barrow/pier.ts": {
-      "sha256": "8b7440305e9a3654e1a072d949a6602d297f6951199e70508f2135f134b12df7",
+      "sha256": "feb29538240b64c7e777bde21ec26d8e76562df56a2595e17a2fbb38606dd8e4",
       "executable": false
     },
     "src/barrow/portability-policy.d.mts": {
@@ -6143,7 +6147,7 @@
       "executable": false
     },
     "tests/api/move-nuorder-brand-admin.test.mjs": {
-      "sha256": "d2b60b302f3bd9bd480408224f170488fdbcd5440460e4ebbd4462f71b6e1799",
+      "sha256": "22e4f77c003c930d2f05e7f5542625667bedf69088bddc3aed50d059dd377088",
       "executable": false
     },
     "tests/api/move-nuorder-companies.test.mjs": {

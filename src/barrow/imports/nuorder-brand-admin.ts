@@ -23,7 +23,7 @@ export function sourceEmail(value: unknown) {
  return email
 }
 export function sourceTerms(value: string) {
- const terms = /^(?:Net )?(\d{1,3})$/i.exec(value)
+ const terms = /^(?:Net ?)?(\d{1,3})$/i.exec(value)
  if (!terms || Number(terms[1]) > 365) fail('IMPORT_TERMS', 'Payment Terms must name Net 0 through Net 365; credit status is retained only.', 400)
  return Number(terms[1])
 }
@@ -62,6 +62,12 @@ export async function parseBrandAdmin(input: BrandAdminInput & { companies: Nuor
  function company(f: Record<string, string>, row: number, code: string) {
   const target = Object.hasOwn(input.accounts ?? {}, code) ? input.accounts[code] : undefined
   if (!target) errors.push(`Customer ${code} needs an explicit account, contact email and Pier customer mapping`)
+  for (const field of ['DEFAULT DISCOUNT','SURCHARGE']) {
+   const adjustment = value(f,field)
+   if (adjustment && !/^0+(?:\.0+)?%?$/.test(adjustment)) {
+    errors.push(`Customer ${code} has a source ${field} that changes prices. This import cannot activate those adjusted prices.`)
+   }
+  }
   const active = value(f, 'ACTIVE').toUpperCase()
   if (active !== 'Y' && active !== 'N') fail('IMPORT_FIELD', `Company row ${row} ACTIVE must be Y or N.`, 400)
   return {
@@ -93,7 +99,7 @@ export async function parseBrandAdmin(input: BrandAdminInput & { companies: Nuor
    companyFacts.set(code, facts)
   } else if (companyFacts.get(code) !== facts) errors.push(`Company row ${row} changes company fields for ${code}`)
   if (![...addressColumns, 'ADDRESS PHONE'].some(key => value(fields, key))) continue
-  const type = value(fields, 'ADDRESS TYPE').toUpperCase()
+  const type = value(fields, 'ADDRESS TYPE').toUpperCase() || 'BOTH'
   const kinds = ({ BOTH: ['bill-to', 'ship-to'], BILLING: ['bill-to'], SHIPPING: ['ship-to'] } as const)[type as 'BOTH' | 'BILLING' | 'SHIPPING']
   if (!Array.isArray(kinds)) {
    omissions.push({ entity: 'locations', row, sourceId: code, reason: 'Unrecognized address type; retain the source row' })
