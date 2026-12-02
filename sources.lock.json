@@ -6215,7 +6215,7 @@
       "executable": false
     },
     "tests/api/application-followup.test.mjs": {
-      "sha256": "11d787e69ca3a58a58ce18ba0f7a77842d495da36da9c56cbfdea24859792290",
+      "sha256": "8b881e40b5b46724320f0d7a79ab1f252fed73b2e65fb784e2152680a4c45f0b",
       "executable": false
     },
     "tests/api/audit.test.mjs": {
@@ -6742,10 +6742,6 @@
       "sha256": "bf138ceb349be0fceebc8d2e2c4bdd8ea7d0904ee971de95ab2363133a6ca42f",
       "executable": false
     },
-    "tests/journeys/company-first-run.test.mjs": {
-      "sha256": "a93667c723ee8da188da6627e2f92a3915a5ffe59d55cb840d732af8ddf08b47",
-      "executable": false
-    },
     "tests/journeys/company.test.mjs": {
       "sha256": "9261785bc6c7e90b648c88f7626555b03a15c42f95dced0795797a9d3c275d60",
       "executable": false
@@ -6787,7 +6783,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "6e290de11e78b1ceabf1478a71d4b4caed1577ecebda7f5b9f3fdfc38edc4307",
+      "sha256": "230178abfe45fdfcc4055c26bd10ab1e1773f2e8e9dd3b5b2537c318453b66b6",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {
@@ -6943,7 +6939,7 @@
       "executable": false
     },
     "verification.json": {
-      "sha256": "b64f767b003e0eec662cba6cc79b00e4a2616d47cf5f83737c2f579082e60193",
+      "sha256": "ecb5f9d91fcbf82179d2bfcf2b23a5681c198d6440c0fa4d368c7e803ed7e61c",
       "executable": false
     },
     "VERIFY-WORKFLOW.md": {
