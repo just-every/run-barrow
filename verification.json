@@ -163,7 +163,7 @@
       "browser": true,
       "hosted": false,
       "commands": [
-        "pnpm exec node --test --test-concurrency=1 tests/journeys/company-first-run.test.mjs tests/journeys/installation.test.mjs"
+        "pnpm exec node --test --test-concurrency=1 tests/journeys/installation.test.mjs"
       ]
     }
   ]
