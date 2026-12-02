@@ -7,8 +7,9 @@ import { fail } from './model'
 export type ImageRef = { sha256: string; width: number; height: number; size: number }
 export type StoredImage = { bytes: Uint8Array<ArrayBuffer>; width: number; height: number; components: 1 | 3 }
 const maxBytes = 200 * 1024
+export const maxEncodedImageLength = Math.ceil(maxBytes * 4 / 3) + 4096
 const hex = (buffer: ArrayBuffer) => Array.from(new Uint8Array(buffer), byte => byte.toString(16).padStart(2, '0')).join('')
-const invalid = (message = 'Upload a baseline or progressive RGB or grayscale JPEG product image.') => fail('IMAGE', message, 400)
+const invalid = (message = 'Upload a baseline or progressive RGB or grayscale JPEG image.') => fail('IMAGE', message, 400)
 
 /** Keep coding segments, JFIF (APP0) and Adobe color (APP14); drop every other APPn and comment. */
 export function jpegImage(bytes: Uint8Array): StoredImage {
@@ -29,25 +30,28 @@ export function jpegImage(bytes: Uint8Array): StoredImage {
   at = end
  }
  if (!scan || !width || !height || ![1, 3].includes(components)) invalid()
- if (width > 4000 || height > 4000) invalid('Product images are limited to 4000 by 4000 pixels.')
+ if (width > 4000 || height > 4000) invalid('JPEG images are limited to 4000 by 4000 pixels.')
  const out = new Uint8Array(kept.reduce((sum, part) => sum + part.length, 0))
  let offset = 0
  for (const part of kept) { out.set(part, offset); offset += part.length }
  if (out[out.length - 2] !== 0xff || out[out.length - 1] !== 0xd9) invalid('The JPEG is truncated.')
- if (out.length > maxBytes) invalid('Product images are limited to 200 KiB after metadata removal.')
+ if (out.length > maxBytes) invalid('JPEG images are limited to 200 KiB after metadata removal.')
  return { bytes: out, width, height, components: components as 1 | 3 }
 }
 export async function decodedImage(value: unknown) {
- if (typeof value !== 'string' || !value || value.length > Math.ceil(maxBytes * 4 / 3) + 4096) invalid('Upload a JPEG product image of at most 200 KiB.')
+ if (typeof value !== 'string' || !value || value.length > maxEncodedImageLength) invalid('Upload a JPEG image of at most 200 KiB.')
  let binary: string
  try { binary = atob(value as string) } catch { return invalid() }
  const image = jpegImage(Uint8Array.from(binary, char => char.charCodeAt(0)))
  return { ...image, sha256: hex(await crypto.subtle.digest('SHA-256', image.bytes)) }
 }
-export function storeImage(db: D1Database, image: StoredImage & { sha256: string }, by: string, at: string) {
+export function imageBase64(bytes: Uint8Array) {
  let binary = ''
- for (let index = 0; index < image.bytes.length; index += 0x8000) binary += String.fromCharCode(...image.bytes.subarray(index, index + 0x8000))
- return db.prepare('INSERT INTO bw_product_images(sha256,width,height,components,size,content_base64,created_by,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(sha256) DO NOTHING').bind(image.sha256, image.width, image.height, image.components, image.bytes.length, btoa(binary), by, at)
+ for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000))
+ return btoa(binary)
+}
+export function storeImage(db: D1Database, image: StoredImage & { sha256: string }, by: string, at: string) {
+ return db.prepare('INSERT INTO bw_product_images(sha256,width,height,components,size,content_base64,created_by,created_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(sha256) DO NOTHING').bind(image.sha256, image.width, image.height, image.components, image.bytes.length, imageBase64(image.bytes), by, at)
 }
 /** Deletes the bytes only when no variant, order line or recorded confirmation still names them. */
 export const releaseImage = (db: D1Database, sha256: string) => db.prepare(`DELETE FROM bw_product_images WHERE sha256=?

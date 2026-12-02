@@ -127,7 +127,7 @@
       "executable": false
     },
     "ACCEPTANCE.md": {
-      "sha256": "d38bd21d32ec9f2cb71e4d9e3c8aaa67ab6478cb48b2374227cc2ce6e68135ee",
+      "sha256": "78217145164f19b529ab47e3d1b0fe551746565f97e2d6571af6f774e8bed181",
       "executable": false
     },
     "agent-surface.json": {
@@ -155,7 +155,7 @@
       "executable": false
     },
     "CONTRACT.md": {
-      "sha256": "9e3a08266e452345ef52c013be8ce4c1a2cdeb45932cf5a0fbdaeb40dcaf5c76",
+      "sha256": "39a4cc8ad618006665cb424923bf65aa4d7d60272f4e8bce5a857b25820f87db",
       "executable": false
     },
     "DEMO.md": {
@@ -207,7 +207,7 @@
       "executable": false
     },
     "docs/CLAIMS.md": {
-      "sha256": "347f5e2f79c7ef349ba913b97f36420064fe5644b838e5c850362021ec3209ae",
+      "sha256": "646bf3abf30dcba69db4d12aa66e1d707c7527251490db2e8dc1bd323e6a410d",
       "executable": false
     },
     "docs/CONNECTION-SECURITY.md": {
@@ -2671,7 +2671,7 @@
       "executable": false
     },
     "src/barrow/product-images.ts": {
-      "sha256": "97bf29dcab37d1f496395717463aac65753d1138a09a095c2609f94a56f492ae",
+      "sha256": "9a05f2e937cb55708f364594787a4ec553b6eb6fa07b7ba468510c62fa9715aa",
       "executable": false
     },
     "src/barrow/promotion-pricing.ts": {
@@ -2887,7 +2887,7 @@
       "executable": false
     },
     "src/barrow/storefront-branding.ts": {
-      "sha256": "31a25ebe09c83ef272e04a1bdf702b71fa35258727fca0b02ef4a1523b06e766",
+      "sha256": "a2952f8b7139ec958d2a51ef89989ffd5fd51a43e0b89c21375993194cf3674b",
       "executable": false
     },
     "src/barrow/style-impact.ts": {
@@ -3379,7 +3379,7 @@
       "executable": false
     },
     "src/barrow/ui/storefront-branding.tsx": {
-      "sha256": "fd2cf6a8199c3d6ee888cfa73affbbd71fb48533f86722a21bf4ad5dd77abfa4",
+      "sha256": "2b6429d62bc14c71b359d0a31897893caa77a480d95db29250c0b13489307a80",
       "executable": false
     },
     "src/barrow/ui/storefront-price.tsx": {
@@ -6903,7 +6903,7 @@
       "executable": false
     },
     "tests/journeys/storefront-branding.test.mjs": {
-      "sha256": "b2c6f208bf10b8a2d961397d025f86dcbb41e2229b8a226af586f42bbecdf42a",
+      "sha256": "919a48fc9c1fce3ead1ad372e336ceb155bb4ae484298e8e95e63d8052fdcd8f",
       "executable": false
     },
     "tests/journeys/territories.test.mjs": {
