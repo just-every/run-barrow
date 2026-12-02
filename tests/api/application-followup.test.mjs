@@ -163,32 +163,32 @@ test('AUTO-001: rules route verified applications by territory, requested terms 
  await save({status:400},{revision:saved.revision});
  const audit = (await h.api('/api/barrow/audit?limit=200')).events.map(event => event.action);
  for (const action of ['application.task-opened', 'application.task-updated', 'application.task-closed', 'application.routing-saved', 'application.status-email']) assert.ok(audit.includes(action), action);
-});
+ // First content: the public application shows the setup website, never the storefront's buyer support link or setup offers.
+ {
+  const h = await installation();
+  t.after(() => h.close());
+  const welcome = {
+   about: 'We supply independent shops with coastal home goods.',
+   website: 'https://example.test/wholesale',
+   offers: ['Tidepool Linen Towels'],
+  };
+  await h.db.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES (?,?,?)')
+   .bind('trade-welcome', JSON.stringify(welcome), 'fixture-welcome').run();
+  const supportUrl = 'https://example.test/buyer-support';
+  await h.command('storefront.save', {
+   revision: null, reviewed: true, displayName: 'Tidepool Wholesale', supportUrl,
+   accent: 'blue', canvas: 'mist', reason: 'Publish the buyer support contact in the signed-in storefront.',
+  });
 
-test('the public application uses the setup website and keeps buyer support links in the storefront', async t => {
- const h = await installation();
- t.after(() => h.close());
- const welcome = {
-  about: 'We supply independent shops with coastal home goods.',
-  website: 'https://example.test/wholesale',
-  offers: ['Tidepool Linen Towels'],
- };
- await h.db.prepare('INSERT INTO bw_settings(key,value_json,revision) VALUES (?,?,?)')
-  .bind('trade-welcome', JSON.stringify(welcome), 'fixture-welcome').run();
- const supportUrl = 'https://example.test/buyer-support';
- await h.command('storefront.save', {
-  revision: null, reviewed: true, displayName: 'Tidepool Wholesale', supportUrl,
-  accent: 'blue', canvas: 'mist', reason: 'Publish the buyer support contact in the signed-in storefront.',
- });
-
- const config = await h.api('/api/barrow/applications/form', undefined, { as: '' });
- assert.equal(config.welcome.website, welcome.website);
- assert.equal(JSON.stringify(config).includes(supportUrl), false);
- assert.equal(JSON.stringify(config).includes(welcome.offers[0]), false);
- const owner = await h.api('/api/barrow/state');
- assert.deepEqual(owner.settings.setupOffers, welcome.offers);
- const buyer = await h.signIn('buyer@example.test');
- const state = await h.api('/api/barrow/state', undefined, { as: buyer });
- assert.equal(state.settings.storefrontBranding.supportUrl, supportUrl);
- assert.equal(Object.hasOwn(state.settings, 'setupOffers'), false);
+  const config = await h.api('/api/barrow/applications/form', undefined, { as: '' });
+  assert.equal(config.welcome.website, welcome.website);
+  assert.equal(JSON.stringify(config).includes(supportUrl), false);
+  assert.equal(JSON.stringify(config).includes(welcome.offers[0]), false);
+  const owner = await h.api('/api/barrow/state');
+  assert.deepEqual(owner.settings.setupOffers, welcome.offers);
+  const buyer = await h.signIn('buyer@example.test');
+  const state = await h.api('/api/barrow/state', undefined, { as: buyer });
+  assert.equal(state.settings.storefrontBranding.supportUrl, supportUrl);
+  assert.equal(Object.hasOwn(state.settings, 'setupOffers'), false);
+ }
 });

@@ -116,7 +116,45 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
  await rer(restoredRoot, ['export', '--output', reexport]);
  const restoredManifest = JSON.parse((await readFile(reexport, 'utf8')).split('\n')[0]);
  assert.deepEqual(restoredManifest.migrations, manifest.migrations);
+ await companyFirstRun(t);
 });
+
+// Company setup publishes the trade welcome but keeps the setup source private.
+async function companyFirstRun(t) {
+ const directory = await workspace();
+ let running;
+ t.after(async () => {
+  try { await running?.stop(); }
+  finally { await removeWorkspace(directory); }
+ });
+ const root = await freshCheckout(directory, 'company');
+ const answers = join(directory, 'answers.json');
+ const about = 'We supply independent shops with coastal home goods.';
+ const offer = 'Tidepool Linen Towels';
+ await writeFile(answers, JSON.stringify({
+  OWNER_EMAIL: 'owner@example.test',
+  MAIL_PROVIDER: 'development',
+  company: { name: 'Tidepool Wholesale', about, website: 'https://example.test/wholesale', offers: [{ name: offer }] },
+ }), { mode: 0o600 });
+ await rer(root, ['setup', '--answers', answers, '--non-interactive']);
+ running = await start(root);
+
+ const home = await fetch(running.origin, { redirect: 'manual' });
+ assert.equal(home.status, 303);
+ assert.equal(home.headers.get('location'), '/apply');
+ const form = await fetch(running.origin + '/api/barrow/applications/form');
+ assert.equal(form.status, 200);
+ const config = await form.json();
+ assert.equal(config.open, true);
+ assert.deepEqual(config.welcome, { name: 'Tidepool Wholesale', about, website: 'https://example.test/wholesale' });
+
+ for (const path of ['/src/first-run.json', '/src/first-run.json?raw', '/@fs' + root + '/src/first-run.json']) {
+  const response = await fetch(running.origin + path);
+  assert.ok([403, 404].includes(response.status), `${path} must be unavailable without a session (HTTP ${response.status})`);
+  assert.equal((await response.text()).includes(offer), false);
+ }
+ assert.equal((await fetch(running.origin + '/api/barrow/state')).status, 401);
+}
 
 test('RPT-006: native account directory and selectors keep later-page accounts reachable without full-directory browser loads', async t => {
  const directory=await workspace();let running,browser;
