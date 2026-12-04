@@ -6,7 +6,7 @@
 - Use `rer smoke` to check deployed owner mail through the configured sender. An installation with mail explicitly disabled reports a skip.
 - Set up with company answers to open a named workspace with a public trade welcome and staff offer notes.
 - Use the generated tool reference and shared agent instructions to adapt the seed and rehearse later releases.
-- Apply six forward D1 migrations for offline drafts, order release groups, credit review grants, invoice reminders, resale certificates and tracking-number search.
+- Apply seven forward D1 migrations for offline drafts, order release groups, credit review grants, invoice reminders, resale certificates, tracking-number search and sealed identity-provider keys.
 
 ## 0.1.5
 

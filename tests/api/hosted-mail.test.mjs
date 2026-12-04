@@ -168,8 +168,20 @@ async function verifyMailOff(t) {
  const h=await installation({https:true,bindings:{
   AUTH_LOCAL:'false',MAIL_PROVIDER:'none',MAIL_FROM:'',MAIL_API_KEY:'',
   RER_DEPLOY_FINGERPRINT:'synthetic-deployment',RER_VERSION:{id:randomUUID()},
+  INSTALLATION_KEY:randomBytes(32).toString('hex'),
  }});
  t.after(()=>h.close());
+ const dependency=await h.request('/.well-known/rer-dependencies',{as:''});
+ assert.equal(dependency.status,200);
+ const metadata=await dependency.json();
+ assert.equal(metadata.origin,h.origin);
+ assert.equal(metadata.claim,false);
+ const jwks=await h.request(new URL(metadata.jwks_uri).pathname,{as:''});
+ assert.equal(jwks.status,200);
+ const {keys}=await jwks.json();
+ assert.equal(keys.length,1);
+ assert.equal(keys[0].kty,'EC');
+ assert.equal(Object.hasOwn(keys[0],'d'),false);
  const proof=await h.request('/auth/rer-mail-proof',{method:'HEAD',as:''});
  assert.equal(proof.status,200);
  assert.equal(proof.headers.get('rer-mail-proof'),'rer-mail-proof/1');

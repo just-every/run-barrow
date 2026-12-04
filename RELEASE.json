@@ -7,9 +7,10 @@
     "0084_credit_review_grants.sql",
     "0085_invoice_reminders.sql",
     "0086_resale_certificates.sql",
-    "0087_tracking_number_search.sql"
+    "0087_tracking_number_search.sql",
+    "0088_dependency_keys_sealed.sql"
   ],
   "breaking": false,
-  "agentUpdateInstructions": "Preserve installed branding and any populated src/first-run.json when merging the release. Rehearse the six D1 migrations on restored data before updating the live installation.",
+  "agentUpdateInstructions": "Preserve installed branding and any populated src/first-run.json when merging the release. Rehearse the seven D1 migrations on restored data before updating the live installation.",
   "previousVersion": "0.1.5"
 }

@@ -56,9 +56,11 @@
       ],
       "secretNames": [
         "SESSION_SECRET",
+        "INSTALLATION_KEY",
         "SETUP_TOKEN"
       ],
       "optionalSecretNames": [
+        "INSTALLATION_KEY_PREVIOUS",
         "EASYPOST_API_KEY",
         "MAIL_API_KEY",
         "MAIL_WEBHOOK_SECRET",

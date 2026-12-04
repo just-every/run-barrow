@@ -286,6 +286,20 @@
       ]
     },
     {
+      "path": "migrations/core/0088_dependency_keys_sealed.sql",
+      "originPath": "modules/dependencies/schema/keys-sealed.sql",
+      "revision": "9adaa7ddd1b59e660a05511798ed5ade659ce205",
+      "files": {
+        "migrations/core/0088_dependency_keys_sealed.sql": "9c8fa5f94c48a230f326cd4d666cbc2bd1e7d5a18327b89e65b339ac6a533d9a"
+      },
+      "modes": {
+        "migrations/core/0088_dependency_keys_sealed.sql": "100644"
+      },
+      "originFiles": [
+        "modules/dependencies/schema/keys-sealed.sql"
+      ]
+    },
+    {
       "path": "scripts/delivery/base/artifact.mjs",
       "originPath": "modules/delivery-producer/artifact.mjs",
       "revision": "8b925fa5ffaa577df9f2e4ebab6ede8af5155baa",
