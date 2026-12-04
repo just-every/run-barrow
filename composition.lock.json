@@ -435,13 +435,6 @@
       "repository": "base",
       "source": "export/SEED-COMMAND-CONTRACT.md"
     },
-    "VERIFY-WORKFLOW.md": {
-      "sha256": "befd010a8a91cdcf6d8fac6e2cb3356f00d2f3df8d29137065678ff64d788b2c",
-      "mode": 420,
-      "component": "base",
-      "repository": "base",
-      "source": "export/VERIFY-WORKFLOW.md"
-    },
     "deploy-site.json": {
       "sha256": "a923c653a3b138e6041082992efa427d0e25c993c21e55febb089a989d1d6172",
       "mode": 420,

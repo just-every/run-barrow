@@ -1,8 +1,15 @@
 {
-  "version": "0.1.5",
-  "publicReleaseNotes": "Use the installation name for the default signed-in storefront, page titles, quote email subjects and staff report email subjects. Published storefront identities still apply.",
-  "migrations": [],
+  "version": "0.1.6",
+  "publicReleaseNotes": "Set up a named wholesale workspace with a public trade welcome and staff offer notes, use the scoped MCP tools for reads and drafts, and adapt or update the installation using the shared agent instructions. Pins rer 0.2.190.",
+  "migrations": [
+    "0082_offline_drafts.sql",
+    "0083_order_release_groups.sql",
+    "0084_credit_review_grants.sql",
+    "0085_invoice_reminders.sql",
+    "0086_resale_certificates.sql",
+    "0087_tracking_number_search.sql"
+  ],
   "breaking": false,
-  "agentUpdateInstructions": "Preserve src/branding.json when updating to the tagged source, then rebuild.",
-  "previousVersion": "0.1.4"
+  "agentUpdateInstructions": "Preserve installed branding and any populated src/first-run.json when merging the release. Rehearse the six D1 migrations on restored data before updating the live installation.",
+  "previousVersion": "0.1.5"
 }

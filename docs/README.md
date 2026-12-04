@@ -15,6 +15,7 @@ Use the [adaptation guide](ADAPT-BARROW.md) to configure buyer-facing branding, 
 - [Move in trade accounts and agreed prices](IMPORT-ACCOUNTS.md): review a CSV dry run, apply it and inspect or undo its journal.
 - [Back up, restore and upgrade Barrow](BACKUP-RESTORE.md): choose the right export and rehearse recovery.
 - [Retention and erasure](RETENTION.md): review a request and preserve the independent restore journal.
+- [Connect a company agent](agents.md) with a scoped grant and the MCP tool reference.
 - [Let an agent prepare drafts](AGENTS-API.md): use a revocable credential while people retain submission and approval.
 
 ## Keep the boundaries clear

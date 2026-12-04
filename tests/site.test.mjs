@@ -47,6 +47,10 @@ test('built run site serves its guides, Markdown navigation and local assets', a
       if (path === '/docs') {
         assert.match(content, /<main\b[^>]*>[\s\S]*<h1\b/, 'Docs must render Markdown as an article')
       }
+      if (path === '/docs/agents') {
+        const { tools } = JSON.parse(await readFile('agent-surface.json', 'utf8'))
+        for (const { name } of tools) assert.ok(content.includes(name), `Tool missing from public guide: ${name}`)
+      }
       const references = type.includes('html')
         ? [...content.matchAll(/\b(?:href|src)=["']([^"']+)["']/g)].map(match => match[1])
         : [...content.matchAll(/url\(\s*["']?([^\s"')]+)["']?\s*\)/g)].map(match => match[1])
@@ -59,6 +63,7 @@ test('built run site serves its guides, Markdown navigation and local assets', a
       }
     }
     assert.ok(articleLinked, 'Docs index must link to a rendered guide')
+    assert.ok(visited.has('/docs/agents'), 'Docs must link to the agent tool reference')
     const missing = await fetch(origin + '/no-such-guide')
     assert.equal(missing.status, 404)
     assert.match(missing.headers.get('content-type'), /text\/html/)

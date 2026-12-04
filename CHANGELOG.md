@@ -1,5 +1,12 @@
 # Changes
 
+## 0.1.6
+
+- Pin rer 0.2.190 and refresh the shared MCP door. Standalone agents with current grants can use standard tools under the installation's initial policy. People retain submission and approval.
+- Set up with company answers to open a named workspace with a public trade welcome and staff offer notes.
+- Use the generated tool reference and shared agent instructions to adapt the seed and rehearse later releases.
+- Apply six forward D1 migrations for offline drafts, order release groups, credit review grants, invoice reminders, resale certificates and tracking-number search.
+
 ## 0.1.5
 
 - The default signed-in storefront, page titles and staff report and quote email subjects use the setup name. Published storefront identities still apply.

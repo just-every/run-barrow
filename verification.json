@@ -6,6 +6,7 @@
       "hosted": true,
       "commands": [
         "node scripts/contract-docs.mjs check",
+        "node scripts/agent-docs.mjs check",
         "pnpm exec rer check --profile first-party",
         "pnpm run build",
         "pnpm run typecheck",

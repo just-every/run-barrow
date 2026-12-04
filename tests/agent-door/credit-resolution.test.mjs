@@ -9,6 +9,7 @@ test('a sponsored credit review cites live finance evidence, stays held on pendi
  const edge=cardEdge();
  const stockOrigin='https://stock.example.test',fixture={cookie:'fixture=credit-review'};
  const h=await installation({
+  useDefaultAgentPolicy:true,
   networkEdge:request=>new URL(request.url).origin===stockOrigin?pier.fetch(request,{fixture}):edge.networkEdge(request),
   bindings:{CARD_WEBHOOK_ORIGIN:'https://synthetic-barrow.example.test',PIER_ORIGIN:stockOrigin,PIER_SESSION:fixture.cookie},
  });
