@@ -165,8 +165,18 @@ test('hosted invitations confirm native purchasing identity through the relay an
 });
 
 async function verifyMailOff(t) {
- const h=await installation({https:true,bindings:{AUTH_LOCAL:'false',MAIL_PROVIDER:'none',MAIL_FROM:'',MAIL_API_KEY:''}});
+ const h=await installation({https:true,bindings:{
+  AUTH_LOCAL:'false',MAIL_PROVIDER:'none',MAIL_FROM:'',MAIL_API_KEY:'',
+  RER_DEPLOY_FINGERPRINT:'synthetic-deployment',RER_VERSION:{id:randomUUID()},
+ }});
  t.after(()=>h.close());
+ const proof=await h.request('/auth/rer-mail-proof',{method:'HEAD',as:''});
+ assert.equal(proof.status,200);
+ assert.equal(proof.headers.get('rer-mail-proof'),'rer-mail-proof/1');
+ assert.equal(proof.headers.get('rer-mail-proof-availability'),'none');
+ const unsigned=await h.request('/auth/rer-mail-proof',{method:'POST',as:'',body:{}});
+ assert.equal(unsigned.status,403);
+ assert.equal((await unsigned.json()).error,'invalid_mail_proof');
  const page=await h.request('/signin',{as:''});
  assert.equal(page.status,200);
  assert.doesNotMatch(await page.text(),/action="\/auth\/magic-link"/);

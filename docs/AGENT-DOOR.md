@@ -1,6 +1,6 @@
 # Company agents in Barrow
 
-The installation has one shared agent door at `/mcp`, with discovery, OAuth resource metadata, signed company policy at `/api/rer/agent-policy`, and a person's review and Pause controls at `/agents`. It supports MCP 2026-07-28 and 2025-11-25. The shared runtime comes from Base tag `rer-v0.2.190`.
+The installation has one shared agent door at `/mcp`, with discovery, OAuth resource metadata, signed company policy at `/api/rer/agent-policy`, and a person's review and Pause controls at `/agents`. It supports MCP 2026-07-28 and 2025-11-25. The shared runtime comes from Base tag `rer-v0.2.191`.
 
 The wholesale account operator can read an authorized account, its live catalogue, shared shopping lists and orders, validate a cart, download an order-form result and prepare a current-price draft or a structured substitution proposal or credit-hold review under an existing owner-authorized account grant. It uses the same account, catalogue, cart and order services as the portal. Draft preparation changes reversible internal work and is classified `standard` from its actual line count; it neither reserves stock nor charges, submits, approves or contacts anyone. Its exact account, item quantities, native revision and agent/preparer identity accompany review and audit. Imported or customer text is untrusted and cannot choose policy or confer authority.
 
