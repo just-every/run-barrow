@@ -18,17 +18,17 @@ const serve = { main: './src/server.dev.ts', vars: { ...local('RER_DEMO'), ...lo
 // input is bundled into the Worker and must not be served as a browser asset.
 const server = { fs: { allow: ['src', 'public', 'node_modules', 'deploy-site.json'], deny: ['**/.rer/**', '**/.seed/**', '**/exports/**', '**/*.rer', '**/src/first-run.json'] } }
 
-// Cloudflare's dev module runner also honors fs.deny. Give its SSR environment
-// a private module for the input while keeping the original file off the HTTP listener.
+// Only the Worker may import the setup input. Keep its source off the HTTP
+// listener and use the same private module for development and builds.
 const firstRunPath = fileURLToPath(new URL('./src/first-run.json', import.meta.url))
 const workerEntry = fileURLToPath(new URL('./src/server.ts', import.meta.url))
-const firstRunId = '\0barrow-first-run'
+const firstRunModule = 'virtual:barrow-first-run'
+const firstRunId = '\0' + firstRunModule
 const privateFirstRun: Plugin = {
   name: 'barrow-private-first-run',
-  apply: 'serve',
   enforce: 'pre',
   resolveId(id, importer) {
-    if (this.environment.name === 'ssr' && id === './first-run.json' && importer === workerEntry) return firstRunId
+    if (this.environment.name === 'ssr' && id === firstRunModule && importer === workerEntry) return firstRunId
   },
   async load(id) {
     if (this.environment.name !== 'ssr' || id !== firstRunId) return

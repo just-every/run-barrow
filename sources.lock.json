@@ -3626,6 +3626,10 @@
       "sha256": "84abac66e4a87409fe44223296a73279af8284cc6921e072ad751f1b8927e4c8",
       "executable": false
     },
+    "src/first-run.d.ts": {
+      "sha256": "7344f3a8c34a2594e2f443911834064b1d40349c7cc221a3d10f7399d732c4cf",
+      "executable": false
+    },
     "src/first-run.json": {
       "sha256": "2cbaa1eb10070244946cacf814e71e07ab282066b0c0d737bd0a64f5e15c2470",
       "executable": false
@@ -6035,7 +6039,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "f70864e2750a192f6704864cddaffbb08bce70825649738ffe5cab25a378e0ea",
+      "sha256": "de7094a49990f2440b501e35f83ac58b4c6515be635c83188ca0f69f607acd90",
       "executable": false
     },
     "src/site/docs/content.ts": {
@@ -6787,7 +6791,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "230178abfe45fdfcc4055c26bd10ab1e1773f2e8e9dd3b5b2537c318453b66b6",
+      "sha256": "9a1d6b283fb23eddf2c19e84baa55ce8019e92b9db51bf25e155b58d67d63a24",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {
@@ -6947,7 +6951,7 @@
       "executable": false
     },
     "vite.config.ts": {
-      "sha256": "51492b05b04163e6b32addc12af81360847370972f39b3690b3b634d6dd4a5db",
+      "sha256": "cdea018688e5287ac2a44214cbd94e9c3238bd6b2d7b198044501dfe4ee35119",
       "executable": false
     },
     "wrangler.jsonc": {

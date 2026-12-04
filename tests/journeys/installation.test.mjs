@@ -148,7 +148,7 @@ async function companyFirstRun(t) {
  assert.equal(config.open, true);
  assert.deepEqual(config.welcome, { name: 'Tidepool Wholesale', about, website: 'https://example.test/wholesale' });
 
- for (const path of ['/src/first-run.json', '/src/first-run.json?raw', '/@fs' + root + '/src/first-run.json']) {
+ for (const path of ['/src/first-run.json', '/src/first-run.json?raw', '/@fs' + root + '/src/first-run.json', '/@id/__x00__virtual:barrow-first-run']) {
   const response = await fetch(running.origin + path);
   assert.ok([403, 404].includes(response.status), `${path} must be unavailable without a session (HTTP ${response.status})`);
   assert.equal((await response.text()).includes(offer), false);

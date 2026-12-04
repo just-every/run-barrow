@@ -11,8 +11,8 @@ import { purgeUnverified } from './barrow/application-records'
 import { dispatchReports } from './barrow/report-delivery'
 import { dispatchQuoteMail } from './barrow/quote-mail'
 import { escalateApprovals } from './barrow/approval-escalation'
-import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/first-run'
-import firstRun from './first-run.json'
+import { withFirstRun } from '@runeditrun/rer/modules/first-run'
+import firstRun from 'virtual:barrow-first-run'
 import { applyFirstRun, tradeHome } from './barrow/first-run'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
@@ -68,6 +68,6 @@ const worker = {
 } satisfies ExportedHandler<Bindings>
 
 export default withDemo(withFirstRun(worker, {
-  content: (firstRun as { content?: FirstRunContent }).content,
+  content: firstRun.content,
   apply: applyFirstRun,
 }), { seed: seedDemo })
