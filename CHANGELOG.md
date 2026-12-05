@@ -3,7 +3,7 @@
 ## 0.1.6
 
 - Fresh owner installations without company answers receive private offer notes in the Order pad. Company answers still initialize the trade welcome and staff offer names.
-- Pin rer 0.2.199.
+- Pin rer 0.2.200.
 - Includes the work already on main since 0.1.5, including supplier-approved net-terms checkout, prebook payment schedules, offline order drafts, scoped tracking search, resale certificate renewal, invoice delivery and reminders, account move-in, and storefront logo publishing. Six pending migrations (0082 through 0087) are listed in RELEASE.json.
 
 ## 0.1.5
