@@ -1,7 +1,56 @@
 {
   "opens": "the trade application at /apply for visitors and the supplier workspace for signed-in staff",
   "takes": {
-    "about": { "label": "public wholesale introduction" },
-    "offers": { "label": "staff offer notes (names only)" }
+    "about": {
+      "label": "public wholesale introduction"
+    },
+    "offers": {
+      "label": "staff offer notes (names only)"
+    }
+  },
+  "starter": {
+    "whenEmpty": [
+      "oa_first_run"
+    ],
+    "bootstrap": [
+      {
+        "table": "bw_prebook_frontier",
+        "values": {
+          "singleton": 1,
+          "revision": 0
+        }
+      },
+      {
+        "table": "bw_rep_epoch",
+        "values": {
+          "singleton": 1,
+          "value": 0
+        }
+      },
+      {
+        "table": "bw_return_claim_epoch",
+        "values": {
+          "id": 1,
+          "revision": 0
+        }
+      },
+      {
+        "table": "bw_tracking_epoch",
+        "values": {
+          "singleton": 1,
+          "value": 0
+        }
+      }
+    ],
+    "rows": [
+      {
+        "table": "bw_settings",
+        "values": {
+          "key": "starter-offer-notes",
+          "value_json": "{\"offers\":[\"Write down your case packs and minimum quantities for each wholesale offer.\",\"Agree a price book and payment terms with your first stockist before preparing an order.\"]}",
+          "revision": "starter-v1"
+        }
+      }
+    ]
   }
 }

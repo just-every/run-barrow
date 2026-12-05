@@ -28,6 +28,22 @@ test('BASE-001 / RPT-006: fresh native setup, Lobby and app work without Pier; C
  assert.deepEqual([await first.page.locator('.br-brand').innerText(), await first.page.title()], [setupName, setupName + ' Dev']);
  const native = await api(first.context, running, '/api/barrow/state');
  assert.equal(native.actor.role, 'owner'); assert.equal(native.connection.configured, false);
+ const starterNotes = [
+  'Write down your case packs and minimum quantities for each wholesale offer.',
+  'Agree a price book and payment terms with your first stockist before preparing an order.',
+ ];
+ assert.deepEqual(native.settings.setupOffers, starterNotes);
+ assert.deepEqual([native.accounts, native.orders], [[], []]);
+ const notes = first.page.locator('.br-card').filter({ has: first.page.getByRole('heading', { name: 'Offer notes from setup', exact: true }) });
+ for (const width of [1440, 390]) {
+  await first.page.setViewportSize({ width, height: 1000 });
+  await first.page.reload();
+  await notes.getByText(starterNotes[0], { exact: true }).waitFor();
+  assert.deepEqual(await notes.getByRole('listitem').allTextContents(), starterNotes);
+ }
+ const publicForm = await fetch(running.origin + '/api/barrow/applications/form');
+ assert.equal((await publicForm.json()).welcome, undefined);
+ assert.equal((await fetch(running.origin + '/api/barrow/state')).status, 401);
  const saved = await api(first.context, running, '/api/barrow/commands', { type: 'account.save', payload: { id: 'cedar', value: { name: 'Cedar Street Pantry', email: 'cedar@example.test', pierCustomerId: 'source-customer', termsDays: 30, minimumCents: 10000, prices: [{ sku: 'OAT-1', unitCents: 6501, minQty: 2 }] } } });
  const reportSchedule = await api(first.context, running, '/api/barrow/commands', { type: 'report.save', payload: { name: 'Monthly Cedar aging', reportType: 'finance', filters: { accountId: 'cedar' }, recipientIds: [native.actor.id] } });
  const reportRun = await api(first.context, running, '/api/barrow/commands', { type: 'report.run', payload: { scheduleId: reportSchedule.result.id } });
@@ -154,6 +170,11 @@ async function companyFirstRun(t) {
   assert.equal((await response.text()).includes(offer), false);
  }
  assert.equal((await fetch(running.origin + '/api/barrow/state')).status, 401);
+ const browser = await chromium.launch({ headless: true, args: ['--use-mock-keychain', '--password-store=basic'] });
+ try {
+  const { context } = await signIn(browser, running);
+  assert.deepEqual((await api(context, running, '/api/barrow/state')).settings.setupOffers, [offer]);
+ } finally { await browser.close(); }
 }
 
 test('RPT-006: native account directory and selectors keep later-page accounts reachable without full-directory browser loads', async t => {

@@ -1,8 +1,15 @@
 {
-  "version": "0.1.5",
-  "publicReleaseNotes": "Use the installation name for the default signed-in storefront, page titles, quote email subjects and staff report email subjects. Published storefront identities still apply.",
-  "migrations": [],
+  "version": "0.1.6",
+  "publicReleaseNotes": "Fresh owner installations without company answers receive private wholesale offer notes in the Order pad. Company answers still initialize the trade welcome and staff offer names. This release also includes the wholesale workflow and storefront updates already on main since 0.1.5.",
+  "migrations": [
+    "0082_offline_drafts.sql",
+    "0083_order_release_groups.sql",
+    "0084_credit_review_grants.sql",
+    "0085_invoice_reminders.sql",
+    "0086_resale_certificates.sql",
+    "0087_tracking_number_search.sql"
+  ],
   "breaking": false,
   "agentUpdateInstructions": "Preserve src/branding.json when updating to the tagged source, then rebuild.",
-  "previousVersion": "0.1.4"
+  "previousVersion": "0.1.5"
 }

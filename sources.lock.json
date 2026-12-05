@@ -139,11 +139,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "26db94e098372a763a6d076d70c960c3d44cc0b8e7b35ad689eb7945be24dbdb",
+      "sha256": "04e03e731c390728a09a5832f1ac268bc9a5f49b14898cceea061c2da34317e0",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "2da4c200ac87a7e9efdc75db27e728dbe8aa2a964b30cd3703fe6f13ac6bc457",
+      "sha256": "e08fdff6e3a9f39bc37c6aa34dfea26263e54ecb18aab1eaed0ff37abd59ac28",
       "executable": false
     },
     "CLAUDE.md": {
@@ -755,7 +755,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "b52e855d67c190e4da444b17cf10ab8d3fd599abebadb29a02dc99fdb23f35b7",
+      "sha256": "6d3b7ffada3b7e36234d21889b6531fc44f2a2bb1a467597de5bed1eb3116a4f",
       "executable": false
     },
     "packaging.json": {
@@ -763,7 +763,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "0805861844af1ae553ec027b69ee92cb5b31dbca5fb025f7772c8756dd95f3d5",
+      "sha256": "025846dd4225d2aed99c6b73a05d4f8eb8b0594574e5671579f3bf3b10bf4b3c",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1046,8 +1046,16 @@
       "sha256": "e50ab3cbb92c29fa7de327f4458f519ced353c7ef797ae66074064e7200701c1",
       "executable": false
     },
-    "RELEASE.json": {
+    "release-history/0.1.4.json": {
+      "sha256": "4896a6a0eaf6cd10b81ef4847df516018f0457501d5ae49e5f779a406d5648ed",
+      "executable": false
+    },
+    "release-history/0.1.5.json": {
       "sha256": "8c5e7e2c8330cc40dcb5618cd79033b788315b6160ca3c013f46414cd4803522",
+      "executable": false
+    },
+    "RELEASE.json": {
+      "sha256": "b0f7c12ef8f02b198af9d04d0482a24ac6c4f63b1faf94d4003dd76ad87e1b2a",
       "executable": false
     },
     "rer-project.json": {
@@ -1855,11 +1863,11 @@
       "executable": false
     },
     "seed.json": {
-      "sha256": "9ec4eae15f0dda65c98e7b0321f3f0c94e15c0510f1b85c0988bc67e661d258f",
+      "sha256": "06e6384f58f9c80dbd9d5c54902012649455fd79c10bb27ac4c1d24f64a14c13",
       "executable": false
     },
     "src/auth.server.ts": {
-      "sha256": "a7d3c5b301998e389e97f36c4e80e41ffdd0b91b2639b5e374451d2a248d2d6e",
+      "sha256": "1e9d3a8e8ecf3e01c2134734dfd5c81d34e6b45d22519fe2e45e46435453d7c7",
       "executable": false
     },
     "src/barrow/access.ts": {
@@ -1971,7 +1979,7 @@
       "executable": false
     },
     "src/barrow/api.ts": {
-      "sha256": "58da13725ae3ac526fd39dfd1932b499de1d704e493d83981380460c1bc22213",
+      "sha256": "410a192e4246bac2210d18791b23e03c7f4c8e498be2d900bcdd8578774b7a03",
       "executable": false
     },
     "src/barrow/application-access.ts": {
@@ -2335,7 +2343,7 @@
       "executable": false
     },
     "src/barrow/first-run.ts": {
-      "sha256": "b5bb5ccb257e5e06ed43ac697c21e5b51671a78c36fdb2d728fdce1352833349",
+      "sha256": "058d10fc2114b7f8a6a58620c80aadd77ccedab7f88b62b2e8d00ae4a5e22c8d",
       "executable": false
     },
     "src/barrow/followup-sources.ts": {
@@ -3495,7 +3503,7 @@
       "executable": false
     },
     "src/base/deployment-health.ts": {
-      "sha256": "49f4dac80429ea7d9477b40799a6242f9af4870f3229df70d0ac1f635476b8b7",
+      "sha256": "91c415c88e78c5136f489f12b20582939187be59f7933ad7e218cd548c9e2f31",
       "executable": false
     },
     "src/base/dispatch.ts": {
@@ -3623,7 +3631,7 @@
       "executable": false
     },
     "src/first-run.json": {
-      "sha256": "2cbaa1eb10070244946cacf814e71e07ab282066b0c0d737bd0a64f5e15c2470",
+      "sha256": "15ce03343751a5a462ee3ebb9802ed8ade6cfcd542c252bd6e08ef525f5464a8",
       "executable": false
     },
     "src/foundation/runtime/actor.ts": {
@@ -6031,7 +6039,7 @@
       "executable": false
     },
     "src/server.ts": {
-      "sha256": "f70864e2750a192f6704864cddaffbb08bce70825649738ffe5cab25a378e0ea",
+      "sha256": "44c706eec15f5714474636eced39e40d895526388191da42250eed0067e4a694",
       "executable": false
     },
     "src/site/docs/content.ts": {
@@ -6783,7 +6791,7 @@
       "executable": false
     },
     "tests/journeys/installation.test.mjs": {
-      "sha256": "230178abfe45fdfcc4055c26bd10ab1e1773f2e8e9dd3b5b2537c318453b66b6",
+      "sha256": "145121e62f7a9b46b7aaca3683e3176954de17d87a38ea9ef5868d4b3e1ac3a7",
       "executable": false
     },
     "tests/journeys/invoice-documents.mjs": {

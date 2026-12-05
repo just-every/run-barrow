@@ -45,8 +45,11 @@ export async function publicTradeWelcome(db: D1Database) {
  return { name: displayName, about: welcome.about, website: welcome.website }
 }
 
-export async function firstOfferNames(db: D1Database) {
- return (await tradeWelcome(db))?.offers
+export async function firstOfferNames(db: D1Database, includeStarter: boolean) {
+ const row = await db.prepare(
+  "SELECT value_json FROM bw_settings WHERE key = ? OR (? AND key = 'starter-offer-notes') ORDER BY key = ? DESC LIMIT 1",
+ ).bind(key, Number(includeStarter), key).first<{ value_json: string }>()
+ return row ? (JSON.parse(row.value_json) as Pick<TradeWelcome, 'offers'>).offers : undefined
 }
 
 export async function tradeHome(request: Request, env: Bindings) {

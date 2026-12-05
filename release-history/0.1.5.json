@@ -1,0 +1,8 @@
+{
+  "version": "0.1.5",
+  "publicReleaseNotes": "Use the installation name for the default signed-in storefront, page titles, quote email subjects and staff report email subjects. Published storefront identities still apply.",
+  "migrations": [],
+  "breaking": false,
+  "agentUpdateInstructions": "Preserve src/branding.json when updating to the tagged source, then rebuild.",
+  "previousVersion": "0.1.4"
+}

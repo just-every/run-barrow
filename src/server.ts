@@ -67,7 +67,9 @@ const worker = {
   },
 } satisfies ExportedHandler<Bindings>
 
-export default withDemo(withFirstRun(worker, {
-  content: (firstRun as { content?: FirstRunContent }).content,
-  apply: applyFirstRun,
-}), { seed: seedDemo })
+const { content } = firstRun as { content?: FirstRunContent }
+const initialized = content
+  ? withFirstRun(worker, { content, apply: applyFirstRun })
+  : withFirstRun<Bindings, typeof worker>(worker, { starter: firstRun.starter })
+
+export default withDemo(initialized, { seed: seedDemo })
