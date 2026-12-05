@@ -1883,7 +1883,7 @@
       "executable": false
     },
     "src/barrow/account-erasure.ts": {
-      "sha256": "a77b8580880c86b183a64573d7cdb4127d908b307593f239b21c7b3dd7e9aefb",
+      "sha256": "939610c9f7287ea80dac5d51065e27ebb46d0b9b6bcb9f142ac155f1cd098cdc",
       "executable": false
     },
     "src/barrow/account-followup-sources.ts": {
@@ -2927,7 +2927,7 @@
       "executable": false
     },
     "src/barrow/ui/account-erasure.tsx": {
-      "sha256": "2781ede4d82890e5c8f9c9dd144ff663e2e6cc001bda3b7b8b8cf7a0052be79b",
+      "sha256": "fc302d98ad73c005486b3512793c4d7bff5206481d0d286bf27d5dcce36d5a18",
       "executable": false
     },
     "src/barrow/ui/account-form.tsx": {
@@ -6531,7 +6531,7 @@
       "executable": false
     },
     "tests/api/retention.test.mjs": {
-      "sha256": "8bf7339f961e47ba08e0ef69ab51d732b004d0bf9559e5cfba6ad0ab347e4d8b",
+      "sha256": "c4d9abf4cd9bfbf3c3ffd5836e95453d5a2097c03f22161c564d081aaa358e14",
       "executable": false
     },
     "tests/api/return-claims-fixture.mjs": {

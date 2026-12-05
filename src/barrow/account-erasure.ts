@@ -90,6 +90,7 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  const claimIds=new Set(claims.map(row=>row.id))
  const serviceOrderIds=new Set(claims.map(row=>row.order_id))
  const orders=r.bw_orders.filter(row=>row.account_id===accountId).map(row=>({...row,value:JSON.parse(row.value_json)}))
+ for(const order of orders)if(claimIds.has(order.value.fromReturn?.claimId))serviceOrderIds.add(order.id)
  const orderIds=new Set(orders.map(row=>row.id))
  const confirmations=r.bw_confirmations.filter(row=>orderIds.has(row.order_id))
  const serviceItems=new Set([...claims.flatMap(row=>['return:'+row.id,'followup:return:'+row.id,'followup:return-dispute:'+row.id]),
@@ -107,7 +108,7 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
   const required=serviceItems.has(id)
   const item:Item={kind,id,action,reason,floorUntil,...(required?{required:true}:{})};items.push(item)
   if(op.mode==='revoke'&&kind!=='access'){item.action='keep (access-only request)';item.reason='Access revocation does not redact held data';return}
-  if(!restoring&&required&&excluded.has(id))fail('EXCLUSION','A service case and its original order must be redacted together.')
+  if(!restoring&&required&&excluded.has(id))fail('EXCLUSION','A service case and its linked orders must be redacted together.')
   if(excluded.has(id)){item.action='keep by owner exclusion';item.reason=excluded.get(id)!;return}
   statements.push(...operations)
  }
@@ -235,7 +236,7 @@ async function plan(env:Bindings,op:ErasureOperation,state:Awaited<ReturnType<ty
  for(const row of orders) {
   const floor=orderFloors.get(row.id)??null,keep=retainedOrder(row.id),remove=op.deleteOrderIds.includes(row.id)
   if(remove&&keep)fail('RETENTION','A selected order is still inside its seven-year financial floor.')
-  if(remove&&serviceOrderIds.has(row.id)&&!restoring)fail('RETENTION','Keep the original order linked to its service case.')
+  if(remove&&serviceOrderIds.has(row.id)&&!restoring)fail('RETENTION','Keep orders linked to their service case.')
   const serviced=serviceOrderIds.has(row.id)
   const redactOrder=(value:unknown)=>serviced?redactService(value):redactSnapshot(value,people,op.accountEmail,'',personal)
   add('commercial history','order:'+row.id,keep?'keep unchanged':remove?'delete order; retain reconcilable receipt':'redact personal snapshot details',keep?'Seven calendar years from the latest recorded financial event':'Default after the floor is personal redaction; deletion needs a separate explicit choice',keep?[]:remove?[
@@ -342,7 +343,7 @@ export async function executeAccountErasure(env:Bindings,actor:Actor,p:any,mode:
   const priorServiceOrders=new Set(priorItems.filter(item=>item.required&&item.id.startsWith('order:')).map(item=>item.id))
   if(!priorItems.length||!reviewPlan.items.some(item=>item.required&&item.id.startsWith('order:')&&!priorServiceOrders.has(item.id)))fail('ERASED','This account is already erased.')
  }
- if(mode==='erase'&&reviewPlan.serviceRetentionUntil)fail('RETENTION',`A service case’s original order is retained until ${reviewPlan.serviceRetentionUntil}.`)
+ if(mode==='erase'&&reviewPlan.serviceRetentionUntil)fail('RETENTION',`An order linked to a service case is retained until ${reviewPlan.serviceRetentionUntil}.`)
  if(p.reviewHash!==await digest(JSON.stringify([state.reviewHash,reviewPlan.items])))fail('CHANGED','Refresh the erasure preview; its data or financial-floor decisions changed.')
  const result=await plan(env,operation,state)
  operation.receipt={id:operation.id,accountId:operation.accountId,actorId:actor.id,at:operation.at,reason,mode,request:{requester:state.request.requester,channel:state.request.channel,verificationNote:state.request.verification_note,revision:state.request.revision},policyRevision:state.policy?.revision??null,classes:result.classes,items:result.items,exclusions,custody:result.custody,backupWindows:{paidUntil:new Date(Date.parse(operation.at)+30*86400000).toISOString(),freeUntil:new Date(Date.parse(operation.at)+7*86400000).toISOString()},deletedOrders:result.orders.filter(row=>deleteOrderIds.includes(row.id)).map(row=>({id:row.id,currency:row.value.currency??'AUD',totalCents:row.value.totalCents,invoiceNumber:row.value.invoice?.number??null})),commercialHistory:'Preserved unchanged within the seven-year floor; no provider erasure or legal adequacy claimed'}

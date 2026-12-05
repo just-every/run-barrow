@@ -115,7 +115,7 @@ async function verifyServiceErasure(t) {
  const substituteCarrier='SHIP006 Private Alternate Carrier Reference',auditId='ship006-return-audit';
  const delivery={kind:'own-carrier',name:'Buyer carrier',totalCents:0,ownCarrierAccount:carrier};
  const substitutions=[{number:1,status:'declined',lines:order.lines,totalCents:order.totalCents,delivery:{...delivery,ownCarrierAccount:substituteCarrier},declineReason:'Please call '+purchaser}];
- const snapshot={...order,delivery,substitutions,deliveryLocation:location,shipTo:{...order.shipTo,line1:address},document:{...order.document,name:filename},termsAcceptance:{...order.termsAcceptance,printedName:purchaser}};
+ const snapshot={...order,customerName:purchaser,delivery,substitutions,deliveryLocation:location,shipTo:{...order.shipTo,line1:address},document:{...order.document,name:filename},termsAcceptance:{...order.termsAcceptance,printedName:purchaser}};
  await h.db.prepare('UPDATE bw_orders SET value_json=? WHERE id=?').bind(JSON.stringify(snapshot),order.id).run();
  const confirmationSnapshot={id:order.id,accountId:order.accountId,orderRevision:order.revision,customerName:'Buyer '+purchaser,reference:order.reference,
   lines:order.lines,currency:order.currency,termsDays:order.termsDays,totalCents:order.totalCents,delivery: snapshot.delivery,deliveryLocation:location,
@@ -129,7 +129,7 @@ async function verifyServiceErasure(t) {
   decision:{quantity:1,instructions,reason:decisionReason,by:reviewer,at:order.approvedAt,requestRevision:'ship006-request'},
   receipts:[{returnId:'ship006-receipt',quantity:1,baseQuantity:'1',by:reviewer,at:order.approvedAt}],
   history:[{action:'return.request',by:f.person.id,at:order.approvedAt,reason,revision:'ship006-request'}],revision:'ship006-case-revision'};
- const foreignOrder={...order,id:'ship006-foreign-order',accountId:other.id,accountRevision:other.revision,customerName:other.value.name,
+ const foreignOrder={...order,fromReturn:{claimId:claim.id,orderId:order.id,line:1,offerRevision:'foreign-copy'},id:'ship006-foreign-order',accountId:other.id,accountRevision:other.revision,customerName:other.value.name,
   preparedBy:reviewer,pierCustomerId:other.value.pierCustomerId,pierOrderId:'ship006-foreign-source',revision:'ship006-foreign-order'};
  const foreignClaim={...claim,id:'ship006-foreign-return',accountId:other.id,orderId:foreignOrder.id,orderRevision:foreignOrder.revision,
   pierOrderId:foreignOrder.pierOrderId,createdBy:reviewer,reason:'A different company’s return',condition:'Held by a different company',decision:undefined,history:[],receipts:[]};
@@ -162,13 +162,40 @@ async function verifyServiceErasure(t) {
  const early=await h.command('retention.erase-account',erasurePayload(preview),{status:409});
  assert.equal(early.error.code,'RETENTION');assert.deepEqual(await readRecords(),before);
  assert.equal((await h.request(casePath,f.buyer)).status,200);
- // Replay an aged archive fixture. The public erasure door never accepts backdated financial events.
+ const offer=await h.command('return.offer-replacement',{id:claim.id,revision:claim.revision,reason:'Replace the damaged unit'});
+ const accepted=await h.command('return.accept-replacement',{id:claim.id,revision:offer.revision,offerRevision:offer.replacement.revision,acknowledged:true},f.buyer);
+ const replacementId=accepted.replacement.resolution.orderId,replacementPath='/api/barrow/orders/'+replacementId;
+ const readReplacement=async target=>({
+  order:await target.api(replacementPath),
+  confirmations:(await target.api(replacementPath+'/confirmations')).confirmations
+ });
+ const replacement=await readReplacement(h);
+ assert.equal(replacement.confirmations.length,1);
+ for(const record of [replacement.order,replacement.confirmations[0].snapshot]){
+  assert.equal(record.customerName,purchaser);
+  assert.equal(record.shipTo.line1,address);
+  assert.equal(record.deliveryLocation,location);
+  assert.equal(record.totalCents,0);
+ }
+ // Only the replacement remains inside its floor. Erasing the account must still change nothing.
  await expireServiceOrder(h,order.id);
+ preview=await erasurePreview(h);
+ const retainedFloor=preview.items.find(item=>item.id==='order:'+replacementId).floorUntil;
+ assert.ok(retainedFloor);
+ assert.equal(preview.serviceRetentionUntil,retainedFloor);
+ const retained=await readRecords();
+ const refused=await h.command('retention.erase-account',erasurePayload(preview),{status:409});
+ assert.equal(refused.error.code,'RETENTION');
+ assert.deepEqual(await readRecords(),retained);
+ assert.deepEqual(await readReplacement(h),replacement);
+ assert.equal((await h.request(casePath,f.buyer)).status,200);
+ const foreignOrderPath='/api/barrow/orders/'+foreignOrder.id,foreignSnapshot=await h.api(foreignOrderPath);
+ await expireServiceOrder(h,replacementId);
  const archiveBefore=await archive(h);
  preview=await erasurePreview(h);
  assert.equal(preview.serviceRetentionUntil,null);
  const payload=erasurePayload(preview);
- for(const id of ['return:'+claim.id,'confirmation:'+order.id+':1','quote:'+quote.id,'audit:'+auditId]){
+ for(const id of ['return:'+claim.id,'confirmation:'+order.id+':1','order:'+replacementId,'confirmation:'+replacementId+':1','quote:'+quote.id,'audit:'+auditId]){
   const rejected=await h.command('retention.erase-account',{...payload,exclusions:[{id,reason:'Keep this snapshot'}]},{status:409});
   assert.equal(rejected.error.code,'EXCLUSION');
  }
@@ -177,7 +204,15 @@ async function verifyServiceErasure(t) {
  async function assertErased(target) {
   const erased=await readCase(target),original=await target.api(orderPath),exported=await target.api('/api/barrow/export.json');
   const confirmation=exported.confirmations.find(row=>row.orderId===order.id);
-  const outputs=[JSON.stringify(erased),JSON.stringify(original),JSON.stringify(exported),JSON.stringify(await readAudit(target)),
+  const linked=await readReplacement(target);
+  assert.deepEqual(linked.order.fromReturn,replacement.order.fromReturn);
+  assert.deepEqual(erased.replacement.resolution,accepted.replacement.resolution);
+  assert.equal(linked.confirmations.length,replacement.confirmations.length);
+  for(const record of [linked.order,linked.confirmations[0].snapshot]){
+   assert.equal(record.id,replacementId);assert.equal(record.totalCents,0);
+   assert.deepEqual(record.lines,replacement.order.lines);
+  }
+  const outputs=[JSON.stringify(linked),JSON.stringify(erased),JSON.stringify(original),JSON.stringify(exported),JSON.stringify(await readAudit(target)),
    ...await Promise.all(csvKinds.map(kind=>readCsv(target,kind)))];
   for(const output of outputs)for(const value of [purchaser,address,location,carrier,substituteCarrier,filename,reason,condition,instructions,decisionReason])assert.ok(!output.includes(value),`Erasure must remove ${value}`);
   assert.equal(erased.restored,true);assert.equal(erased.decision.quantity,claim.decision.quantity);
@@ -202,12 +237,13 @@ async function verifyServiceErasure(t) {
  const newReturn=await h.command('return.request',{orderId:order.id,line:1,quantity:1,reason,condition},{status:409});
  assert.equal(newReturn.error.code,'RETURN_ERASED');
  assert.deepEqual(await readCase(h,foreignPath),foreignBefore);
+ assert.deepEqual(await h.api(foreignOrderPath),foreignSnapshot);
  const afterArchive=await archive(h);
  const replay=await installation();t.after(()=>replay.close());await restore(replay,archiveBefore,{journalSource:h});
  await assertErased(replay);
  const restored=await installation();t.after(()=>restored.close());await restore(restored,afterArchive);
  await assertErased(restored);
- for(const path of [orderPath,orderPath+'/confirmations'])assert.deepEqual(await restored.api(path),await h.api(path));
+ for(const path of [orderPath,orderPath+'/confirmations',replacementPath,replacementPath+'/confirmations'])assert.deepEqual(await restored.api(path),await h.api(path));
  assert.deepEqual((await restored.api(casePath)).claims,(await h.api(casePath)).claims);
 }
 async function verifyLegacyServiceErasure(t) {
