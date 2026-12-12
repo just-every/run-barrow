@@ -20,6 +20,7 @@
           "src/server.dev.ts",
           "src/server.ts",
           "src/modules/agent-door",
+          "src/modules/agent-access-revocation",
           "src/modules/business-settings",
           "src/foundation/runtime"
         ],

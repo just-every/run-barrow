@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.6 — 2026-12-12
+
+Business can verify the active owner and revoke individual agent tokens. Barrow adds storefront branding, seasonal assortments and private lookbooks, offline orders and scanning, split releases, net terms, prebook deposits, invoice reminders, parcel tracking, cancellation and return credits, and imports from Brandboom, Pepperi and Shopify B2B.
+
+Also includes trade show intake, catalog search, credit reviews, resale certificate renewals, invoice delivery, replacement orders, setup content and account erasure improvements. Preserve branding and the original erasure journal. Apply migrations 0082 through 0091 in order.
+
 ## 0.1.5
 
 - The default signed-in storefront, page titles and staff report and quote email subjects use the setup name. Published storefront identities still apply.

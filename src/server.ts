@@ -14,6 +14,7 @@ import { escalateApprovals } from './barrow/approval-escalation'
 import { withFirstRun, type FirstRunContent } from '@runeditrun/rer/modules/first-run'
 import firstRun from './first-run.json'
 import { applyFirstRun, tradeHome } from './barrow/first-run'
+import { OWNER_CLAIM_STATUS_PATH, ownerClaimStatusResponse } from './modules/demo/owner-claim-status.mjs'
 import { withDemo } from './modules/demo/index.mjs'
 import { seedDemo } from './demo'
 import { rejectedResponse } from './base/rejected-response'
@@ -67,7 +68,16 @@ const worker = {
   },
 } satisfies ExportedHandler<Bindings>
 
-export default withDemo(withFirstRun(worker, {
+const app = withDemo(withFirstRun(worker, {
   content: (firstRun as { content?: FirstRunContent }).content,
   apply: applyFirstRun,
 }), { seed: seedDemo })
+
+// A signed status read must not run first-use setup or initialize the erasure journal.
+export default {
+  ...app,
+  fetch(request, env, execution) {
+    if (new URL(request.url).pathname === OWNER_CLAIM_STATUS_PATH) return ownerClaimStatusResponse(request, runtimeBindings(env))
+    return app.fetch(request, env, execution)
+  },
+} satisfies ExportedHandler<Bindings>

@@ -34,3 +34,7 @@ Archived self-service checkout approvals are retained for reference. Enable chec
 2. In a separate checkout, integrate the chosen upstream revision with your adaptation. Keep the existing project, Worker and D1 identities. Preserve the names and bytes of applied migrations. If the adaptation needs a schema change, add a new forward migration after the upstream migrations.
 3. In the restored rehearsal installation, stop the app, switch to the integrated revision, run `rer install` and start `rer dev`. Keep the same local state and journal for this upgrade. Re-check the storefront, a representative account and its price rules, export and one buyer order. Run the touched tests and the [seed checks](../README.md#development) with the app stopped.
 4. Apply the tested upgrade to the live installation only after taking a current backup. Recovery from a failed schema upgrade uses the previous adapted revision and a verified pre-upgrade archive with the complete current source journal. Keep the failed store available for diagnosis.
+
+## Agent access after recovery
+
+Backups exclude installer grants and local mailbox proof. If a backup predates a token revocation, keep agent access closed until later denials are restored or the affected tokens expire.
