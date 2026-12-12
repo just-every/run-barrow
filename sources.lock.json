@@ -140,11 +140,11 @@
       "executable": false
     },
     "base-copies.json": {
-      "sha256": "f91d69da62c63c0b2f04c1ada4d7ff6782bd6e88e22abb01b1bdc80092642754",
+      "sha256": "32f4647cf472d15fa4865f7448496aedddb8ef5b039b70c12de9b1a3a2b0fa93",
       "executable": false
     },
     "CHANGELOG.md": {
-      "sha256": "0973685512776d90acf08dcac8ef161b233b6e310d01f91d6b1dd2263bebf060",
+      "sha256": "f086693d3e0e4e8b0c82712df056348fc0c6db6f886cd26516a2b73066699609",
       "executable": false
     },
     "CLAUDE.md": {
@@ -772,7 +772,7 @@
       "executable": false
     },
     "package.json": {
-      "sha256": "602612e5407862e439020eaf1b9d4b73388cc85f66d80fc293a3f634905af826",
+      "sha256": "431aa974e6405b03abfe48d6f9601c3aa3b01cef806ec308267c773d68bb2cf0",
       "executable": false
     },
     "packaging.json": {
@@ -780,7 +780,7 @@
       "executable": false
     },
     "pnpm-lock.yaml": {
-      "sha256": "7f7b176dd6f532c5ed1e645f5be9aa6e6e6248b5959e0daf95f2cf17f6a55c8f",
+      "sha256": "c2781dd90e39125dd8bf74671358fd626aae800d61cc1732f60fc6f19b093908",
       "executable": false
     },
     "public/apple-touch-icon.png": {
@@ -1064,7 +1064,7 @@
       "executable": false
     },
     "RELEASE.json": {
-      "sha256": "b18592e0d78f00cf01d69c929282681db6635419bb8a615a12d5da6f7f449965",
+      "sha256": "c6a81eb9edbd05486bf0bb71b9ed0d9c5582f3695fedb44ddf6f5b153dd9ae5f",
       "executable": false
     },
     "rer-project.json": {
@@ -6464,7 +6464,7 @@
       "executable": false
     },
     "tests/api/hosted-mail.test.mjs": {
-      "sha256": "ff70f571d6d46b02817c754fc36425ce3a4862e66969c16ef68cff3e36e59f59",
+      "sha256": "8a6fd36bec61f438e8004f903d55dabe937a76e2291387dbeffd0cca1c281e1d",
       "executable": false
     },
     "tests/api/integration-api.test.mjs": {
@@ -7068,7 +7068,7 @@
       "executable": false
     },
     "vite.config.ts": {
-      "sha256": "51492b05b04163e6b32addc12af81360847370972f39b3690b3b634d6dd4a5db",
+      "sha256": "6d9b534ddcc7f10eed186d498b3af6b6b07dbc516313a982ebe5cdb5414a4eb0",
       "executable": false
     },
     "wrangler.jsonc": {

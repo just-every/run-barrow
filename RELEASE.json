@@ -1,6 +1,6 @@
 {
   "version": "0.1.6",
-  "publicReleaseNotes": "Business can verify the active owner and revoke individual agent tokens. Barrow adds storefront branding, seasonal assortments and private lookbooks, offline orders and scanning, split releases, net terms, prebook deposits, invoice reminders, parcel tracking, cancellation and return credits, and imports from Brandboom, Pepperi and Shopify B2B.",
+  "publicReleaseNotes": "Business can verify the active owner and revoke individual agent tokens. With mail off, only the owner receives a one-use invitation link to share manually. Barrow adds storefront branding, seasonal assortments and private lookbooks, offline orders and scanning, split releases, net terms, prebook deposits, invoice reminders, parcel tracking, cancellation and return credits, and imports from Brandboom, Pepperi and Shopify B2B.",
   "migrations": [
     "0082_offline_drafts.sql",
     "0083_order_release_groups.sql",

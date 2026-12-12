@@ -170,12 +170,11 @@ async function verifyMailOff(t) {
  const page=await h.request('/signin',{as:''});
  assert.equal(page.status,200);
  assert.doesNotMatch(await page.text(),/action="\/auth\/magic-link"/);
- const refused=await h.request('/auth/magic-link',{method:'POST',as:'',body:{email:'owner@example.test'}});
- assert.equal(refused.status,503);
- assert.equal((await refused.json()).error,'mail_unavailable');
- const invitation=await h.request('/auth/invite',{method:'POST',body:{email:'buyer@example.test',displayName:'Buyer',role:'member',returnTo:'/app'}});
- assert.equal(invitation.status,503);
- assert.equal((await invitation.json()).error,'mail_unavailable');
+ for (const path of ['/auth/magic-link','/auth/owner-magic-link']) {
+  const refused=await h.request(path,{method:'POST',as:'',body:{email:'owner@example.test'}});
+  assert.equal(refused.status,503,path);
+  assert.equal((await refused.json()).error,'mail_unavailable',path);
+ }
  assert.equal(h.mail.requests.length,0);
 
  // Stand in for the Cloudflare D1 write that rer signin makes using the deployer's token.
@@ -194,9 +193,64 @@ async function verifyMailOff(t) {
  assert.equal((await h.request('/auth/owner-signin',confirm)).status,400);
 }
 
+async function verifyManualInvitation(t) {
+ const h=await installation({https:true,bindings:{AUTH_LOCAL:'false',MAIL_PROVIDER:'none',MAIL_FROM:'',MAIL_API_KEY:''}});
+ t.after(()=>h.close());
+ const invite=(email,role='member',as=h.cookie)=>h.request('/auth/invite',{
+  method:'POST',as,body:{email,displayName:'Hosted invitee',role,returnTo:'/app'},
+ });
+ async function acceptManualInvitation(email,role) {
+  const invitation=await invite(email,role);
+  assert.equal(invitation.status,202);
+  assert.equal(invitation.headers.get('cache-control'),'no-store');
+  const {status,delivery,inviteUrl,expiresAt}=await invitation.json();
+  assert.equal(status,'accepted');
+  assert.equal(delivery,'failed');
+  assert.ok(Number.isSafeInteger(expiresAt) && expiresAt>Date.now(),'The invitation has a future expiration');
+  assert.ok(URL.canParse(inviteUrl),'The owner receives a confirmation URL');
+  const link=new URL(inviteUrl);
+  assert.ok(link.origin===h.origin && link.pathname==='/auth/confirm','The invitation points to this installation');
+  const token=link.searchParams.get('token');
+  assert.ok(token,'The confirmation URL contains a credential');
+  const preview=await h.request(link.pathname+link.search,{as:''});
+  assert.equal(preview.status,200);
+  assert.equal(preview.headers.has('set-cookie'),false);
+  const confirm={method:'POST',as:'',body:{token}};
+  const accepted=await h.request('/auth/confirm',confirm);
+  assert.equal(accepted.status,303);
+  assert.ok(accepted.headers.get('location')==='/app','Confirmation returns to the requested app path');
+  const as=accepted.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+  assert.ok(as,'Confirmation creates a session');
+  const {actor}=await h.api('/api/barrow/state',undefined,{as});
+  assert.equal(actor.email,email);
+  assert.equal(actor.role,role);
+  const replay=await h.request('/auth/confirm',confirm);
+  assert.equal(replay.status,400);
+  assert.equal(replay.headers.has('set-cookie'),false);
+  return as;
+ }
+ const admin=await acceptManualInvitation('manual-admin@example.test','admin');
+ const member=await acceptManualInvitation('manual-buyer@example.test','member');
+ const target='manual-refused@example.test';
+ for (const [as,status,error] of [['',401,'unauthenticated'],[member,403,'forbidden'],[admin,503,'mail_unavailable']]) {
+  const refused=await invite(target,'member',as);
+  assert.equal(refused.status,status);
+  assert.equal(refused.headers.has('set-cookie'),false);
+  assert.equal(refused.headers.has('location'),false);
+  const body=await refused.json();
+  assert.ok(Object.keys(body).length===1 && body.error===error,'The refusal returns only the expected error');
+ }
+ const tokens=await h.db.prepare(`SELECT COUNT(*) AS issued, COUNT(t.revoked_at) AS revoked
+  FROM oa_tokens t JOIN oa_operators o ON o.id=t.operator_id WHERE o.email=? AND t.kind='invite'`).bind(target).first();
+ assert.deepEqual(tokens,{issued:1,revoked:1});
+ assert.equal(h.mail.requests.length,0);
+ assert.equal(h.mail.deliveries.length,0);
+}
+
 test('Hosted invoice mail respects delivery and disabled mail settings', async t => {
  await runScenarios(t, [
   ['supplier finance sends one issued invoice email across concurrent requests and replay', verifyInvoiceDelivery],
-  ['mail-off hosted installation refuses email and accepts a one-use owner sign-in', verifyMailOff],
+  ['mail-off hosted installation refuses magic links and accepts a one-use owner sign-in', verifyMailOff],
+  ['mail-off hosted installation returns a one-use manual invitation only to its owner', verifyManualInvitation],
  ]);
 });
