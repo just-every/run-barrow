@@ -1,5 +1,9 @@
 # Changes
 
+## 0.1.7 — 2026-12-14
+
+Saved drafts with fractional quantities now explain how Barrow rounds each line before adding it to the total. Prices and saved orders are unchanged.
+
 ## 0.1.6 — 2026-12-12
 
 Business can verify the active owner and revoke individual agent tokens. With mail off, only the owner receives a one-use invitation link to share manually. Barrow adds storefront branding, seasonal assortments and private lookbooks, offline orders and scanning, split releases, net terms, prebook deposits, invoice reminders, parcel tracking, cancellation and return credits, and imports from Brandboom, Pepperi and Shopify B2B.
