@@ -81,7 +81,12 @@ export async function proveStyleImpact(t) {
  const path = '/api/barrow/orders/style-impact';
  const query = (filters = {}) => path + '?' + new URLSearchParams({ product: ' linen runner ', color: 'moss', size: 'small', from: requestedDate, to: requestedDate, ...filters });
  const read = (filters, who) => h.api(query(filters), undefined, who);
- const rowsBefore = await h.db.prepare('SELECT id, revision FROM bw_orders ORDER BY id').all();
+ const orderRows = async () => {
+  const { success, results } = await h.db.prepare('SELECT * FROM bw_orders ORDER BY id').all();
+  assert.equal(success, true);
+  return results;
+ };
+ const rowsBefore = await orderRows();
  const preview = await read();
  assert.deepEqual(preview.issues, []);
  assert.deepEqual(preview.orders.map(row => row.id).sort(), [partial.id, release.releaseId, book.id].sort());
@@ -92,7 +97,7 @@ export async function proveStyleImpact(t) {
   [['cedar', 'USD', '11', 13200], ['wren', 'CAD', '2', 3400]]);
  assert.deepEqual(preview.currencies.map(({ currency, quantities, wholesaleCents }) => [currency, quantities[0].quantity, wholesaleCents]),
   [['CAD', '2', 3400], ['USD', '11', 13200]]);
- assert.deepEqual(await h.db.prepare('SELECT id, revision FROM bw_orders ORDER BY id').all(), rowsBefore);
+ assert.deepEqual(await orderRows(), rowsBefore);
  assert.equal(mutations, 2, 'preview never sends Pier stock commands');
 
  const navy = await read({ from: nextWindow, to: nextWindow, color: 'Navy', size: 'Large' });

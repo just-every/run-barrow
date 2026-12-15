@@ -6712,7 +6712,7 @@
       "executable": false
     },
     "tests/api/style-impact-proof.mjs": {
-      "sha256": "58597d55f09ca29395666c8c54d444de7448e08c42a1763b058f3db15414cf51",
+      "sha256": "357e4c3ffe6081c63a96a0c367ca2206fd55896d71b141b95686eb60aa9ecefb",
       "executable": false
     },
     "tests/api/substitutions.test.mjs": {
