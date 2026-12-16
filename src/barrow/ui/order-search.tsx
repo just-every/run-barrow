@@ -55,19 +55,26 @@ export function OrderSearch() {
     catch (cause) { setError(errorMessage(cause)) }
     finally { setLoading(false) }
   }
-  return <section className="br-card br-stack" aria-label="Operational order search">
-    <h3>Operational order search</h3>
+  return <section className="br-card br-stack br-lookup" aria-label="Operational order search">
+    <h3>Order lookup</h3>
     <form className="br-stack" role="search" aria-label="Search operational orders" onSubmit={event => {
       event.preventDefault()
       if (!loading) void search({ ...filters }, 1)
     }}>
-      <div className="br-form-grid">
-        {([['company', 'Company'], ['po', 'PO reference'], ['externalId', 'External order ID'], ['sku', 'SKU'], ['trackingNumber', 'Tracking number']] as const).map(([key, label]) => <label key={key}>{label}<input disabled={loading} maxLength={160} value={filters[key]} onChange={event => setFilters(current => ({ ...current, [key]: event.target.value }))} /></label>)}
-        <label>Sort orders<select disabled={loading} value={filters.sort} onChange={event => setFilters(current => ({ ...current, sort: event.target.value }))}>
-          <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="ship-asc">Ship window: earliest first</option><option value="ship-desc">Ship window: latest first</option>
-        </select></label>
+      <label>Tracking number<input disabled={loading} maxLength={160} value={filters.trackingNumber}
+        onChange={event => setFilters(current => ({ ...current, trackingNumber: event.target.value }))} /></label>
+      <details className="br-details">
+        <summary>Company, PO, external ID, SKU & sort{(filters.company || filters.po || filters.externalId || filters.sku || filters.sort !== 'newest') && ' · Active'}</summary>
+        <div className="br-form-grid">
+          {([['company', 'Company'], ['po', 'PO reference'], ['externalId', 'External order ID'], ['sku', 'SKU']] as const).map(([key, label]) => <label key={key}>{label}<input disabled={loading} maxLength={160} value={filters[key]} onChange={event => setFilters(current => ({ ...current, [key]: event.target.value }))} /></label>)}
+          <label>Sort orders<select disabled={loading} value={filters.sort} onChange={event => setFilters(current => ({ ...current, sort: event.target.value }))}>
+            <option value="newest">Newest first</option><option value="oldest">Oldest first</option><option value="ship-asc">Ship window: earliest first</option><option value="ship-desc">Ship window: latest first</option>
+          </select></label>
+        </div>
+      </details>
+      <div className="br-actions"><button type="submit" disabled={loading}>Search</button>
+        {(result || error) && <button type="button" className="br-quiet" onClick={() => {setResult(null);setError('')}}>Close results</button>}
       </div>
-      <div className="br-actions"><button type="submit" disabled={loading}>Search</button></div>
     </form>
     {loading && <p role="status">Searching orders…</p>}
     {error && <p role="alert">{error}</p>}

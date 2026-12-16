@@ -1,8 +1,26 @@
 import { Flat } from './flat'
 import type { StyleRow } from './styles'
 import { when } from './types'
-import type { PriceDisplay } from '../price-display'
+import { priceLabels, type PriceDisplay } from '../price-display'
 import { StorefrontPrice } from './storefront-price'
+
+// Group adjacent sizes only when the entire customer-facing price is identical.
+export function StylePrices({ row, display }: { row: StyleRow; display: PriceDisplay }) {
+  const currency = row.currency ?? 'USD'
+  const groups: { label: string; sizes: string[] }[] = []
+  for (const size of row.sizes) {
+    const label = priceLabels(row.cells[size], currency, display)
+    const last = groups.at(-1)
+    if (last?.label === label) last.sizes.push(size)
+    else groups.push({ label, sizes: [size] })
+  }
+  return <div className="br-style-prices">{groups.map(({ sizes }) => (
+    <div key={sizes[0]}>
+      {groups.length > 1 && <strong>{sizes.join(', ')}</strong>}
+      <StorefrontPrice item={row.cells[sizes[0]]} currency={currency} display={display} />
+    </div>
+  ))}</div>
+}
 
 // The large card beside the matrix: the style the rep last touched, its prices and what Pier can promise per size.
 export function StyleCard({ row, observedAt, priceDisplay, offline = false }: { row?: StyleRow; observedAt: string; priceDisplay: PriceDisplay; offline?: boolean }) {
@@ -20,7 +38,7 @@ export function StyleCard({ row, observedAt, priceDisplay, offline = false }: { 
       <Flat name={row.name} code={row.key} />
       <div>
         <h2>{row.name}</h2>
-        <div className="br-style-price">{row.sizes.map(size=><div key={size}>{row.sizes.length>1&&<strong>{size}</strong>}<StorefrontPrice item={row.cells[size]} currency={row.currency ?? 'USD'} display={priceDisplay}/></div>)}</div>
+        <StylePrices row={row} display={priceDisplay} />
         <p className="br-style-sku">{row.key} · {first.unit}</p>
       </div>
     </div>

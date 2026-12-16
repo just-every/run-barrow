@@ -6,7 +6,7 @@ import type { CatalogueItem } from './types'
 import { quantityProblem } from '../quantity-rules'
 import { money as formatMoney, when } from './types'
 import type { PriceDisplay } from '../price-display'
-import { StorefrontPrice } from './storefront-price'
+import { StylePrices } from './style-card'
 
 /** A draft line whose agreed price moved after the draft was written. */
 export interface PriceChange { from: number; to: number; currency: RecordedCurrency }
@@ -38,7 +38,7 @@ export function StyleMatrix({ priceDisplay, offline = false, prefix, orderQuanti
   const money=(cents:number,code:RecordedCurrency=rows[0]?.currency??'USD')=>formatMoney(cents,code)
   return <div className="br-matrix-wrap"><table className="br-matrix" style={{ ['--br-sizes' as string]: columns.length }}>
     <caption className="br-sr-only">Order quantities by style and size</caption>
-    <thead><tr><th scope="col" className="br-col-style">Style</th><th scope="col" className="br-col-price">Price</th>{columns.map(size => <th scope="col" key={size} className="br-col-size">{size}</th>)}<th scope="col" className="br-col-units">Units</th><th scope="col" className="br-col-line">Line $</th></tr></thead>
+    <thead><tr><th scope="col" className="br-col-style">Style</th><th scope="col" className="br-col-price">Price</th>{columns.map(size => <th scope="col" key={size} className="br-col-size">{size}</th>)}<th scope="col" className="br-col-units">Units</th><th scope="col" className="br-col-line">Line total</th></tr></thead>
     <tbody>{rows.map(row => {
       const skus = row.sizes.map(size => row.cells[size].sku)
       const moved = skus.filter(sku => changes[sku] && quantityOf(quantities[sku]) > 0)
@@ -52,12 +52,12 @@ export function StyleMatrix({ priceDisplay, offline = false, prefix, orderQuanti
             <Flat name={row.name} code={row.key} />
             <span><span className="br-style-name">{row.name}</span>{row.note && priceDisplay!=='retail' && <span className="br-style-note">{row.note}</span>}{skus.filter(sku=>pricingReasons?.[sku]).map(sku=><span className="br-style-note" aria-label="Current pricing rules" key={sku}>{sku}: {pricingReasons![sku]}</span>)}{settled && <span className="br-style-kept">Kept {newPrices.join(', ')} ✓</span>}</span>
           </button></th>
-          <td className="br-col-price">{row.sizes.map(size=><span key={size}>{row.sizes.length>1&&<strong>{size}</strong>}<StorefrontPrice item={row.cells[size]} currency={row.currency ?? 'USD'} display={priceDisplay}/></span>)}</td>
+          <td className="br-col-price"><StylePrices row={row} display={priceDisplay} /></td>
           {columns.map(size => {
             const item = row.cells[size]
-            if (!item) return <td key={size} className="br-col-size"><span className="br-cell br-cell-none" title={`${size} is not offered`}>–</span></td>
+            if (!item) return <td key={size} className="br-col-size" data-size={size}><span className="br-cell br-cell-none" title={`${size} is not offered`}>–</span></td>
             const value = quantities[item.sku] ?? '', problem = cellProblem(item, value, offline) || (orderQuantityProblem?.sku === item.sku ? orderQuantityProblem.message : '')
-            return <td key={size} className="br-col-size"><input id={quantityId(prefix, item.sku)} ref={element => { if (element) cells.current?.set(item.sku, element); else cells.current?.delete(item.sku) }}
+            return <td key={size} className="br-col-size" data-size={size}><input id={quantityId(prefix, item.sku)} ref={element => { if (element) cells.current?.set(item.sku, element); else cells.current?.delete(item.sku) }}
               className={`br-cell${quantityOf(value) > 0 ? ' br-cell-filled' : ''}`} type="number" inputMode="numeric" min="0" step="1" placeholder="–" value={value} readOnly={busy}
               aria-label={`${size} quantity for ${row.name}`} aria-invalid={problem ? true : undefined} aria-describedby={problem ? `${quantityId(prefix, item.sku)}-error` : undefined} title={problem || `${item.sku} · ${item.available} ${offline ? 'in snapshot' : 'available'}${item.awaitingRelease ? ` · ${item.awaitingRelease} held until Pier confirms a cancelled order’s release` : ''}`}
               onFocus={() => onSelect(row.key)} onChange={event => onQuantity(item.sku, event.target.value)} />{problem && <p id={`${quantityId(prefix, item.sku)}-error`} className="br-field-error">{problem}</p>}</td>

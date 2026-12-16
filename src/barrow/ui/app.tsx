@@ -233,10 +233,20 @@ export function BarrowApp() {
   const buyerPages = {catalog:pad,sheets:'Line sheets',orders:'Orders'}
   const navigation = supplier ? tabs.map(page=>({page,label:page})) : [...branding.navigation.filter(item=>tabs.includes(buyerPages[item.page])).map(item=>({page:buyerPages[item.page],label:item.label})),...tabs.filter(page=>!Object.values(buyerPages).includes(page)).map(page=>({page,label:page}))]
 
+  const management = supplier ? navigation.filter(item => ['Move in', 'Data', 'Audit', 'Team', 'Settings'].includes(item.page)) : []
+  const pageButton = (item: typeof navigation[number]) => (
+    <button key={item.page} aria-current={activeTab === item.page ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>
+  )
+
   return <div className="barrow br-storefront" style={brandStyle}>
     <HydrationUnit><header className="br-top">
       <a href="/app" className="br-brand"><img className={`br-mark${branding.logoSrc?' br-merchant-logo':''}`} src={branding.logoSrc ?? '/brand/mark.svg'} alt="" width="26" height="26" /><span data-rer-name>{branding.displayName}</span></a>
-      <nav className="br-nav" aria-label="Storefront pages">{state && navigation.map(item => <button key={item.page} aria-current={activeTab === item.page ? 'page' : undefined} onClick={() => go(item.page)}>{item.label}</button>)}</nav>
+      <nav className="br-nav" aria-label="Storefront pages">
+        {state && navigation.filter(item => !management.includes(item)).map(pageButton)}
+        {state && management.length > 0 && <div className="br-management" role="group" aria-label="Administration">
+          {management.map(pageButton)}
+        </div>}
+      </nav>
       <div className="br-session">{staff?.role==='rep' && <a href={offlinePath}>Offline workspace</a>}{state && <><span className="br-email">{state.actor.email}</span><span className="br-badge">{supplier ? 'Supplier' : 'Trade customer'}</span></>}
         <form method="post" action="/auth/signout" onSubmit={event => { event.preventDefault(); void signOut() }}><button className="br-quiet" disabled={signingOut || busy}>{signingOut ? 'Signing out…' : 'Sign out'}</button></form>
       </div>
@@ -287,11 +297,12 @@ export function BarrowApp() {
           {(legacySupplier || staffSelling) && <div hidden={activeTab !== pad}><Visits seller={{id: state.actor.id, canPublish: legacySupplier}} accountId={activeTab === pad ? selected?.id : undefined} version={state} canSell canHandOff={legacySupplier || staff?.role === 'sales-manager' && staff.warehouses === 'all'} busy={busy} run={run} /></div>}
           {activeTab === 'Orders' && staff?.role === 'operations' && staff.warehouses === 'all' && <Visits version={state} canSell={false} canHandOff busy={busy} run={run} />}
           {activeTab === 'Orders' && !supplier && rights.includes('approver') && <ApprovalNotices version={state} />}
-          {activeTab === 'Orders' && legacySupplier && <SeasonalRetirementReview accounts={state.accounts} />}
-          {activeTab === 'Orders' && <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>}
-          {activeTab === 'Orders' && !supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
           {activeTab === 'Settings' && supplier && <OrderNoticePreferences/>}
-          {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} canPreviewStyleImpact={legacySupplier||staff?.role==='sales-manager'&&staff.warehouses==='all'} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} onRenewCertificate={!supplier && companyAdmin ? setCertificateRenewal : undefined} />}
+          {activeTab === 'Orders' && <Orders focusOrderId={focusOrderId} onResultFocused={() => { setFocusOrderId(''); returnFocus.current = null }} orders={state.orders} accounts={state.accounts} people={state.people} viewer={state.actor.id} supplier={supplier} canOperate={legacySupplier||Boolean(staff&&['sales-manager','operations'].includes(staff.role)&&staff.warehouses==='all')} canPreviewStyleImpact={legacySupplier||staff?.role==='sales-manager'&&staff.warehouses==='all'} stockExceptionLimitCents={staff?.stockExceptionLimitCents} canExcept={legacySupplier||staff?.role==='sales-manager'&&staff.stockExceptionLimitCents>0} canQuote={legacySupplier||staff?.role==='sales-manager'} companyApprover={legacySupplier||rights.includes('approver')} companyManager={!staff&&rights.includes('administrator')} canPurchase={legacySupplier||staffSelling||rights.includes('purchaser')} finance={finance} busy={busy} run={run} onOpen={order => openPad(order.accountId, order.id)} onRenewCertificate={!supplier && companyAdmin ? setCertificateRenewal : undefined}>
+            {legacySupplier && <SeasonalRetirementReview accounts={state.accounts} />}
+            <OrderNotices version={state} onOpen={id=>setFocusOrderId(id)}/>
+            {!supplier && <details className="br-details" onToggle={event=>setNoticePreferencesOpen(event.currentTarget.open)}><summary>Order notice preferences</summary>{noticePreferencesOpen&&<OrderNoticePreferences onSaved={()=>void reload()}/>}</details>}
+          </Orders>}
           {activeTab === 'Orders' && (legacySupplier||staffSelling||!staff&&purchasing) && <Quotes canApproveDiscount={legacySupplier||staff?.role==='sales-manager'} discountLimitCents={staff?.discountLimitCents} canQuoteDelivery={legacySupplier||staff?.role==='sales-manager'} canPurchase={legacySupplier||staffSelling||Boolean(state.actor.company?.rights.includes('purchaser'))} supplier={supplier} busy={busy} run={run} version={state.orders} />}
           {activeTab === 'Orders' && finance && <StatementCard accounts={state.accounts} />}
           {activeTab === 'Orders' && !supplier && rights.includes('finance') && state.actor.company && <InvoiceReminderPreference key={state.actor.company.accountId} accountId={state.actor.company.accountId} />}

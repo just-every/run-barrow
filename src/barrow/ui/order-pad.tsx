@@ -5,7 +5,7 @@ import { supplierDate } from '../model'
 import { offlinePrices, type OfflineDraft } from '../offline-draft'
 import { applyPromotions } from '../promotion-pricing'
 import { prepareLines } from '../unit-lines'
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent, type SetStateAction } from 'react'
 import { request, errorMessage } from './api'
 import { AccountPicker, Empty, ErrorSummary, Notice, type FieldProblem } from './primitives'
 import { OrderReleasePad } from './order-release-pad'
@@ -22,10 +22,11 @@ import { groupStyles, quantityOf, type StyleRow } from './styles'
 import type { Account, Catalogue, CatalogueItem, Order, RunCommand } from './types'
 import { useLocations } from './locations'
 import type { OfflineDraftQueue } from './offline-drafts'
-import { byAgent, clock, money as formatMoney, terms, town, when } from './types'
+import { clock, money as formatMoney, terms, town, when } from './types'
 import { BarcodeCamera } from './barcode-camera'
 
 interface Props {
+  pickers: ReactNode
   account: Account; accounts: Account[]; supplier: boolean; offlineRep?: boolean; canPurchase?:boolean; draft?: Order; draftCount: number; commandError?: string; run: RunCommand; busy: boolean; offlineDrafts: OfflineDraftQueue
   onAccount: (id: string) => void; onDraft: (id: string) => void; onPrepared: () => void
 }
@@ -38,7 +39,7 @@ const barcodeKey = (code: string) => /^0\d{12}$/.test(code) ? code.slice(1) : co
 const barcodeNotFound = 'Code not found. Search by SKU or style instead.'
 
 // The rep's order pad: one account, a large style card beside the size matrix, and the running total always in view.
-export function OrderPad({ account, accounts, supplier, offlineRep=false, canPurchase=true, draft, draftCount, commandError='', run, busy, offlineDrafts, onAccount, onDraft, onPrepared }: Props) {
+export function OrderPad({ pickers, account, accounts, supplier, offlineRep=false, canPurchase=true, draft, draftCount, commandError='', run, busy, offlineDrafts, onAccount, onDraft, onPrepared }: Props) {
   const prefix = useId()
   const [validationAttempt, setValidationAttempt] = useState(0)
   const [catalogue, setCatalogue] = useState<Catalogue | null>(null)
@@ -178,6 +179,18 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
     for (const row of unsettled) problems.push({ id: `${prefix}-price-${encodeURIComponent(row.key)}`, label: row.name, message: 'Review and settle the changed price.' })
   }
 
+  function reviewPrice(row: StyleRow) {
+    if (!visibleRows.some(visible => visible.key === row.key)) {
+      setCollectionId('')
+      if (paged) setShowCart(true)
+    }
+    requestAnimationFrame(() => {
+      const decision = document.getElementById(`${prefix}-price-${encodeURIComponent(row.key)}`)
+      decision?.focus()
+      decision?.scrollIntoView({ block: 'center' })
+    })
+  }
+
   async function prepare(event: FormEvent) {
     event.preventDefault()
     if (!canPurchase || busy || loading || unitOrder || unitDraft) return
@@ -315,11 +328,11 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
   }
   const draftTotal = draft && draftCurrency === currency && catalogue && Object.keys(changes).length ? total - draft.totalCents : 0
 
-  if(unitDraft && draft) return <UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} />
+  if(unitDraft && draft) return <>{pickers}<UnitDraft key={draft.id} account={account} draft={draft} catalogue={catalogue} loading={loading} error={error || commandError} busy={busy} run={run} onNew={()=>onDraft('')} onPrepared={onPrepared} /></>
 
-  if (splitCart && !offlineCart) return <OrderReleasePad account={account} cart={splitCart} shipTos={shipTos} today={today} busy={busy} run={run}
+  if (splitCart && !offlineCart) return <>{pickers}<OrderReleasePad account={account} cart={splitCart} shipTos={shipTos} today={today} busy={busy} run={run}
     onBack={cart => { setSplitCart(undefined); if (cart !== splitCart) { setUnitOrder(false); apply(cart) } }}
-    onConfirmed={() => { setSplitCart(undefined); setUnitOrder(false); setUnitLines(undefined); setQuantities({}); setAliases({}); onPrepared() }} />
+    onConfirmed={() => { setSplitCart(undefined); setUnitOrder(false); setUnitLines(undefined); setQuantities({}); setAliases({}); onPrepared() }} /></>
 
   return <>
   {canPurchase && (queued.length > 0 || !online || offlineDrafts.error) && <section className="br-card br-stack" aria-label="Offline drafts">
@@ -337,7 +350,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       </div>
     </li>)}</ul>}
   </section>}
-  <form noValidate className={`br-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
+  <form noValidate className={`br-pad br-live-pad${problems.length ? ' br-pad-has-errors' : ''}`} onSubmit={event => void prepare(event)} aria-busy={loading || busy}>
     {account.buyingProfile&&<section aria-label="Buying seller and permissions"><h2>{account.buyingProfile.brandName}</h2><p>Seller: {account.buyingProfile.seller.legalName} · {account.buyingProfile.seller.address}</p><p>Profile: {account.buyingProfile.name} · {account.buyingProfile.currency} · {canPurchase?'Purchasing permitted':'Read only'} · Account owner: {account.value.name}</p></section>}
     {inactive && <Notice error>This account is {currentAccount.value.lifecycle === 'closed' ? 'closed' : 'on hold'}. Contact the supplier before placing a new order. Existing order history remains available in Orders.</Notice>}
     <div className="br-pad-head">
@@ -348,12 +361,26 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
           {catalogue && <span className="br-chip">Pier stock {online ? '' : 'as of '}{clock(catalogue.observedAt)} <span className="br-check" aria-label="observed">✓</span> · {draftCount} {draftCount === 1 ? 'draft' : 'drafts'}</span>}
         </div>
       </div>
+      {catalogue && items.length > 0 && <div className="br-pad-jumps">
+        <a href={`#${prefix}-sizes`}>Edit quantities</a>
+        {unsettled.length > 0 && <button type="button" className="br-quiet" disabled={busy} onClick={() => reviewPrice(unsettled[0])}>
+          Review {unsettled.length === 1 ? 'price change' : `${unsettled.length} price changes`}
+        </button>}
+      </div>}
       <div className="br-pad-pickers">
         {supplier && <AccountPicker accounts={accounts} value={account.id} onChange={id => id && onAccount(id)} />}
+        {pickers}
+      </div>
+      <div className="br-pad-delivery">
+        <label className="br-pad-ref">Your purchase order / reference<input value={reference} maxLength={100} onChange={event => setReference(event.target.value)} disabled={busy} placeholder="Purchase order or reference" /></label>
         {(shipTos.length > 0 || shipToId) && <label>Ship to<select value={shipToId} onChange={event => setShipToId(event.target.value)} disabled={busy}><option value="">Default ship-to</option>{shipToId && !shipTos.some(location => location.id === shipToId) && <option value={shipToId}>Previously selected ship-to</option>}{shipTos.map(location => <option key={location.id} value={location.id}>{location.value.name} · {location.value.city}, {location.value.state}{location.isDefault ? ' (default)' : ''}</option>)}</select></label>}
         <label>Delivery location label<input value={deliveryLocation} maxLength={240} onChange={event => setDeliveryLocation(event.target.value)} disabled={busy} placeholder="Store or delivery location" /></label>
-        {draft && <p className="br-pad-context">{byAgent(draft) && <span className="br-rivet" aria-hidden="true" />}{byAgent(draft) ? 'Prepared by your agent' : 'Draft written'} {when(draft.preparedAt)}{draft.reference && ` · ${draft.reference}`}</p>}
       </div>
+      <details className="br-details"><summary>Delivery dates & instructions</summary>
+        <label>Requested delivery date (Eastern time)<input id={`${prefix}-requested`} aria-invalid={requestedDateProblem ? true : undefined} aria-describedby={requestedDateProblem ? `${prefix}-requested-error` : undefined} type="date" value={details.requestedDate} disabled={busy} onChange={event => setDetails(current => ({ ...current, requestedDate: event.target.value }))} /></label>{requestedDateProblem && <p id={`${prefix}-requested-error`} className="br-field-error">{requestedDateProblem}</p>}
+        <label>Cancel if not shipped after (Eastern time)<input id={`${prefix}-cancel`} aria-invalid={dateProblem ? true : undefined} aria-describedby={dateProblem ? `${prefix}-cancel-error` : undefined} type="date" value={details.cancelAfter} min={details.requestedDate || undefined} disabled={busy} onChange={event => setDetails(current => ({ ...current, cancelAfter: event.target.value }))} /></label>{dateProblem && <p id={`${prefix}-cancel-error`} className="br-field-error">{dateProblem}</p>}
+        <label>Instructions for the supplier<textarea value={details.instructions} maxLength={1000} disabled={busy} onChange={event => setDetails(current => ({ ...current, instructions: event.target.value }))} /></label>
+      </details>
       <div className="br-pad-find" role="search" aria-label="SKU or barcode lookup">
         <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={scanFeedback?.field === 'search' || undefined} aria-describedby={scanFeedback?.field === 'search' ? `${prefix}-sku-message` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
           onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
@@ -368,21 +395,33 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
       {selectionError && <Notice error>{selectionError}</Notice>}
     </div>
     {offlineRep && catalogue && !inactive && <div className="br-pad-status"><OfflineDownload key={JSON.stringify([account.id, account.buyingProfile?.id])} accountId={account.id} profileId={account.buyingProfile?.id} /></div>}
-    <div className="br-pad-send">
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setListing(true)}>Saved lists</button>}
-      {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || loading || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
-      {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
-      {!offlineCart && !supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
-      <button disabled={!canPurchase || busy || loading || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
-        {review ? 'Sync reviewed draft' : !online ? 'Save offline draft' : busy ? 'Preparing…' : 'Prepare draft'}
-      </button>
-      {hint && <p className="br-quiet-text">{hint}</p>}
-      {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => {
-        setQuantities(current => ({ ...current, [sku]: value }))
-        if (paged && !cells.current.has(sku)) chooseVariant(sku)
-        else cells.current.get(sku)?.focus()
-      }}>Use {value} for {sku}</button>)}</div>}
+    <div className="br-cart-bar">
+      {catalogue && items.length > 0 && (
+        <div className="br-pad-foot" role="status" aria-live="polite">
+          <p className="br-pad-total"><span className="br-sr-only">Order total: </span>{units} {units === 1 ? 'unit' : 'units'} · {money(total)}</p>
+          {chosen.length > 0 && (belowMinimum
+            ? <span className="br-pill br-pill-warn">Add {money(minimum - total)} to meet {money(minimum)} minimum</span>
+            : <span className="br-pill br-pill-good"><span className="br-pill-check" aria-hidden="true">✓</span>Min {money(minimum)} met</span>)}
+          <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(termsDays)} from approval</span>
+          {draftTotal !== 0 && <span className="br-hand">{`${draftTotal > 0 ? '+' : '−'}${money(Math.abs(draftTotal))} since draft`}</span>}
+        </div>
+      )}
+      <div className="br-pad-send" id={`${prefix}-actions`} tabIndex={-1}>
+        {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setImporting(true)}>Paste or upload CSV</button>}
+        {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={() => setListing(true)}>Saved lists</button>}
+        {!offlineCart && catalogue && catalogue.items.length > 0 && <button type="button" className="br-secondary" disabled={!canPurchase || busy || loading || inactive || !chosen.length || invalid} onClick={() => void requestQuote()}>Request quote</button>}
+        {!offlineCart && canPurchase&&catalogue?.items.some(item=>item.units?.length) && <button type="button" className="br-secondary" disabled={busy || loading || inactive} onClick={()=>{setUnitLines(undefined);setUnitOrder(true)}}>Order by selling unit</button>}
+        {!offlineCart && !supplier && canPurchase && !draft && shipTos.length > 0 && <button type="button" className="br-secondary" disabled={busy || loading || inactive || invalid || Boolean(pricingProblem)} onClick={() => setSplitCart(padCart)}>{chosen.length ? 'Split cart into releases' : 'Multi-delivery order form'}</button>}
+        <button disabled={!canPurchase || busy || loading || !catalogue || inactive || unitDraft || offlineCart && (!catalogue.offline || Boolean(draft) || missingOffline.length > 0 || Boolean(review) && !online)}>
+          {review ? 'Sync reviewed draft' : !online ? 'Save offline draft' : busy ? 'Preparing…' : 'Prepare draft'}
+        </button>
+        {hint && <p className="br-quiet-text">{hint}</p>}
+        {corrections.length > 0 && <div className="br-actions">{corrections.map(({ sku, value }) => <button key={`${sku}-${value}`} type="button" className="br-secondary" disabled={busy} onClick={() => {
+          setQuantities(current => ({ ...current, [sku]: value }))
+          if (paged && !cells.current.has(sku)) chooseVariant(sku)
+          else cells.current.get(sku)?.focus()
+        }}>Use {value} for {sku}</button>)}</div>}
+      </div>
     </div>
     {queueError && <p className="br-pad-status" role="alert">{queueError}</p>}
     {review && <section className="br-pad-status br-card br-stack" aria-label="Review offline draft">
@@ -411,7 +450,7 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
     {catalogue && items.length > 0 && <>
 
       <StyleCard row={shown} priceDisplay={priceDisplay} observedAt={catalogue.observedAt} />
-      <section className="br-matrix-card br-card" aria-label="Size matrix">
+      <section tabIndex={-1} id={`${prefix}-sizes`} className="br-matrix-card br-card" aria-label="Size matrix">
         {missing.length > 0 && <Notice>{missing.map(line => line.sku).join(', ')} {missing.length === 1 ? 'is' : 'are'} no longer offered {catalogue.catalogSeason ? 'in the current assortment' : 'on this account’s price list'} and {missing.length === 1 ? 'was' : 'were'} left out.</Notice>}
         {paged && <nav className="br-actions br-pad-pages" aria-label="Size matrix pages">
           {!showCart && <><button type="button" className="br-secondary" aria-disabled={page <= 1} onClick={() => { if (page > 1) setBrowsePage(page - 1) }}>Previous styles</button>
@@ -422,22 +461,9 @@ export function OrderPad({ account, accounts, supplier, offlineRep=false, canPur
         {paged && showCart && !cartRows.length && <p>Your cart is empty.</p>}
         <StyleMatrix priceDisplay={priceDisplay} orderQuantityProblem={orderQuantityProblem} prefix={prefix} rows={visibleRows} columns={columns} quantities={quantities} busy={busy} selected={shown?.key ?? ''} customer={currentAccount.value.name} pricingReasons={Object.fromEntries(priced.filter(line=>line.pricing).map(line=>[line.sku,`${line.pricing!.reason} · ${money(line.lineCents)}`]))} lineCents={Object.fromEntries(lineTotals.map(line=>[line.sku,line.lineCents]))} changes={changes} kept={kept} writtenAt={draft?.preparedAt} cells={cells}
           onQuantity={(key, value) => setQuantities(current => ({ ...current, [key]: value }))} onSelect={setSelected} onKeep={key => setKept(current => new Set(current).add(key))} onRemove={remove} />
+        <a className="br-back-to-cart" href={`#${prefix}-actions`}>Back to draft actions ↑</a>
         <p className="br-quiet-text br-matrix-foot">{canPurchase?'Preparing creates a draft for review. Submit it from Orders when you are ready.':'Your approver rights allow company review in Orders; preparing purchases requires purchaser rights.'}<button type="button" className="br-quiet" onClick={refreshStock} disabled={loading || busy || !online}>Refresh stock</button></p>
       </section>
-      <label className="br-pad-ref">Your purchase order / reference<input value={reference} maxLength={100} onChange={event => setReference(event.target.value)} disabled={busy} placeholder="Purchase order or reference" /></label>
-      <details className="br-details"><summary>Delivery dates & instructions</summary>
-        <label>Requested delivery date (Eastern time)<input id={`${prefix}-requested`} aria-invalid={requestedDateProblem ? true : undefined} aria-describedby={requestedDateProblem ? `${prefix}-requested-error` : undefined} type="date" value={details.requestedDate} disabled={busy} onChange={event => setDetails(current => ({ ...current, requestedDate: event.target.value }))} /></label>{requestedDateProblem && <p id={`${prefix}-requested-error`} className="br-field-error">{requestedDateProblem}</p>}
-        <label>Cancel if not shipped after (Eastern time)<input id={`${prefix}-cancel`} aria-invalid={dateProblem ? true : undefined} aria-describedby={dateProblem ? `${prefix}-cancel-error` : undefined} type="date" value={details.cancelAfter} min={details.requestedDate || undefined} disabled={busy} onChange={event => setDetails(current => ({ ...current, cancelAfter: event.target.value }))} /></label>{dateProblem && <p id={`${prefix}-cancel-error`} className="br-field-error">{dateProblem}</p>}
-        <label>Instructions for the supplier<textarea value={details.instructions} maxLength={1000} disabled={busy} onChange={event => setDetails(current => ({ ...current, instructions: event.target.value }))} /></label>
-      </details>
-      <div className="br-pad-foot" role="status" aria-live="polite">
-        <p className="br-pad-total"><span className="br-sr-only">Order total: </span>{units} {units === 1 ? 'unit' : 'units'} · {money(total)}</p>
-        {chosen.length > 0 && (belowMinimum
-          ? <span className="br-pill br-pill-warn">Add {money(minimum - total)} to meet {money(minimum)} minimum</span>
-          : <span className="br-pill br-pill-good"><span className="br-pill-check" aria-hidden="true">✓</span>Min {money(minimum)} met</span>)}
-        <span className="br-pad-terms"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15" rx="2.5" /><path d="M3.5 10h17M8 3v4M16 3v4" /></svg>{terms(termsDays)} from approval</span>
-        {draftTotal !== 0 && <span className="br-hand">{`${draftTotal > 0 ? '+' : '−'}${money(Math.abs(draftTotal))} since draft`}</span>}
-      </div>
     </>}
     {unitOrder && catalogue && catalogue.items.length>0 && <UnitOrder key={unitLines?'import':draft?.id??"new"} catalogue={catalogue} draft={unitDraft?draft:undefined} initial={unitLines} run={run} busy={busy} error={commandError} onClose={()=>setUnitOrder(false)} onPrepared={onPrepared} onSplit={!supplier && !draft && shipTos.length > 0 ? lines => { setUnitLines(lines); setSplitCart(lines) } : undefined} />}
     {(importing || fromList) && catalogue && <CartImport profileId={account.buyingProfile?.id} accountId={account.id} cart={padCart} list={fromList} onApply={apply} onClose={() => { setImporting(false); setFromList(undefined) }} />}

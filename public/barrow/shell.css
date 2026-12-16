@@ -32,3 +32,18 @@ body:has(.barrow){margin:0;padding:0;background:var(--br-canvas)}
  .br-page-title{align-items:flex-start;flex-direction:column;gap:10px;margin-bottom:16px}
  .br-footer{width:calc(100% - 32px);font-size:13px}
 }
+
+/* Keep daily work first and administration in a separate, quieter group. */
+.br-management{display:flex;align-items:center;gap:2px;margin-left:auto;border-left:1px solid var(--br-rule);padding-left:12px}
+.barrow .br-management button{font-size:14px;padding-inline:10px}
+.br-top:has(.br-management){box-shadow:0 2px 8px #14194a08}
+@media(max-width:1200px){
+ .br-top:has(.br-management){flex-wrap:wrap;gap:6px 12px;position:static}
+ .br-nav:has(.br-management){order:3;flex-basis:100%;flex-wrap:wrap;margin:0;padding:0}
+ .br-management{flex-wrap:wrap}
+ .br-session{margin-left:auto}
+}
+@media(max-width:850px){
+ .br-management{width:100%;margin:0;border:0;border-top:1px solid var(--br-rule);padding:0}
+ .barrow .br-management button{font-size:13px;padding-inline:8px}
+}

@@ -84,7 +84,7 @@ function Checkout({order, busy, run, onOpen, deliveryAcknowledged, termsChoice}:
 }
 
 // A superseded draft lives on only as the "Replaces" note of the order prepared from it.
-export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canPreviewStyleImpact=false,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen, onRenewCertificate }: { focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canPreviewStyleImpact?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void; onRenewCertificate?: (renewal: CertificateRenewal) => void }) {
+export function Orders({ children, focusOrderId='', onResultFocused, orders: all, accounts, people, viewer, supplier, stockExceptionLimitCents,canOperate=supplier,canPreviewStyleImpact=false,canExcept=supplier,canQuote=supplier, companyApprover=false, companyManager=false, canPurchase=true, finance=true, busy, run, onOpen, onRenewCertificate }: { children?: React.ReactNode; focusOrderId?: string; onResultFocused?: () => void; orders: Order[]; accounts: Account[]; people: Record<string, string>; viewer: string; supplier: boolean;stockExceptionLimitCents?:number;canOperate?:boolean;canPreviewStyleImpact?:boolean;canExcept?:boolean;canQuote?:boolean;companyApprover?:boolean;companyManager?:boolean;canPurchase?:boolean;finance?:boolean; busy: boolean; run: RunCommand; onOpen: (order: Order) => void; onRenewCertificate?: (renewal: CertificateRenewal) => void }) {
   const [openPlans,setOpenPlans]=useState<Record<string,boolean>>({})
   const [deliveryAccepted,setDeliveryAccepted]=useState<Record<string,boolean>>({})
   const [termsFor,setTermsFor]=useState<Record<string,TermsChoice>>({})
@@ -133,16 +133,21 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
     <div className="br-heading-row"><h2>{supplier ? 'All orders' : 'Your orders'}</h2>
       <div className="br-segments" role="group" aria-label="Show orders">{filters.map(([name, status]) => <button key={name} type="button" aria-pressed={filter === status} disabled={loading} onClick={() => {setPage(1);setFilter(status)}}>{name} <span>{count(status)}</span></button>)}</div>
     </div>
-    {!supplier && canPurchase && <SellThroughPlanner accounts={accounts} busy={busy} run={run} />}
-    {canPreviewStyleImpact && <StyleImpact />}
-    <OrderSearch />
-    <div className="br-card br-stack" role="search" aria-label="Order history search">
-      <h3>Find a previous order</h3>
-      {([['po','Purchase order / reference','text'],['from','From date (Eastern time)','date'],['to','Through date (Eastern time)','date'],['sku','Ordered SKU','text'],['location','Delivery location','text']] as const).map(([key,label,type]) => <label key={key}>{label}<input type={type} value={query[key]} onChange={event => {setPage(1);setQuery(current => ({...current,[key]:event.target.value}))}} /></label>)}
-      <button type="button" className="br-secondary" onClick={() => {setPage(1);setQuery({po:'',from:'',to:'',sku:'',location:''})}}>Clear search</button>
-      {searchError && <p role="alert">{searchError}</p>}
-    </div>
-    {supplier&&canPurchase && <BulkConfirmations key={shown.map(order=>order.id).join(',')} orderIds={shown.map(order=>order.id)}/>}
+    <a className="br-tools-link" href="#order-tools">Tracking lookup, notices &amp; order tools ↓</a>
+    <div className="br-order-workspace">
+      <div className="br-stack br-history">
+        <div className="br-history-search" role="search" aria-label="Order history search">
+          <label>Purchase order / reference<input type="search" placeholder="Find a previous order" value={query.po}
+            onChange={event => {setPage(1);setQuery(current => ({...current,po:event.target.value}))}} /></label>
+          <details className="br-details">
+            <summary>Date, SKU & delivery{(query.from || query.to || query.sku || query.location) && ' · Filtered'}</summary>
+            <div className="br-form-grid">
+              {([['from','From date (Eastern time)','date'],['to','Through date (Eastern time)','date'],['sku','Ordered SKU','text'],['location','Delivery location','text']] as const).map(([key,label,type]) => <label key={key}>{label}<input type={type} value={query[key]} onChange={event => {setPage(1);setQuery(current => ({...current,[key]:event.target.value}))}} /></label>)}
+            </div>
+          </details>
+          <button type="button" className="br-secondary" onClick={() => {setPage(1);setQuery({po:'',from:'',to:'',sku:'',location:''})}}>Clear search</button>
+          {searchError && <p role="alert">{searchError}</p>}
+        </div>
     {loading && <p role="status">Loading order history…</p>}
     {history && <p role="status">History page {history.page} · {shown.length} orders shown</p>}
     {history && count('all')===0 && <Empty title="No orders yet">Choose products from a trade account’s catalog to prepare your first order.</Empty>}
@@ -232,6 +237,15 @@ export function Orders({ focusOrderId='', onResultFocused, orders: all, accounts
       </article>
     })}
     <div className="br-actions" aria-label="Order history pages"><button type="button" className="br-secondary" disabled={loading || page<=1} onClick={()=>setPage(current=>current-1)}>Previous history page</button><button type="button" className="br-secondary" disabled={loading || !history?.hasNext} onClick={()=>setPage(current=>current+1)}>Next history page</button></div>
+      </div>
+      <aside id="order-tools" tabIndex={-1} className="br-order-tools br-stack" aria-label="Order tools">
+        <OrderSearch />
+        {children}
+        {!supplier && canPurchase && <SellThroughPlanner accounts={accounts} busy={busy} run={run} />}
+        {canPreviewStyleImpact && <StyleImpact />}
+        {supplier&&canPurchase && <BulkConfirmations key={shown.map(order=>order.id).join(',')} orderIds={shown.map(order=>order.id)}/>}
+      </aside>
+    </div>
     {reorder && <Reorder order={reorder} run={run} busy={busy} onClose={() => setReorder(null)} />}
     {cancel && <CancelOrder order={cancel} run={run} busy={busy} onClose={() => setCancel(null)} />}
   </div>
