@@ -824,7 +824,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "68143cd6c9909a311c6ffc598ba1aba1d2c587585c941e5cb655400dbf41cb4e",
+      "sha256": "90ffc751f9c4c4f5745914c3e40263864eb949879aa41dde9ff04e3f3add469d",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -832,7 +832,7 @@
       "executable": false
     },
     "public/barrow/shell.css": {
-      "sha256": "9a99f3bb502f2a4c31e4ae1f2b848a40ee5fd41421500e4b6d380d137aaf52db",
+      "sha256": "0a8f32971f6deb9ceed7c9c2a11d6ddb47bcd5f11593503b009def856c80aa78",
       "executable": false
     },
     "public/barrow/storefront.css": {
@@ -3224,7 +3224,7 @@
       "executable": false
     },
     "src/barrow/ui/order-pad.tsx": {
-      "sha256": "31cd7b7c704bb42990bdc8100c7e07a6255e694ff1d058032105c7388bbeaea5",
+      "sha256": "c9c1514683b7a8752746c34afdc3f749e4d99418b4995c554d44a4c2c7c5a2d1",
       "executable": false
     },
     "src/barrow/ui/order-release-group.tsx": {

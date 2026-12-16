@@ -371,23 +371,23 @@ export function OrderPad({ pickers, account, accounts, supplier, offlineRep=fals
         {supplier && <AccountPicker accounts={accounts} value={account.id} onChange={id => id && onAccount(id)} />}
         {pickers}
       </div>
+      <div className="br-pad-find" role="search" aria-label="SKU or barcode lookup">
+        <label className="br-sku">Scan or type SKU<input id={`${prefix}-sku`} aria-invalid={scanFeedback?.field === 'search' || undefined} aria-describedby={scanFeedback?.field === 'search' ? `${prefix}-sku-message` : undefined} value={sku} autoComplete="off" spellCheck={false} disabled={!catalogue}
+          onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
+        {canScan && <label className="br-sku">Scan barcode to add<input key={draft?.id} ref={scannerInput} aria-invalid={scanFeedback?.field === 'scanner' || undefined} aria-describedby={scanFeedback?.field === 'scanner' ? `${prefix}-sku-message` : undefined}
+          autoComplete="off" spellCheck={false} onChange={() => setScanFeedback()} onKeyDown={scanFromKeyboard} /></label>}
+        {canScan && <BarcodeCamera key={draft?.id} onScan={scanBarcode} onClose={() => scannerInput.current?.focus()} />}
+        {scanFeedback && <p id={`${prefix}-sku-message`} className="br-sku-message" role="status">{scanFeedback.message}</p>}
+      </div>
       <div className="br-pad-delivery">
         <label className="br-pad-ref">Your purchase order / reference<input value={reference} maxLength={100} onChange={event => setReference(event.target.value)} disabled={busy} placeholder="Purchase order or reference" /></label>
         {(shipTos.length > 0 || shipToId) && <label>Ship to<select value={shipToId} onChange={event => setShipToId(event.target.value)} disabled={busy}><option value="">Default ship-to</option>{shipToId && !shipTos.some(location => location.id === shipToId) && <option value={shipToId}>Previously selected ship-to</option>}{shipTos.map(location => <option key={location.id} value={location.id}>{location.value.name} · {location.value.city}, {location.value.state}{location.isDefault ? ' (default)' : ''}</option>)}</select></label>}
         <label>Delivery location label<input value={deliveryLocation} maxLength={240} onChange={event => setDeliveryLocation(event.target.value)} disabled={busy} placeholder="Store or delivery location" /></label>
-      </div>
-      <details className="br-details"><summary>Delivery dates & instructions</summary>
-        <label>Requested delivery date (Eastern time)<input id={`${prefix}-requested`} aria-invalid={requestedDateProblem ? true : undefined} aria-describedby={requestedDateProblem ? `${prefix}-requested-error` : undefined} type="date" value={details.requestedDate} disabled={busy} onChange={event => setDetails(current => ({ ...current, requestedDate: event.target.value }))} /></label>{requestedDateProblem && <p id={`${prefix}-requested-error`} className="br-field-error">{requestedDateProblem}</p>}
-        <label>Cancel if not shipped after (Eastern time)<input id={`${prefix}-cancel`} aria-invalid={dateProblem ? true : undefined} aria-describedby={dateProblem ? `${prefix}-cancel-error` : undefined} type="date" value={details.cancelAfter} min={details.requestedDate || undefined} disabled={busy} onChange={event => setDetails(current => ({ ...current, cancelAfter: event.target.value }))} /></label>{dateProblem && <p id={`${prefix}-cancel-error`} className="br-field-error">{dateProblem}</p>}
-        <label>Instructions for the supplier<textarea value={details.instructions} maxLength={1000} disabled={busy} onChange={event => setDetails(current => ({ ...current, instructions: event.target.value }))} /></label>
-      </details>
-      <div className="br-pad-find" role="search" aria-label="SKU or barcode lookup">
-        <label className="br-sku"><span className="br-sr-only">Scan or type SKU</span><input id={`${prefix}-sku`} aria-invalid={scanFeedback?.field === 'search' || undefined} aria-describedby={scanFeedback?.field === 'search' ? `${prefix}-sku-message` : undefined} value={sku} placeholder="Scan or type SKU" autoComplete="off" spellCheck={false} disabled={!catalogue}
-          onChange={event => { setSku(event.target.value); setScanFeedback() }} onKeyDown={event => { if (event.key === 'Enter') find(event) }} /></label>
-        {canScan && <label className="br-sku"><span className="br-sr-only">Scan barcode to add</span><input key={draft?.id} ref={scannerInput} aria-invalid={scanFeedback?.field === 'scanner' || undefined} aria-describedby={scanFeedback?.field === 'scanner' ? `${prefix}-sku-message` : undefined}
-          placeholder="Scan barcode to add" autoComplete="off" spellCheck={false} onChange={() => setScanFeedback()} onKeyDown={scanFromKeyboard} /></label>}
-        {canScan && <BarcodeCamera key={draft?.id} onScan={scanBarcode} onClose={() => scannerInput.current?.focus()} />}
-        {scanFeedback && <p id={`${prefix}-sku-message`} className="br-sku-message" role="status">{scanFeedback.message}</p>}
+        <details className="br-details"><summary>Delivery dates & instructions</summary>
+          <label>Requested delivery date (Eastern time)<input id={`${prefix}-requested`} aria-invalid={requestedDateProblem ? true : undefined} aria-describedby={requestedDateProblem ? `${prefix}-requested-error` : undefined} type="date" value={details.requestedDate} disabled={busy} onChange={event => setDetails(current => ({ ...current, requestedDate: event.target.value }))} /></label>{requestedDateProblem && <p id={`${prefix}-requested-error`} className="br-field-error">{requestedDateProblem}</p>}
+          <label>Cancel if not shipped after (Eastern time)<input id={`${prefix}-cancel`} aria-invalid={dateProblem ? true : undefined} aria-describedby={dateProblem ? `${prefix}-cancel-error` : undefined} type="date" value={details.cancelAfter} min={details.requestedDate || undefined} disabled={busy} onChange={event => setDetails(current => ({ ...current, cancelAfter: event.target.value }))} /></label>{dateProblem && <p id={`${prefix}-cancel-error`} className="br-field-error">{dateProblem}</p>}
+          <label>Instructions for the supplier<textarea value={details.instructions} maxLength={1000} disabled={busy} onChange={event => setDetails(current => ({ ...current, instructions: event.target.value }))} /></label>
+        </details>
       </div>
       {catalogue?.catalogSeason && <p>Seasonal assortment · {catalogue.catalogSeason.name}</p>}
       {Boolean(catalogue?.storefront?.collections.length) && <section className="br-collection-filter" aria-label="Browse collections"><label>Collection<select aria-label="Collection" value={collection?.id ?? ''} onChange={event=>{setCollectionId(event.target.value);setBrowsePage(1);setShowCart(false)}}><option value="">All approved products</option>{catalogue!.storefront!.collections.map(value=><option key={value.id} value={value.id}>{value.name}</option>)}</select></label>{collection && chosen.some(item=>!collection.skus.includes(item.sku)) && <p role="status">Your cart includes products from another collection. All selected quantities are retained. <button type="button" className="br-secondary" onClick={()=>{setCollectionId('');setShowCart(paged)}}>Show the whole cart</button></p>}</section>}

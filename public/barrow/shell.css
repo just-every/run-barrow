@@ -8,6 +8,7 @@ body:has(.barrow){margin:0;padding:0;background:var(--br-canvas)}
 .br-nav{display:flex;gap:4px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none}
 .br-nav::-webkit-scrollbar{display:none}
 .barrow .br-nav button{min-height:40px;padding:8px 14px;border:0;border-radius:999px;background:transparent;color:var(--br-body);font-weight:500;white-space:nowrap;box-shadow:none}
+.barrow .br-nav button:focus-visible{outline:2px solid var(--rer-focus);outline-offset:-3px}
 .barrow .br-nav button:hover{background:var(--br-row);color:var(--br-ink)}
 .barrow .br-nav button[aria-current=page]{background:var(--br-wash);color:var(--br-ultramarine);font-weight:600}
 .br-session{display:flex;align-items:center;gap:12px;flex:none;font-size:13px;color:var(--br-body)}
