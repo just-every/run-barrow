@@ -1,5 +1,17 @@
 # Changes
 
+## 0.1.8 — 2026-12-18
+
+- The order pad puts quantities and price decisions first. The size matrix reads Style, Price, the sizes, Units and Line total, and neighbouring sizes with the same price share one price label, on the matrix and on the selected style card. On phones each style is a card whose quantity boxes carry their size, and stock wraps into rows of four.
+- The running total, minimum and terms moved from below the matrix into one bar with the draft actions (CSV, Saved lists, Request quote, Prepare draft) above it. On large screens that bar stays in view under the top bar, and on tall phones the total stays at the top.
+- Scan or type SKU and Scan barcode to add have visible labels and are grouped with Scan with camera before the purchase order, ship-to, delivery label and Delivery dates & instructions, which moved from below the matrix to the top of the pad. A Review price change button takes you to the first price change still to settle, and on narrower screens Edit quantities and Back to draft actions jump between the matrix and the actions.
+- Draft page buttons appear only when there is more than one page of drafts. On phones, a supplier without buying profiles sees the current draft on one button that opens the draft and price book choices. Changing the buying profile keeps keyboard focus on its selector.
+- Orders shows the order history first. One purchase order / reference search sits above it, and the date, SKU and delivery filters fold under Date, SKU & delivery, marked Filtered when in use. Order lookup (formerly Operational order search) keeps the tracking number direct, folds company, PO, external ID, SKU and sort, and can close its results.
+- Order lookup, order notices and their preferences, seasonal retirement review, sell-through planning, style impact preview and bulk confirmation CSV move into a tools column beside the history, or below it on narrower screens with a link to jump there.
+- For suppliers, Move in, Data, Audit, Team and Settings (those the person may open) form a separate Administration group in the top navigation. The keyboard focus outline stays inside the navigation.
+
+There are no migrations. Prices, orders and stored records are unchanged.
+
 ## 0.1.7 — 2026-12-14
 
 Saved drafts with fractional quantities now explain how Barrow rounds each line before adding it to the total. Prices and saved orders are unchanged.
