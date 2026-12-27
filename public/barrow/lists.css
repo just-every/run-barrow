@@ -88,6 +88,10 @@
 .br-history .br-order-lines{table-layout:fixed}
 .br-history .br-order-lines th{white-space:normal}
 .br-history .br-order-lines th:first-child{width:30%}
+/* Keep measured quantities intact, even when a selling unit needs its own line. */
+.br-history .br-unit-breakdown{overflow-x:auto}
+.br-history .br-unit-breakdown .br-order-lines{table-layout:auto}
+.br-history .br-unit-breakdown thead th,.br-history .br-unit-breakdown td{overflow-wrap:normal}
 .br-history .br-order:not(.br-order-moved){box-shadow:0 3px 12px #13184208}
 .br-tools-link:not(:focus){position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
 @media(max-width:1199px){

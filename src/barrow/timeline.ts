@@ -1,3 +1,4 @@
+import type { Confirmation } from './confirmations'
 import { readOrder } from './orders'
 import { trackingPackages } from './shipment-tracking'
 // ORD-012: an order's timeline lists only recorded facts, each with its source, time and owner. Nothing is inferred:
@@ -21,10 +22,35 @@ const states: Record<string, string> = {
  'order.release-requested': 'Cancellation requested: stock release pending', 'order.released': 'Cancelled: stock released',
 }
 const cancellationActions = new Set(['order.cancellation-requested','order.cancellation-approved','order.cancellation-declined'])
-export type TimelineEntry = { state: string; at: string; source: 'Barrow' | 'Pier' | 'EasyPost'; owner: string; detail?: string; confirmation?: number }
+type ConfirmationDetail = Pick<Confirmation['snapshot'], 'orderRevision' | 'revises' | 'changes' | 'totalCents' | 'currency'> & {stage:Confirmation['stage']}
+export type TimelineEntry = { state: string; at: string; source: 'Barrow' | 'Pier' | 'EasyPost'; owner: string; detail?: string; confirmation?: number; confirmationDetail?: ConfirmationDetail }
 export async function orderTimeline(env: Bindings, order: Order, actor: Actor) {
- const events = (await env.DB.prepare(`SELECT e.action,e.created_at,e.actor_id,o.display_name,c.number AS confirmation,json_extract(e.context_json,'$.reason') AS reason FROM bw_audit e LEFT JOIN oa_operators o ON o.id=e.actor_id LEFT JOIN bw_confirmations c ON e.action='order.confirmation' AND c.order_id=e.subject_id AND json_extract(c.value_json,'$.orderRevision')=json_extract(e.context_json,'$.revision') WHERE e.subject_id=? OR json_extract(e.context_json,'$.orderId')=? OR (e.subject_id=? AND e.action IN ('credit-policy.hold','credit-policy.release')) ORDER BY e.created_at,e.rowid`).bind(order.id, order.id, order.accountId).all<{ action: string; created_at: string; actor_id: string; display_name: string | null; confirmation: number | null; reason: string | null }>()).results
- const entries: TimelineEntry[] = events.filter(event => states[event.action]).map(event => ({ state: states[event.action], at: event.created_at, source: 'Barrow', owner: event.actor_id.startsWith('agent:') ? 'An agent' : event.display_name ?? 'A former user', ...(event.confirmation ? {confirmation:event.confirmation,detail:`${order.id}-C${event.confirmation}`} : {}), ...(event.reason && cancellationActions.has(event.action) ? {detail:event.reason} : {}) }))
+ const events = (await env.DB.prepare(`
+  SELECT e.action,e.created_at,e.actor_id,o.display_name,c.number AS confirmation,
+   json_extract(e.context_json,'$.reason') AS reason, c.stage,
+   json_extract(c.value_json,'$.orderRevision') AS orderRevision,
+   json_extract(c.value_json,'$.revises') AS revises, json_extract(c.value_json,'$.changes') AS changes,
+   json_extract(c.value_json,'$.totalCents') AS totalCents, json_extract(c.value_json,'$.currency') AS currency
+  FROM bw_audit e LEFT JOIN oa_operators o ON o.id=e.actor_id
+  LEFT JOIN bw_confirmations c ON e.action='order.confirmation' AND c.order_id=e.subject_id
+   AND json_extract(c.value_json,'$.orderRevision')=json_extract(e.context_json,'$.revision')
+  WHERE e.subject_id=? OR json_extract(e.context_json,'$.orderId')=? OR (e.subject_id=? AND e.action IN ('credit-policy.hold','credit-policy.release'))
+  ORDER BY e.created_at,e.rowid`).bind(order.id, order.id, order.accountId).all<{
+   action: string; created_at: string; actor_id: string; display_name: string | null; confirmation: number | null; reason: string | null
+   stage: Confirmation['stage']; orderRevision: string; revises: number | null; changes: string | null; totalCents: number; currency: Order['currency']
+  }>()).results
+ const entries: TimelineEntry[] = events.filter(event => states[event.action]).map(event => ({
+  state: states[event.action], at: event.created_at, source: 'Barrow',
+  owner: event.actor_id.startsWith('agent:') ? 'An agent' : event.display_name ?? 'A former user',
+  ...(event.confirmation ? {
+   confirmation: event.confirmation, detail: `${order.id}-C${event.confirmation}`,
+   confirmationDetail: {
+    stage: event.stage, orderRevision: event.orderRevision, totalCents: event.totalCents, currency: event.currency,
+    ...(event.revises ? { revises: event.revises } : {}), ...(event.changes ? { changes: JSON.parse(event.changes) } : {}),
+   },
+  } : {}),
+  ...(event.reason && cancellationActions.has(event.action) ? {detail:event.reason} : {}),
+ }))
  let pier: 'read' | 'none' | 'unavailable' = 'none'
  if (order.pierOrderId && order.pierOrigin === await pierOrigin(env)) {
   try {

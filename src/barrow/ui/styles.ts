@@ -1,6 +1,7 @@
 import { type RecordedCurrency } from '../currency-codes'
 import type { CatalogueItem, Order } from './types'
 import { money } from './types'
+import { decimal, formatMicro } from '../units'
 
 // The order pad reads a catalog of SKUs as styles down and sizes across. A SKU ending in a size
 // ("JV-2214-S", "TEE_XL") is that style in that size; any other SKU is a style of its own with one "Qty" cell.
@@ -51,17 +52,32 @@ export const rowUnits = (row: StyleRow, quantities: Record<string, string>) => r
 export const rowCents = (row: StyleRow, quantities: Record<string, string>, price = (item: CatalogueItem) => item.unitCents) =>
   row.sizes.reduce((sum, size) => sum + price(row.cells[size]) * quantityOf(quantities[row.cells[size].sku]), 0)
 
-/** An order's lines read back as styles: "S2 M4 L4 XL2", units, the prices paid and the style's total. */
+/** Combine case and loose quantities only in the same recorded base unit. */
+export function orderQuantities(lines: Order['lines']) {
+  const totals = new Map<string, bigint>()
+  for (const line of lines) {
+    const unit = line.baseUnit ?? line.unit ?? 'units'
+    totals.set(unit, (totals.get(unit) ?? 0n) + decimal(line.baseQuantity ?? String(line.quantity)))
+  }
+  return [...totals].map(([unit, value]) => `${formatMicro(value)} ${unit}`).join(' · ')
+}
+
+export const hasMixedUnits = (lines: Order['lines']) =>
+  lines.some(line => line.unit !== line.baseUnit || line.baseUnit !== lines[0].baseUnit)
+
+/** Preserve the original line positions for comparisons between selling units. */
 export function orderStyles(lines: Order['lines'], currency: RecordedCurrency) {
-  if(lines.some(line=>line.unit && line.unit!==line.baseUnit)) return lines.map(line=>({
-    key:JSON.stringify([line.sku,line.unit]),name:`${line.name} · ${line.unit??'units'}`,units:line.quantity,
-    cents:line.lineCents??line.quantity*line.unitCents,sizes:`${line.quantity} ${line.unit??'units'} = ${line.baseQuantity??line.quantity} ${line.baseUnit??'base units'}`,
-    prices:`${money(line.unitCents,currency)} / ${line.unit??'unit'}`,
+  if (hasMixedUnits(lines)) return lines.map((line, index) => ({
+    key: JSON.stringify([line.sku, line.unit]), label: `Line ${index + 1} · ${line.sku}`, name: line.name,
+    ordered: `${line.quantity} ${line.unit ?? 'units'}`,
+    units: line.baseQuantity ? `${line.baseQuantity} ${line.baseUnit ?? 'base units'}` : 'Not recorded',
+    cents: line.lineCents ?? line.quantity * line.unitCents,
+    prices: `${money(line.unitCents,currency)} / ${line.unit ?? 'unit'}`,
   }))
   const quantities = Object.fromEntries(lines.map(line => [line.sku, String(line.quantity)]))
   return groupStyles(lines.map(({pricing,...line}) => ({ ...line, unit: '', available: '' }))).rows.map(row => ({
-    key: row.key, name: row.name, units: rowUnits(row, quantities), cents: lines.filter(line=>Object.values(row.cells).some(cell=>cell.sku===line.sku)).reduce((sum,line)=>sum+(line.lineCents??line.quantity*line.unitCents),0),
-    sizes: row.sizes.map(size => size === oneSize ? quantities[row.cells[size].sku] : `${size}${quantities[row.cells[size].sku]}`).join(' '),
+    key: row.key, label: row.key, name: row.name, units: rowUnits(row, quantities), cents: lines.filter(line=>Object.values(row.cells).some(cell=>cell.sku===line.sku)).reduce((sum,line)=>sum+(line.lineCents??line.quantity*line.unitCents),0),
+    ordered: row.sizes.map(size => size === oneSize ? quantities[row.cells[size].sku] : `${size}${quantities[row.cells[size].sku]}`).join(' '),
     prices: [...new Set(row.sizes.map(size => money(row.cells[size].unitCents, currency)))].join(' / '),
   }))
 }

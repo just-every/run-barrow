@@ -3,7 +3,7 @@
 An account's agreed SKU price is the price of one stock unit reported by Pier. In **Accounts → Edit account → Selling units**, add optional selling-unit definitions for that account. A definition gives a code, the exact conversion to Pier stock units, the price in integer minor units of the account book’s USD or CAD currency and a description of its pack contents:
 
 ```json
-[{"sku":"TEE-1","units":[{"code":"case","baseQuantity":"12","unitCents":11000,"packContents":"12 tees per case"},{"code":"yard","baseQuantity":"0.9144","unitCents":333,"packContents":"0.9144 meters per yard","quantityKind":"measured"}]}]
+[{"sku":"TEE-1","units":[{"code":"case","baseQuantity":"12","unitCents":11000,"packContents":"12 tees per case"}]},{"sku":"TAPE-1","units":[{"code":"yard","baseQuantity":"0.9144","unitCents":333,"packContents":"0.9144 meters per yard","quantityKind":"measured"}]}]
 ```
 
 Configure each definition against the SKU's actual stock unit; the yard example applies to a SKU stocked in meters. Codes are case sensitive and unique per SKU. Use a distinct code rather than redefining the stock unit. A blank configuration uses only the stock unit's agreed price. Native account edits and the existing account/price CSV update preserve these definitions for retained SKUs.
@@ -12,7 +12,7 @@ In the order pad, **Order by selling unit** lets you choose a SKU and allowed un
 
 Counts, including case and pallet, require whole quantities. A configured `quantityKind: "measured"` allows positive decimal quantities up to six places; case and pallet remain whole. Conversions are exact decimal strings up to six places. A conversion that would need finer base precision is refused. Quantities and conversion factors are at most 1,000,000. A measured line price rounds once to the nearest cent, with exact half cents rounded up; order totals add those integer line cents. No exchange-rate conversion occurs.
 
-Review the resulting draft in Orders before submission. Reopening a unit draft keeps every SKU/unit line. Reordering selects original SKU/unit pairs and compares current conversions, quantities and prices before acknowledgment. Editing configuration never rewrites an issued invoice or historical stock handoff.
+Review the resulting draft in Orders before submission. The same quantity and conversion limits apply when [correcting a submitted quantity](ORDERS.md#correct-a-submitted-quantity). For example, 1.5 yards at USD 3.33 converts to 1.3716 meters and costs USD 5.00. At this conversion, 1.500001 yards would need more than six places in meters and is refused. Reopening a unit draft keeps every SKU/unit line. Reordering selects original SKU/unit pairs and compares current conversions, quantities and prices before acknowledgment. Editing configuration never rewrites an issued invoice or historical stock handoff.
 
 ## HTTP and invoice CSV
 

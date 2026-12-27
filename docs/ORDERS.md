@@ -5,12 +5,24 @@ The customer prepares an order and submits it for supplier review or places it t
 ## Prepare and submit
 
 1. Open Catalog as the customer. Review its agreed prices, available stock, per-SKU minimums and order minimum. **Refresh stock** reads Pier again.
-2. Enter whole-unit quantities and an optional purchase order reference, then choose **Prepare draft**. The minimum quantities and minimum order must be met.
+2. Enter whole quantities and a purchase order (PO) reference you can find again. The reference is optional. Choose **Prepare draft**. For mixed packs or measured quantities, choose **Order by selling unit**, review the lines carried over from the grid, use **Add another unit line** and choose **Prepare unit draft**. Check [conversions and minimums](SELLING-UNITS.md) across all lines of each SKU.
 3. In Orders, review the lines, prices, total and payment terms. Choose **Submit for supplier review** when ready.
 
 Orders are numbered in sequence, the next after the highest number on record (`JV-10438` is followed by `JV-10439`; a new installation starts at `ORD-10001`). The invoice number (`BAR-JV-10439`) and the demo's Pier reference follow it. Every date and time in the app reads in Eastern time, the supplier's zone, marked "ET" when your device's clock reads differently.
 
 If a draft's prices or terms changed after it was written, it cannot be submitted as it stands. Open it in the order pad, settle the change in its row and choose **Prepare draft**: the new draft replaces the old one, which leaves Drafts and is shown only as the new order's "Replaces JV-10431" note. An agent cannot replace a draft; a person must.
+
+### Correct a submitted quantity
+
+1. In **Orders**, use **In review** and **Purchase order / reference**. Match the order number as well as the PO. A PO can have more than one release. Check that the status is **submitted**.
+2. Open **Order confirmations**. Read the highest C-number and compare its lines and total with the order. If they differ, refresh Orders before proceeding.
+3. As the account purchaser, open **Revise quantities before acceptance** on that order. Match the line number, SKU and selling unit. A case of 12 and six loose items on the same SKU are two different lines. Change only the wrong quantity. Zero cannot remove a line.
+4. Check the before and after quantities, amounts and total. A promotion can change another line’s amount even when its quantity stays the same. Review any required sales terms and choose **Save revised quantities** once.
+5. Both sides should reopen **Order confirmations** and **Order timeline** on the same order. The new confirmation lists **all** quantities awaiting review. It identifies the earlier confirmation and the changes. The supplier should refresh and compare the latest number, quantities and total before acting. Only an **accepted** confirmation records acceptance. Stock and email have separate outcomes.
+
+For another correction, start from the refreshed order. A stale edit is refused. After a lost reply, [check the original order](ORDER-HISTORY.md) before trying again. **Reorder selected lines** creates a different draft. **Submit as a new release** is for an additional delivery.
+
+This route covers existing quantities before supplier acceptance. It cannot change the PO, SKU, unit, dates or address, add or remove a line, change a quoted line, or revise an order with a selected delivery method, even a free one. Seasonal commitments and fixed releases have their own rules. If the order needs a new quote, new prices, delivery pricing or company approval, coordinate with the supplier before preparing anything else. A new draft leaves the submitted order in place.
 
 ### Purchase details
 

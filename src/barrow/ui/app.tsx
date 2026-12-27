@@ -44,6 +44,7 @@ import { request, errorMessage } from './api'
 import { Accounts } from './accounts'
 import { SalesTerms } from './sales-terms'
 import { Orders } from './orders'
+import { useBuyerOrderRequest } from './buyer-order-request'
 import { MoveIn } from './move-in'
 import { WizCommerceMoveIn } from './wizcommerce'
 import { BrandboomMoveIn } from './brandboom-move-in'
@@ -79,6 +80,7 @@ export function BarrowApp() {
   const [certificateRenewal, setCertificateRenewal] = useState<CertificateRenewal>()
   const legacySupplier=state?.actor.role==='owner'||state?.actor.role==='admin',staff=state?.actor.staff,staffSelling=staff?.role==='sales-manager'||staff?.role==='rep'
   const supplier = legacySupplier||Boolean(staff)
+  const beginBuyerOrder = useBuyerOrderRequest(supplier)
   const rights=state?.actor.company?.rights??[]
   const purchasing=supplier||rights.some(r=>r==='purchaser'||r==='approver'),finance=legacySupplier||staff?.role==='finance'||rights.includes('finance'),companyAdmin=legacySupplier||!staff&&rights.includes('administrator')
   const pad = supplier ? 'Order pad' : 'Catalog'
@@ -127,16 +129,20 @@ export function BarrowApp() {
     if (lock.current) return false
     returnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
     setFocusOrderId('')
-    const orderAction = ['order.prepare', 'order.submit', 'order.checkout', 'order.company-approve', 'order.approve', 'order.refresh'].includes(type)
+    const orderAction = ['order.prepare', 'order.submit', 'order.revise', 'order.checkout', 'order.company-approve', 'order.approve', 'order.refresh'].includes(type)
+    let attempt: ReturnType<typeof beginBuyerOrder>
     lock.current = true; setBusy(true); setError(''); setNotice('')
     try {
+      attempt = beginBuyerOrder(type, payload)
+      if (attempt) payload = attempt.payload
       const response=await request<{result?:{id?:string;status?:string;order?:{id?:string;status?:string};problems?:{orderId:string;message:string}[]}}>('/api/barrow/commands', { type, payload })
       if (response.result?.problems?.length) onPartial?.()
       if(type==='account.erase'&&payload.accountId===accountId)setAccountId('')
       try { await reload() } catch (error) {
         setError(`The action completed, but the latest records could not be loaded. Refresh before taking another action. ${errorMessage(error)}`)
-        return !onPartial && !['order.prepare', 'order.reorder'].includes(type)
+        return !onPartial && !['order.prepare', 'order.reorder', 'order.revise'].includes(type)
       }
+      attempt?.confirmed()
       if (response.result?.problems?.length) {
         setError(response.result.problems.map(problem => `${problem.orderId}. ${problem.message}`).join(' '))
         return !onPartial
@@ -146,6 +152,7 @@ export function BarrowApp() {
         'account.save': 'Trade account saved.', 'account.invite': 'Invitation requested. Check the account email for the sign-in message.',
         'resale-certificate.register': 'Resale certificate sent for supplier review.', 'resale-certificate.review': 'Resale certificate review recorded.',
         'account.erase': 'Account erasure completed.', 'order.prepare': 'Draft prepared. Review it in Orders before submitting.',
+        'order.revise': 'Quantities revised. Check the latest order confirmation. Supplier review is still pending.',
         'order.release-confirm': 'Release group recorded. Check each release in Orders for its current status.',
         'order.release-approve': 'Release group updated. Check each release for its current stock status.',
         'order.submit': 'Order submitted for supplier review.', 'order.checkout': response.result?.status==='approved' ? 'Order placed on net terms. Pier reserved the stock.' : 'See the order for its current stock status.', 'credit-policy.request': 'Finance review requested.', 'terms.publish': 'Sales terms version published.', 'terms.assign': 'Sales terms assignment saved.', 'order.approve': 'Reservation requested. See the order for its current stock status.',
@@ -157,7 +164,8 @@ export function BarrowApp() {
       setNotice(response.result?.status==='awaiting-company-approval'||response.result?.order?.status==='awaiting-company-approval'?'Order awaits company approval. A different authorized approver must release it before supplier review.':type==='order.company-approve'?'Company purchase approved and submitted for supplier review.':messages[type] ?? 'Action completed.')
       return true
     } catch (error) {
-      setError(orderAction ? `${errorMessage(error)} The request is not confirmed here. Review refreshed orders before retrying; your entered work is retained.` : errorMessage(error))
+      const recovery = attempt ? 'Check Orders for the original order and latest confirmation before retrying this form.' : 'Review refreshed orders before retrying.'
+      setError(orderAction ? `${errorMessage(error)} The request is not confirmed here. ${recovery}` : errorMessage(error))
       // A failed provider step may still have recorded a pending state (reserving, releasing): show it.
       try { await reload() } catch {}
       return false

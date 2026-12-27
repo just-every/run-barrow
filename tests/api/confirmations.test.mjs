@@ -221,8 +221,16 @@ async function verifySeasonalConfirmation(t) {
  const matrix=csvRows(await(await h.request(`${path}/2.csv?layout=${layouts.layouts.at(-1).id}`,rep.who)).text());
  assert.deepEqual(matrix.header,['confirmation','po','style','color','requested_date','cancel_after','unit','S','M','3XL']);
  assert.deepEqual(matrix.rows.map(r=>[r.requested_date,r.S,r.M,r['3XL']]),[[w1[0],'4','3',''],[w2[0],'','','2']]);
+ // The supplier cannot accidentally accept the original quantities from a stale screen.
+ assert.equal((await h.command('order.approve',{orderId:order.id,revision:change.revision},{status:409})).error.code,'CHANGED');
+ assert.deepEqual((await h.api(path,undefined,buyers.cedar)).confirmations,records);
  // Each recorded revision is emailed once to the account contact with links to that exact revision only.
  order=await h.command('order.approve',{orderId:order.id});
+ for(const who of [buyers.cedar,{}]){
+  const accepted=(await h.api(path,undefined,who)).confirmations.at(-1);
+  assert.deepEqual([accepted.number,accepted.stage,accepted.snapshot.lines,accepted.snapshot.totalCents],
+   [3,'accepted',records[1].snapshot.lines,records[1].snapshot.totalCents]);
+ }
  await h.command('order.revise',{orderId:order.id,revision:order.revision,changes:[{line:0,quantity:2}],...accept},{...buyers.cedar,status:409});
  const promise=(await f.pier.api('/api/pier/state')).orders.find(o=>o.id===order.pierOrderId).promiseDate;assert.equal(promise,w1[0]);
  assert.deepEqual((await h.api(`/api/barrow/orders/${order.id}/timeline`,undefined,buyers.cedar)).entries.filter(e=>e.confirmation).map(e=>[e.confirmation,e.state]),[[1,'Order confirmation recorded'],[2,'Order confirmation recorded'],[3,'Order confirmation recorded']]);

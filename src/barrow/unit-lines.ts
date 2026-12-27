@@ -1,7 +1,7 @@
 import { priceLine, type Pricing } from './pricing'
 import { fail, integer, text, type Line } from './model'
 const format=(value:bigint)=>`${value/1000000n}${value%1000000n?'.'+(value%1000000n).toString().padStart(6,'0').replace(/0+$/,''):''}`
-import { convertQuantity, decimal, quantityMicro, sellingUnits, type UnitDefinition } from './units'
+import { convertQuantity, decimal, measuredUnit, quantityMicro, sellingUnits, type UnitDefinition } from './units'
 import { quantityProblem, quantityMessage } from './quantity-rules'
 
 type Offer = Pick<Line, 'catalogRevision' | 'style' | 'color' | 'size' | 'image'> & {msrpCents?:number;sku:string;itemId:string;name:string;unit:string;unitCents:number;minQty:number;casePack?:number;increment?:number;available:string;units?:UnitDefinition[];pricing?:Pricing}
@@ -15,7 +15,7 @@ export function prepareLines(input:any[],offers:Offer[],date?:string,stock=true)
   const unit=sellingUnits(offer).find(unit=>unit.code===code)
   if(!unit) fail('UNIT',`${sku}: ${code} has no defined conversion or price.`,400)
   const key=JSON.stringify([sku,code]);if(seen.has(key)) fail('LINES','Each SKU and selling unit may appear only once.',400);seen.add(key)
-  const quantity=unit.quantityKind==='measured' && !['case','pallet'].includes(code.toLowerCase()) ? Number(line.quantity) : integer(line.quantity,'Quantity',1,1000000)
+  const quantity=measuredUnit(unit) ? Number(line.quantity) : integer(line.quantity,'Quantity',1,1000000)
   quantityMicro(line.quantity)
   if(!Number.isFinite(quantity)) fail('INPUT','Use a valid positive quantity.',400)
   const baseQuantity=convertQuantity(line.quantity,unit.baseQuantity)

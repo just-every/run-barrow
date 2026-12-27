@@ -22,7 +22,8 @@ export interface Order {
   delivery?: import('../shipping-rules').Delivery; freightQuotes?: import('../shipping-rules').FreightQuote[]
   revision: string; id: string; accountId: string; customerName: string; reference: string; deliveryLocation?: string; reorderedFrom?: string
   poRelease?: { number: number; of: string; authorizedBy: string; authorizedAt: string }; requestedDate?: string; cancelAfter?: string; instructions?: string; document?: { name: string; type: string; size: number; sha256: string; uploadedBy: string; uploadedAt: string }
-  lines: { promotion?:import('../promotions').PromotionLine; sku: string; name: string; itemId: string; quantity: number; unitCents: number; minQty: number; unit?:string; baseUnit?:string; baseQuantity?:string; conversion?:string; packContents?:string; lineCents?:number; pricing?:import('../pricing').PricingSnapshot; buyerSku?:string; style?:string; color?:string; size?:string; requestedDate?:string; cancelAfter?:string }[]
+  lines: import('../model').Line[]
+  revisedBy?: string; revisedAt?: string
   season?: string
   totalCents: number; currency?: RecordedCurrency; termsDays: number; accountRevision: string; preparedAt: string
   status: 'draft' | 'awaiting-company-approval' | 'submitted' | 'reserving' | 'shortfall' | 'approved' | 'superseded' | 'releasing' | 'cancelled'

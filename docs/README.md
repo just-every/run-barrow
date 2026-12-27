@@ -8,6 +8,8 @@ Take a stockist's order from its agreed price list to an invoice CSV. Barrow kee
 2. [Add a trade account and invite its buyer](ACCOUNTS.md).
 3. [Prepare, submit and approve the first order](ORDERS.md).
 
+Already submitted the wrong quantity? [Correct the original order before supplier acceptance](ORDERS.md#correct-a-submitted-quantity). Both sides can [check the latest confirmation](ORDER-CONFIRMATIONS.md) or [find the order again](ORDER-HISTORY.md).
+
 Use the [adaptation guide](ADAPT-BARROW.md) to configure buyer-facing branding, account tags and ordering rules for your business.
 
 ## Bring your existing work
@@ -19,7 +21,7 @@ Use the [adaptation guide](ADAPT-BARROW.md) to configure buyer-facing branding, 
 
 ## Keep the boundaries clear
 
-Barrow stores money as integer cents and quantities as whole sell units, and labels amounts with their ISO currency code. Account price books and new orders use the selected USD, CAD, EUR, GBP or NZD currency; legacy accounts default to USD. Whole-unit quantities multiplied by integer cents need no rounding; transaction amounts are never converted; dated USD reporting references remain separate. The invoice CSV's currency column reads the currency the order recorded: `USD`, `CAD`, `EUR`, `GBP` or `NZD` for orders prepared now, `AUD` for records written before orders carried a currency. Restoring those older records preserves their original cents and AUD labels in both Orders and the CSV. Stock shown in a catalog is an observation; Pier reserves it after supplier approval. An invoice CSV is available only when every ordered unit is reserved.
+Barrow records integer cents and labels amounts with their ISO currency code. Counts are whole. Configured [measured selling units](SELLING-UNITS.md) allow up to six decimal places when the conversion is exact. Each measured line rounds to the nearest cent, half cents up. Account price books and new orders use the selected USD, CAD, EUR, GBP or NZD currency; legacy accounts default to USD. Whole-unit quantities multiplied by integer cents need no rounding; transaction amounts are never converted; dated USD reporting references remain separate. The invoice CSV's currency column reads the currency the order recorded: `USD`, `CAD`, `EUR`, `GBP` or `NZD` for orders prepared now, `AUD` for records written before orders carried a currency. Restoring those older records preserves their original cents and AUD labels in both Orders and the CSV. Stock shown in a catalog is an observation; Pier reserves it after supplier approval. An invoice CSV is available only when every ordered unit is reserved.
 
 The CSV is a handoff to your accounting system. Barrow does not calculate tax, collect payment or mark invoices paid. Review the tax treatment in your accounting system.
 

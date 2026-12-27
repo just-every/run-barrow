@@ -115,15 +115,48 @@ async function verifySeasonalMatrix(t) {
  const buyer=await signedContext(browser,h,buyers.cedar.as);t.after(()=>buyer.close());const buyerPage=await buyer.newPage();await app(buyerPage,h);
  await buyerPage.getByRole('button',{name:'Orders',exact:true}).click();
  const card=buyerPage.locator('article.br-order').filter({hasText:'synthetic-barrow-revise'});await card.waitFor();await expect(card).toContainText(season);
- await card.getByText('Revise quantities before acceptance',{exact:true}).click();await card.getByRole('spinbutton').nth(1).fill('3');
+ await card.getByText('Revise quantities before acceptance',{exact:true}).click();
+ const quantity=card.getByRole('spinbutton').nth(1),saveRevision=card.getByRole('button',{name:'Save revised quantities',exact:true});
+ for(const invalid of ['0','2.5','1000001','6.0']){await quantity.fill(invalid);await expect(saveRevision).toBeDisabled()}
+ await quantity.fill('3');
+ await expect(card).toContainText(`line 2 ${skus[1]} 6 → 3 each · USD 72.06 → USD 36.03`);
+ await expect(card).toContainText('Order total USD 152.12 → USD 116.09');
  await shot(buyerPage,card,'confirmation-buyer-revision');
+ // A failed attempt keeps the entered quantities and the same request identity.
+ let interrupted;
+ const interrupt=async route=>{
+  const body=route.request().postDataJSON();
+  if(body.type!=='order.revise')return route.continue();
+  interrupted=body.payload;
+  await route.abort('failed');
+ };
+ await buyerPage.route('**/api/barrow/commands',interrupt);
+ await saveRevision.click();
+ await buyerPage.getByRole('alert').filter({hasText:'request is not confirmed'}).waitFor();
+ await buyerPage.unroute('**/api/barrow/commands',interrupt);
+ assert.ok(interrupted.requestId);
+ await expect(quantity).toHaveValue('3');
+ const sent=buyerPage.waitForRequest(request=>request.url().endsWith('/api/barrow/commands')&&request.postDataJSON()?.type==='order.revise');
  await card.getByRole('button',{name:'Save revised quantities',exact:true}).click();
+ const saved=(await sent).postDataJSON().payload;
+ assert.deepEqual(saved,interrupted);
  await expect.poll(async()=>(await h.api(`/api/barrow/orders/${order.id}/confirmations`,undefined,buyers.cedar)).confirmations.map(row=>row.stage)).toEqual(['submitted','revised']);
+ // Loss of the reply *after* commit also permits the exact request to be replayed.
+ const replay=await h.command('order.revise',saved,buyers.cedar);
+ const reread=(await h.api(`/api/barrow/orders/${order.id}/confirmations`,undefined,buyers.cedar)).confirmations;
+ assert.deepEqual(reread.map(row=>row.number),[1,2]);
+ assert.equal(replay.revision,reread[1].snapshot.orderRevision);
  await expect(card.getByRole('table').getByRole('cell',{name:'9',exact:true})).toBeVisible();
  await card.getByText('Order confirmations',{exact:true}).click();
+ await expect(card.getByRole('region',{name:'Confirmation C2',exact:true})).toContainText(`Latest · ${order.id}-C2`);
+ await expect(card).toContainText('The latest quantities are awaiting supplier review.');
+ await expect(card).toContainText('Total USD 116.09');
  await expect(card).toContainText(`Revises C1: line 2 ${skus[1]} 6 → 3`);await card.getByRole('link',{name:'Download confirmation 2 PDF',exact:true}).waitFor();
  await expect(card).toContainText('Email to the account contact: accepted');
  await shot(buyerPage,card,'confirmation-revisions');
+ await card.getByText('Order timeline',{exact:true}).click();
+ const timeline=card.locator('details').filter({has:buyerPage.getByText('Order timeline',{exact:true})});
+ await expect(timeline).toContainText(`Revises C1: line 2 ${skus[1]} 6 → 3 each · USD 72.06 → USD 36.03`);
  const pdfBytes=await(await buyer.request.get(`${h.origin}/api/barrow/orders/${order.id}/confirmations/2.pdf`)).body(),pdf=pdfBytes.toString('latin1');
  if(process.env.BARROW_JOURNEY_EVIDENCE)await writeFile(`${process.env.BARROW_JOURNEY_EVIDENCE}/confirmation-revised.pdf`,pdfBytes);
  for(const value of ['Seller: Mill House Apparel LLC',`Ship windows: ${w1[0]} to cancel ${w1[1]}; ${w2[0]} to cancel ${w2[1]}`,'Style TEE-BLUE | Color Blue | Size M','/Subtype /Image'])assert.ok(pdf.includes(value),value);

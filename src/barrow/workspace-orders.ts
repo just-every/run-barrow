@@ -1,3 +1,4 @@
+import type { Confirmation } from './confirmations'
 import { companyOrderScope } from './company-access'
 import type { Bindings } from '../auth.server'
 import { fail, supplier, supplierDate, type Actor, type Order } from './model'
@@ -11,7 +12,7 @@ const statuses = ['draft', 'awaiting-company-approval', 'submitted', 'reserving'
 const live = ['submitted', 'reserving', 'shortfall', 'approved', 'releasing']
 const scope = companyOrderScope
 export async function orderPeople(db: D1Database, orders: Order[]) {
- const ids = [...new Set(orders.flatMap(order => [order.preparedBy, order.submittedBy, order.companyPreparedBy, order.companyApprovedBy, order.approvedBy,...(order.approvalRoute?.decided.map(entry=>entry.by)??[]),...(order.approvalRoute?.steps.flatMap(step=>[...step.approvers,...step.escalateTo])??[])]).filter((id): id is string => typeof id === 'string' && !id.startsWith('agent:')))]
+ const ids = [...new Set(orders.flatMap(order => [order.preparedBy, order.submittedBy, order.revisedBy, order.companyPreparedBy, order.companyApprovedBy, order.approvedBy,...(order.approvalRoute?.decided.map(entry=>entry.by)??[]),...(order.approvalRoute?.steps.flatMap(step=>[...step.approvers,...step.escalateTo])??[])]).filter((id): id is string => typeof id === 'string' && !id.startsWith('agent:')))]
  return ids.length ? Object.fromEntries((await db.prepare('SELECT id,display_name FROM oa_operators WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{id:string;display_name:string}>()).results.map(row => [row.id, row.display_name])) : {}
 }
 /** Original Unicode/Eastern history semantics, with bounded database batches and browser pages. */
@@ -65,7 +66,16 @@ export async function workspaceOrders(env: Bindings, actor: Actor, query: URLSea
  const accountIds = [...new Set(orders.map(order=>order.accountId))]
  const accountRevisions = accountIds.length ? Object.fromEntries((await env.DB.prepare('SELECT id,revision FROM bw_accounts WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(accountIds)).all<{id:string;revision:string}>()).results.map(row=>[row.id,row.revision])) : {}
  const netTermsAccounts=supplier(actor)?[]:await selfServiceAccounts(env.DB,[...new Set(drafts.map(order=>order.accountId))])
- return { orders: await withApprovalStatus(env.DB, actor, orders), accountRevisions, completedReplacements, people: await orderPeople(env.DB, orders), page, pageSize, hasNext, counts, duplicatePOs, netTermsAccounts }
+ // Only the visible history page needs a confirmation label. Match the order
+ // revision too, so a concurrent save can never label older lines with a newer C-number.
+ const confirmed = orders.filter(order => !['draft','superseded','awaiting-company-approval'].includes(order.status))
+ const latestConfirmations = !includeSuperseded && confirmed.length ? Object.fromEntries((await env.DB.prepare(`
+  SELECT c.order_id,c.number,c.stage FROM json_each(?) page
+  JOIN bw_orders o ON o.id=page.key AND o.revision=page.value
+  JOIN bw_confirmations c ON c.order_id=o.id AND c.number=(SELECT MAX(number) FROM bw_confirmations WHERE order_id=o.id)
+ `).bind(JSON.stringify(Object.fromEntries(confirmed.map(order => [order.id, order.revision]))))
+  .all<{order_id:string;number:number;stage:Confirmation['stage']}>()).results.map(({order_id,number,stage}) => [order_id,{number,stage}])) : {}
+ return { ...(!includeSuperseded && { latestConfirmations }), orders: await withApprovalStatus(env.DB, actor, orders), accountRevisions, completedReplacements, people: await orderPeople(env.DB, orders), page, pageSize, hasNext, counts, duplicatePOs, netTermsAccounts }
 }
 /** One initial draft, chosen from the complete authorized collection, independent of the first page. */
 export async function waitingDraft(db: D1Database, actor: Actor) {

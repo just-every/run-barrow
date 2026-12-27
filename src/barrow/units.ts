@@ -3,6 +3,9 @@ import { fail } from './model'
 
 export type UnitDefinition = { code: string; baseQuantity: string; unitCents: number; packContents: string; quantityKind?: 'whole'|'measured'; pricing?: Pricing }
 
+export const measuredUnit = (unit: UnitDefinition) =>
+  unit.quantityKind === 'measured' && !['case', 'pallet'].includes(unit.code.toLowerCase())
+
 const scale = 1_000_000n
 
 /** Inventory quantities include zero and use Pier's exact six-place decimal format. */

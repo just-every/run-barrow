@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import type { MatchingParcel } from '../order-search'
 import { errorMessage, request } from './api'
+import { OrderConfirmations } from './order-confirmations'
+import { OrderTimeline } from './order-timeline'
 import { day, money, when, type Order } from './types'
 
 type SearchFilters = { company: string; po: string; externalId: string; sku: string; trackingNumber: string; sort: string }
@@ -18,19 +20,22 @@ function SearchOrderDetail({ row }: { row: SearchRow }) {
   const [order, setOrder] = useState<Order | null>(null)
   const [loading, setLoading] = useState(false), [error, setError] = useState('')
   async function load() {
-    setLoading(true); setError('')
+    setLoading(true); setOrder(null); setError('')
     try { setOrder(await request<Order>(row.orderPath)) }
     catch (cause) { setError(errorMessage(cause)) }
     finally { setLoading(false) }
   }
   return <details className="br-details" onToggle={event => {
-    if (event.currentTarget.open && !order && !loading && !error) void load()
+    // Opening the nested timeline or confirmation must keep this detail mounted.
+    if (event.target === event.currentTarget && event.currentTarget.open && !loading) void load()
   }}>
     <summary>Load order detail</summary>
     {loading && <p role="status">Loading order detail…</p>}
     {error && <><p role="alert">{error}</p><button type="button" className="br-secondary" disabled={loading} onClick={() => void load()}>Retry order detail</button></>}
     {order && <div className="br-stack">
+      {order.revision !== row.revision && <p role="alert">This order changed since the search. The details below are newer. Search again to update the result.</p>}
       <p>Source order ID: {order.id} · revision: {order.revision}</p>
+      <p>Current status · {order.status}</p>
       <p>Total: {money(order.totalCents, order.currency ?? 'AUD')}</p>
       <ul className="br-stack">{order.lines.map((line, index) => <li key={index}>
         <strong>{line.name}</strong> · SKU: {line.sku}{line.buyerSku && ` · Buyer SKU: ${line.buyerSku}`}<br />
@@ -38,6 +43,8 @@ function SearchOrderDetail({ row }: { row: SearchRow }) {
         {line.baseQuantity && <><br />Base quantity: {line.baseQuantity} {line.baseUnit ?? 'base units'}</>}
         {line.packContents && <><br />Pack contents: {line.packContents}</>}
       </li>)}</ul>
+      {!['draft','superseded'].includes(order.status) && <OrderConfirmations order={order} supplier={false} />}
+      <OrderTimeline order={order} />
       <div className="br-actions"><a href={`${row.orderPath}/timeline`}>Recorded timeline (JSON)</a><a href={`${row.orderPath}/confirmations`}>Recorded confirmations (JSON)</a></div>
     </div>}
   </details>

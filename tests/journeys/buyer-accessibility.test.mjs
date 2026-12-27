@@ -70,6 +70,13 @@ test('keyboard buyer corrects a forty-line size matrix, recovers interrupted req
  await expect(first).not.toHaveAttribute('aria-describedby');
  await expect(minimumError).toHaveCount(0);
  await expect(minimumSummary).toHaveCount(0);
+ // A valid first row is not the total when the second quantity cannot be priced.
+ const totals = buyer.locator('.br-pad-foot');
+ await cells.nth(1).fill('1000001');
+ await expect(totals).toContainText('Check quantities for a total');
+ await expect(totals).not.toContainText('USD');
+ await cells.nth(1).fill('');
+ await expect(totals).toContainText(/USD\s120\.00/);
  await first.fill(''); await first.focus();
  for (let index = 0; index < items.length; index++) {
   await expect(cells.nth(index)).toBeFocused();
@@ -91,6 +98,7 @@ test('keyboard buyer corrects a forty-line size matrix, recovers interrupted req
  await captureWidths(buyer, 'buyer-linked-quantity-error');
  await buyer.getByRole('button', { name: 'Use 6 for ST01-S', exact: true }).focus(); await buyer.keyboard.press('Enter');
  await expect(first).toBeFocused(); await expect(first).toHaveValue('6'); await expect(first).not.toHaveAttribute('aria-invalid', 'true');
+ await expect(totals).toContainText(/USD\s450\.00/);
  await expect(summary).toHaveCount(0);
  const reference = buyer.getByLabel('Your purchase order / reference', { exact: true });
  await reference.focus(); await buyer.keyboard.type('synthetic-barrow-keyboard-40');

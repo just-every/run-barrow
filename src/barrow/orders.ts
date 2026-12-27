@@ -2,6 +2,7 @@ import { catalogSeasonGuard } from './catalog-seasons'
 import { nativeOrderNoticeStatements } from './order-notices'
 import { preparePrebook, prebookAdmission, prebookWindowCommand, prebookCommission, prebookWarehouseAdmission } from './prebooks'
 import { digest } from './access'
+import { canonicalJson } from '../modules/import-kit/src/d1/index'
 import { sellThroughReview, sellThroughDate, sellThroughBuyer, sellThroughOutcomes, type SellThroughAcceptance } from './sell-through'
 import { applyPromotions, promotionSettings } from './promotions'
 import { admitCredit, creditPolicy, creditPolicyGuard, creditSignature, assertCreditSignature, selfServiceEnabled } from './credit-policy'
@@ -46,6 +47,38 @@ export async function readOrder(db:D1Database,actor:Actor,id:string):Promise<Ord
  await companyOrderRead(db,actor,order)
  return order
 }
+
+type OrderReceipt = { id: string; requestHash: string }
+
+// Reuse the existing audit event's primary key. It commits with the order and
+// any confirmation, so a rejected write never consumes the buyer's request ID.
+async function buyerRequest(env: Bindings, actor: Actor, action: 'order.prepared' | 'order.revised', payload: any, write: (receipt?: OrderReceipt) => Promise<Order>) {
+ if (payload.requestId === undefined || actor.agent || actor.door || supplier(actor)) return write()
+ if (typeof payload.requestId !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(payload.requestId)) fail('INPUT', 'Use a plain order request ID.', 400)
+ const id = await digest(JSON.stringify([action, actor.id, payload.requestId]))
+ const requestHash = await digest(canonicalJson(payload))
+ async function replay() {
+  const event = await env.DB.prepare(`SELECT subject_id, json_extract(context_json,'$.revision') revision,
+   json_extract(context_json,'$.requestHash') request_hash FROM bw_audit WHERE id=? AND actor_id=? AND action=?`)
+   .bind(id, actor.id, action).first<{ subject_id: string; revision: string; request_hash: string }>()
+  if (!event) return null
+  if (event.request_hash !== requestHash) fail('CHANGED', 'That request already saved different details. Review the order before making another change.')
+  const current = await readOrder(env.DB, actor, event.subject_id)
+  await requireCompanyRight(env.DB, actor, current.accountId, 'purchaser', current.shipTo?.id)
+  if (current.revision !== event.revision) fail('CHANGED', `This request was saved, but ${current.id} has changed since. Review the latest order.`)
+  return current
+ }
+ const saved = await replay()
+ if (saved) return saved
+ try {
+  return await write({ id, requestHash })
+ } catch (error) {
+  // A second copy can arrive while the first is still validating.
+  const concurrent = await replay()
+  if (concurrent) return concurrent
+  throw error
+ }
+}
 // AUTO-002: what a transition does to approval notices and the supplier's approval task, in the same batch.
 const noticeClosing:Record<string,string>={'order.company-step-approved':'The step was decided; the request moved to its next step.','order.company-approved':'Company approval released the request to the supplier.','order.company-withdrawn':'The request was withdrawn to a draft; every approval so far is void.','order.company-approval-voided':'A material change voided the approvals; the request is a draft again.'}
 async function approvalEffects(env:Bindings,order:Order,action:string) {
@@ -53,7 +86,7 @@ async function approvalEffects(env:Bindings,order:Order,action:string) {
  const task=action==='order.approved'?[env.DB.prepare("UPDATE bw_followups SET value_json=json_set(value_json,'$.status','closed','$.resolution',?),revision=? WHERE id=? AND json_extract(value_json,'$.status')='open'").bind('Supplier approved the order; its approval task is resolved.',crypto.randomUUID(),`approval:${order.id}`)]:[]
  return [...notices,...task]
 }
-async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1PreparedStatement[]=[],reason?:string,changes?:LineChange[]) {
+async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1PreparedStatement[]=[],reason?:string,changes?:LineChange[],receipt?:OrderReceipt) {
  const previousOrder=await readOrder(env.DB,actor,order.id)
  const previous=order.revision,next=crypto.randomUUID(); order={...order,revision:next}
  const accepted = action==='order.approved'||action==='order.reserved'&&Boolean(order.checkout)
@@ -72,7 +105,7 @@ async function save(env:Bindings,actor:Actor,order:Order,action:string,guards:D1
   'order.shortfall':'Pier acknowledged a stock shortfall; invoicing remains blocked.',
   'order.release-requested':'Supplier cancelled the order; its Pier stock release is requested and the units stay unpromised until Pier confirms.',
   'order.released':'Pier acknowledged the stock release; the cancelled order holds no stock.',
- } as Record<string,string>)[action]??action})])
+ } as Record<string,string>)[action]??action,...(receipt && {requestHash:receipt.requestHash})},receipt?.id)])
  if(confirmations.length)await emailLatestConfirmation(env,order.id)
  return order
 }
@@ -405,8 +438,17 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
  }
  if(type==='order.revise') {
   if(order.prebook||order.prebookRelease)fail('PREBOOK_IMMUTABLE','Seasonal commitments and their fixed release lines cannot be revised through the immediate-order door.')
-  const revision=await revisedOrder(env,actor,order,p)
-  return save(env,actor,revision.order,'order.revised',revision.guards,revision.reason,revision.changes)
+  return buyerRequest(env,actor,'order.revised',p,async receipt=>{
+   const revision=await revisedOrder(env,actor,order,p)
+   try {
+    return await save(env,actor,revision.order,'order.revised',revision.guards,revision.reason,revision.changes,receipt)
+   } catch (error) {
+    // Another reader can save between validation and the guarded update.
+    if (!(error instanceof Problem) && (await readOrder(env.DB,actor,order.id)).revision !== order.revision)
+     fail('CHANGED','The order changed while you were editing it. Review the latest quantities before retrying.')
+    throw error
+   }
+  })
  }
  if(type==='order.attach') {
   if(order.status!=='draft') fail('DOCUMENT_LOCKED','Attach the PO document before the order is submitted.')
@@ -424,6 +466,8 @@ export async function orderCommand(env:Bindings,actor:Actor,type:string,p:any,ba
  if(order.prebookRelease?.restored&&type==='order.approve')fail('RESTORED','Restored seasonal releases cannot initiate stock effects.')
  if(order.pierOrigin!==await pierOrigin(env)) fail('PIER_CHANGED','Reconnect the original Pier installation before reserving or reconciling this order.')
  if(type==='order.approve') {
+  if(order.status==='submitted' && p.revision!==undefined && p.revision!==order.revision)
+   fail('CHANGED','The submitted order changed. Review the latest quantities and confirmation before approving.')
   await linkedReplacementGuard(env,actor,order)
   if(order.fromSubstitution) {
    const original=await readOrder(env.DB,actor,order.fromSubstitution.orderId),offer=original.substitutions?.find(offer=>offer.number===order.fromSubstitution!.number)
@@ -520,9 +564,12 @@ async function syncDraft(env:Bindings,actor:Actor,p:OfflineDraft) {
 }
 
 async function prepareOrder(env:Bindings,actor:Actor,p:any,context?:Awaited<ReturnType<typeof reviewReorder>>,plan?:SellThroughAcceptance,basis?:{accountRevision:string;currency:string},offline?:DraftPreparation['offline']) {
- const draft=await buildOrderDraft(env,actor,p,{context,plan,basis,offline})
- await commit(env.DB,actor,orderDraftStatements(env,actor,draft))
- return draft.order
+ const prepare = async (receipt?: OrderReceipt) => {
+  const draft=await buildOrderDraft(env,actor,p,{context,plan,basis,offline})
+  await commit(env.DB,actor,orderDraftStatements(env,actor,draft,receipt))
+  return draft.order
+ }
+ return context || plan || basis || offline || p.prebook ? prepare() : buyerRequest(env,actor,'order.prepared',p,prepare)
 }
 
 type ProspectDraft = { account: Account; shipTo: NonNullable<Order['shipTo']>; applicationId: string }
@@ -614,12 +661,17 @@ export async function buildOrderDraft(env:Bindings,actor:Actor,p:any,{context,pl
   return {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard,prospect}
 }
 
-export function orderDraftStatements(env:Bindings,actor:Actor,draft:Awaited<ReturnType<typeof buildOrderDraft>>) {
+export function orderDraftStatements(env:Bindings,actor:Actor,draft:Awaited<ReturnType<typeof buildOrderDraft>>,receipt?:OrderReceipt) {
   const {order,selected,replaced,member,entryGuard,profile,share,context,plan,offline,offlineGuards,catalogGuard,prospect}=draft
   const {id,revision}=order
   const retired=crypto.randomUUID()
   if(replaced?.releaseGroup)order.releaseGroup=reviewedRelease(replaced).releaseGroup
   const supersede=replaced?[env.DB.prepare('UPDATE bw_orders SET value_json=?,revision=? WHERE id=? AND revision=?').bind(JSON.stringify({...replaced,status:'superseded',supersededBy:id,revision:retired}),retired,replaced.id,replaced.revision),changed(env.DB),audit(env.DB,actor,replaced.id,'order.superseded',{accountId:selected.id,orderId:replaced.id,revision:retired,source:'order.prepare',reason:`Replaced by newly reviewed draft ${id}.`}),env.DB.prepare('UPDATE bw_approval_notices SET closed_at=?,closed_reason=? WHERE order_id=? AND closed_at IS NULL').bind(new Date().toISOString(),`Superseded by revised request ${id}; it needs fresh approval at every step.`,replaced.id)]:[]
   const record=offline?{...order,offlineDraft:offline.receipt}:order
-  return [...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),catalogGuard,...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...(share?.guards??[]),...supersede,env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),audit(env.DB,actor,id,'order.prepared',{accountId:selected.id,orderId:id,revision,source:prospect?'application.approve':offline?'order.sync-draft':order.releaseGroup?'order.release-confirm':context?'order.reorder':'order.prepare',reason:prospect?'Prepared the approved show prospect basket for its buyer to review.':context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'}),...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[])]
+  const prepared=audit(env.DB,actor,id,'order.prepared',{
+   accountId:selected.id,orderId:id,revision,...(receipt && {requestHash:receipt.requestHash}),
+   source:prospect?'application.approve':offline?'order.sync-draft':order.releaseGroup?'order.release-confirm':context?'order.reorder':'order.prepare',
+   reason:prospect?'Prepared the approved show prospect basket for its buyer to review.':context?`Prepared from acknowledged comparison of ${context.review.orderId}.`:'Prepared a current-price draft; no stock reserved.'
+  },receipt?.id)
+  return [...(plan?.guards??[]),...offlineGuards,profile.guard,entryGuard,companyRightsGuard(env.DB,member),activeAccountGuard(env.DB,selected),catalogGuard,...(order.releaseGroup&&order.shipTo?[locationGuard(env.DB,order.shipTo)]:[]),...(share?.guards??[]),...supersede,env.DB.prepare('INSERT INTO bw_orders VALUES(?,?,?,?)').bind(id,selected.id,JSON.stringify(record),revision),prepared,...(replaced?.document?[carryDocument(env,replaced.id,id)]:[]),...(plan?[audit(env.DB,actor,id,'sellthrough.accepted',{accountId:selected.id,orderId:id,revision,source:'order.sellthrough',reason:'Buyer explicitly authorized a POS export and accepted its exact dated arithmetic and edited quantities; one draft, zero contacts and no stock effect.'})]:[])]
 }

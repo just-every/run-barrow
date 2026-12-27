@@ -1,6 +1,6 @@
 # Order confirmations (ORD-014)
 
-Orders → Order confirmations lists each recorded revision. Submission records a snapshot and supplier acceptance records another. A stock reservation retry reuses the accepted snapshot. These are commercial confirmations, not claims of stock reservation, tax calculation, email delivery or carrier delivery. Orders written before this feature have no fabricated historical confirmations.
+**Orders → Order confirmations** shows the latest recorded confirmation first. To correct an error, [revise the original order before acceptance](ORDERS.md#correct-a-submitted-quantity). Submission records a snapshot and supplier acceptance records another. A stock reservation retry reuses the accepted snapshot. These are commercial confirmations, not claims of stock reservation, tax calculation, email delivery or carrier delivery. Orders written before this feature have no fabricated historical confirmations.
 
 The same signed-in people who can read an order can list and download its confirmations:
 
@@ -12,7 +12,35 @@ Numbers increase per order. The snapshot keeps the exact order revision, buyer/a
 
 In **Line sheets → Order confirmation details**, an owner or admin saves seller legal identity, explicit variant style/color/size attributes and one JPEG per variant. Metadata is removed before hashing; images stay in this installation’s D1 and archives while referenced and are embedded in PDFs, with their SHA-256 named in CSVs. They have no separate download door and contain no buyer data, so buyer erasure leaves them. ct approved this custody as landed on 22 October 2026 at 22:15Z; DATA-001’s media manifest and DATA-004’s malware screening for CAT-002 remain open.
 
-Before supplier acceptance, the account buyer can revise submitted line quantities in **Orders** under unchanged pricing, with current terms acceptance where required. A revision records the exact changed lines and keeps the earlier documents. Supplier-started and accepted-order edits remain with ORD-011. Each confirmation is emailed once through the configured sender with links to that exact revision behind sign-in. The displayed send result records acceptance by the sender; restored history never re-sends. Downloads label absent facts; they do not infer them.
+## Read a correction
+
+A **submitted** or **revised** confirmation on a submitted order is awaiting supplier review. **Latest** means the highest recorded number on this order, even when several confirmations show the same time. Each C-number freezes a complete set of lines. Expand an earlier record to compare it. **Order timeline** shows who made each change and when. A supplier’s **accepted** confirmation identifies the quantities accepted, even if a later stock update changes the order revision.
+
+With a configured sender, each confirmation is emailed once with links to that exact revision behind sign-in. Email status describes the sender’s response only. When sending is turned off, the local status can read **rejected** even though no message left Barrow. Restored history never re-sends.
+
+The buyer command `order.revise` takes the order ID, its current opaque `revision` from the order itself, and only the changed lines. The UI starts line numbers at one. The command starts at zero. For example, this changes the third line of an order whose third unit is measured.
+
+```json
+{"type":"order.revise","payload":{"orderId":"ORD-10001","revision":"CURRENT_ORDER_REVISION","requestId":"cut-binding-1","changes":[{"line":2,"quantity":1.5}]}}
+```
+
+Supply `termsAcceptance` when required. The buyer must use the existing SKU and selling unit on each line, list each index once and change its quantity. A refused request leaves the order and all confirmations intact.
+
+For an ordinary buyer `order.prepare` or `order.revise`, an optional `requestId` can contain 1–100 letters, digits, hyphens or underscores. The form keeps one for an unchanged attempt until the reply and refresh succeed. The same buyer can repeat the same command and payload with that ID after a lost reply. A committed request returns the same order while its revision is current. Changed details or a later order revision give a conflict. Refresh and review before starting a new request with a new ID. A rejected attempt consumes no ID. Use the original order ID to retry `order.submit`.
+
+## Two-reader check
+
+Use a disposable book with sending disabled, no delivery pricing and no promotions. The [mixed-unit fixture](../tests/api/units.test.mjs) has TEE-1 at USD 110 per case of 12 or USD 10 each, and TAPE-1 at USD 3.33 per yard (0.9144 meter). Use PO **BINDING-17** with a fresh book. The [correction check](../tests/api/buyer-correction-proof.mjs) records these results.
+
+| Buyer action on the same order | Supplier sees | Total |
+| --- | --- | --- |
+| Submit one case, six each and three yards | C1 submitted | USD 179.99 |
+| Set line 3 to 1.5 yards | C2 revises C1. Binding converts to 1.3716 meters and rounds to USD 5.00. | USD 175.00 |
+| Set line 2 to four each from the latest view | C3 revises C2. The case and measured line are unchanged. | USD 155.00 |
+
+Before C2, try 1.500001 yards. The conversion is inexact and C1 must stay current. If testing by command, repeat the successful C2 request with the same request ID and original order revision to simulate a lost reply. Check that it returns C2’s order revision. After C3, the same retry must report a conflict and leave C3 in place.
+
+Have the second reader reopen **Orders** and search by PO. Check for one matching order, two revisions and three confirmations. Compare the C1 and C3 CSVs, the latest lines and the timeline. Stop at supplier review. An acceptance would require a separate supplier action. Neither submission nor revision reserves stock.
 
 ## Bulk per-line CSV
 

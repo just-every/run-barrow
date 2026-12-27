@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { proveBuyerCorrection } from './buyer-correction-proof.mjs';
 import { installation, stock, accountValue } from './harness.mjs';
 
 const csv=text=>{const [columns,...rows]=text.trim().split('\r\n').map(line=>line.slice(1,-1).split('","'));return rows.map(row=>Object.fromEntries(columns.map((key,i)=>[key,row[i]])))};
@@ -23,6 +24,7 @@ test('PRI-004: mixed cases/each and measured units use exact base stock, unit pr
  const buyer=await h.signIn(account.value.email),as={as:buyer};
  const offers=(await h.api('/api/barrow/catalogue?accountId=cedar',undefined,as)).items;
  assert.equal(offers.find(i=>i.sku==='TEE-1').units[0].baseQuantity,'12');assert.equal(offers.find(i=>i.sku==='TEE-1').unit,'each');
+ await proveBuyerCorrection(h,as);
  // Each order carries its own PO: a repeated PO is ORD-007's numbered-release journey.
  let prepared=0;const prepare=(lines,opts={})=>h.command('order.prepare',{accountId:account.id,reference:`PO-UNIT-12-${++prepared}`,lines},{...as,...opts});
  assert.equal((await prepare([{sku:'TEE-1',unit:'dozen',quantity:2}],{status:400})).error.code,'UNIT');
