@@ -48,8 +48,8 @@
 .br-size-stock dt{font-size:13px;color:var(--br-soft)}.br-size-stock dd{margin:0;font-size:16px;font-weight:600}
 .br-style-stock .br-quiet-text+.br-label{margin-top:12px}
 .br-size-incoming{margin:8px 0;font-size:13px;line-height:1.45}
-.br-size-incoming div{display:flex;flex-wrap:wrap;gap:0 12px;padding:4px 0}
-.br-size-incoming dt{min-width:32px;font-weight:600}.br-size-incoming dd{margin:0;color:var(--br-soft)}
+.br-size-incoming div{display:grid;grid-template-columns:minmax(32px,auto) 1fr;gap:0 12px;padding:4px 0}
+.br-size-incoming dt{font-weight:600}.br-size-incoming dd{grid-column:2;margin:0;color:var(--br-soft)}
 /* The size matrix. */
 .br-matrix-card{grid-area:matrix;padding:6px 10px 0}
 .br-matrix-wrap{overflow-x:auto}
