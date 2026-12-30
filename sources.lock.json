@@ -824,7 +824,7 @@
       "executable": false
     },
     "public/barrow/pad.css": {
-      "sha256": "90ffc751f9c4c4f5745914c3e40263864eb949879aa41dde9ff04e3f3add469d",
+      "sha256": "8e9dbf805d9444c71d8ce4339676ef9ac81da67c70cd7df16a8ae702ad235b97",
       "executable": false
     },
     "public/barrow/search.svg": {
@@ -3408,7 +3408,7 @@
       "executable": false
     },
     "src/barrow/ui/style-card.tsx": {
-      "sha256": "22dceade9e46296d5f03d8e2fcea873e88e3fa2a5b2685e2d6e7237b578e5208",
+      "sha256": "40ea9e8ed9513d01a050d924a15a0e8e293f7c9681584c030f48334f94d6a050",
       "executable": false
     },
     "src/barrow/ui/style-impact.tsx": {
