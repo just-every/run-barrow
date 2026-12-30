@@ -28,13 +28,18 @@ async function installSearchFixture(h, customerId, items) {
 export async function browserCatalogFixture(t) {
  const items = variantsFor(10000), target = items[9997];
  const added = { id: 'added-variant', sku: 'NEW-BLUE-L', name: 'Blue woven shirt', unit: 'case' };
+ const sizes = ['S', 'M'].map(size => ({ id: `tee-${size}`, sku: `TEE-${size}`, name: `Cotton tee ${size}`, unit: 'case' }));
+ const order = (itemId, promiseDate, quantity, received) => ({ id: `po-${itemId}-${promiseDate}-${quantity}`, status: 'committed', promiseDate, lines: [{ itemId, quantity, received }] });
  const origin = 'https://pier.example.test', session = 'synthetic-barrow-pier-session';
  const state = {
-  items: [{ id: 'oats', sku: 'OAT-1', name: 'Toasted oat granola', unit: 'case' }, ...items, added],
-  positions: ['oats', target.id, added.id].map(itemId => ({ itemId, locationId: 'stock', status: 'sellable', available: '20' })),
+  items: [{ id: 'oats', sku: 'OAT-1', name: 'Toasted oat granola', unit: 'case' }, ...items, added, ...sizes],
+  positions: ['oats', target.id, added.id, ...sizes.map(item => item.id)].map(itemId => ({ itemId, locationId: 'stock', status: 'sellable', available: itemId === 'tee-M' ? '8' : '20' })),
   locations: [{ id: 'stock', kind: 'bin', warehouse: 'Main' }],
   parties: ['cedar', 'wren'].map(id => ({ id, kind: 'customer' })),
-  orders: [], purchaseOrders: [],
+  orders: [],
+  // Both sizes arrive on one day; size S also has a later receipt and one without a date.
+  purchaseOrders: [order('tee-S', '2027-04-10', '4'), order('tee-S', '2027-04-10', '3', '1'), order('tee-M', '2027-04-10', '5'),
+   order('tee-S', '2027-04-24', '2'), order('tee-S', null, '7')],
  };
  const h = await installation({
   built: true, https: true, bindings: { PIER_ORIGIN: origin, PIER_SESSION: session },
@@ -50,5 +55,5 @@ export async function browserCatalogFixture(t) {
  const setTargetStock = available => {
   state.positions.find(position => position.itemId === target.id).available = available;
  };
- return { target, added, setTargetStock, ...await installSearchFixture(h, 'cedar', items) };
+ return { target, added, sizes, setTargetStock, ...await installSearchFixture(h, 'cedar', items) };
 }

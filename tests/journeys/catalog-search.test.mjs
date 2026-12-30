@@ -6,7 +6,7 @@ import { browserCatalogFixture } from '../fixtures/catalog-search.mjs';
 import { signedContext } from './browser-helpers.mjs';
 
 test('a buyer searches 10,000 variants, drafts the selected size and keeps the private SKU from another account', async t => {
-  const { h, items, target, added, setTargetStock, value, buyer } = await browserCatalogFixture(t);
+  const { h, items, target, added, sizes, setTargetStock, value, buyer } = await browserCatalogFixture(t);
   const email = 'other@example.test';
   await h.command('account.save', { id: 'wren', value: { ...accountValue('wren', email), name: 'Wren Grocery' } });
   const other = await h.signIn(email);
@@ -83,7 +83,7 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   // This scale fixture exceeds the account editor's public batch cap. Change its
   // revision while the buyer's page and the supplier-refreshed index are open.
   const prices = value.prices.map(price => price.sku === target.sku ? { ...price, unitCents: 1250 } : price);
-  prices.push({ sku: added.sku, unitCents: 1900, minQty: 1 });
+  prices.push(...[added, ...sizes].map(item => ({ sku: item.sku, unitCents: 1900, minQty: 1 })));
   await h.db.prepare('UPDATE bw_accounts SET value_json=?,revision=? WHERE id=?')
     .bind(JSON.stringify({ ...value, prices }), 'synthetic-barrow-updated-book', 'cedar').run();
   await term.press('Enter');
@@ -96,6 +96,26 @@ test('a buyer searches 10,000 variants, drafts the selected size and keeps the p
   const addedQuantity = matrix.getByRole('spinbutton', { name: 'L quantity for Blue woven shirt', exact: true });
   await expect(addedQuantity).toBeFocused();
   await addedQuantity.fill('1');
+
+  // Each size keeps its own expected receipts and dates, apart from the stock available now.
+  await term.fill('TEE-M');
+  await term.press('Enter');
+  await expect(results.getByRole('listitem')).toContainText('TEE-M');
+  await results.getByRole('button', { name: 'Choose variant', exact: true }).click();
+  await expect(matrix.getByRole('spinbutton', { name: 'M quantity for Cotton tee', exact: true })).toBeFocused();
+  const card = page.getByRole('complementary', { name: 'Selected style: Cotton tee', exact: true });
+  const viewport = page.viewportSize();
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 1000 });
+    await expect(card).toBeVisible();
+    assert.deepEqual(await card.locator('.br-size-stock > div').evaluateAll(rows => rows.map(row => [row.querySelector('dt').textContent, row.querySelector('dd').textContent])),
+      [['S', '20'], ['M', '8']]);
+    assert.deepEqual(await card.locator('.br-size-incoming > div').evaluateAll(rows => rows.flatMap(row => [...row.querySelectorAll('dd')].map(receipt =>
+      [row.querySelector('dt').textContent, receipt.textContent.trim().split(' ')[0], receipt.querySelector('time')?.dateTime ?? null]))),
+    [['S', '6', '2027-04-10'], ['S', '2', '2027-04-24'], ['S', '7', null], ['M', '5', '2027-04-10']], await card.innerText());
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  }
+  await page.setViewportSize(viewport);
 
   await matrix.getByRole('button', { name: 'Review cart' }).click();
   await expect(quantity).toHaveValue('9');

@@ -6768,7 +6768,7 @@
       "executable": false
     },
     "tests/fixtures/catalog-search.mjs": {
-      "sha256": "2b2c5f153bfef0d56a8d5ef17d0ff9b1d7d9f767372b4ffb527098c3e5f1fdb3",
+      "sha256": "e817a3ac2f52954ca61dea6f5f3478f0b4bd388a3747b817fce437f88ae99fbc",
       "executable": false
     },
     "tests/fixtures/confirmation-image.mjs": {
@@ -6856,7 +6856,7 @@
       "executable": false
     },
     "tests/journeys/catalog-search.test.mjs": {
-      "sha256": "df33287643e35c6138bb2fb2672441929dc8182a683c8e298bb2e51b68146059",
+      "sha256": "ae00444980f430774633fece56fcf72300f0738a2fa40d415b2a095fffca5543",
       "executable": false
     },
     "tests/journeys/catalog-seasons.test.mjs": {
