@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.9 — 2026-12-31
+
+On the order pad, select a style to see how many units are expected in each size and when. Sizes arriving on the same day now appear separately. Each size also lists later receipts and any quantity with an unknown date. Available stock stays separate.
+
+Preserve the current database, settings, migration history, branding and independent erasure journal. Rebuild the app. No migrations are required. To return, stop the app and test signed v0.1.8 on an isolated copy with current data and delivery disabled. That version combines incoming quantities across sizes by date. Keep later work and do not replay orders.
+
 ## 0.1.8 — 2026-12-18
 
 - The order pad puts quantities and price decisions first. The size matrix reads Style, Price, the sizes, Units and Line total, and neighbouring sizes with the same price share one price label, on the matrix and on the selected style card. On phones each style is a card whose quantity boxes carry their size, and stock wraps into rows of four.

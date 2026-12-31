@@ -4,7 +4,7 @@ The customer prepares an order and submits it for supplier review or places it t
 
 ## Prepare and submit
 
-1. Open Catalog as the customer. Review its agreed prices, available stock, per-SKU minimums and order minimum. **Refresh stock** reads Pier again.
+1. Open Catalog as the customer. Review its agreed prices, available stock, per-SKU minimums and order minimum. **Refresh stock** reads Pier again. Select a style to see available stock by size. Under **Incoming, not yet received**, each size lists expected quantities by the promise date on the Pier purchase order. A quantity without a date appears as **date unknown**. Count only available stock when placing an order. An expected receipt does not reserve units or guarantee delivery.
 2. Enter whole-unit quantities and an optional purchase order reference, then choose **Prepare draft**. The minimum quantities and minimum order must be met.
 3. In Orders, review the lines, prices, total and payment terms. Choose **Submit for supplier review** when ready.
 
